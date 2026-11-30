@@ -168,7 +168,7 @@
   "devDependencies": {
     "@nestjs/common": "^12.6.0",
     "@nestjs/core": "^12.6.0",
-    "@types/amqplib": "^0.10.8",
+    "@types/amqplib": "^2.2.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.5",
     "@vitest/coverage-v8": "^5.1.1",
