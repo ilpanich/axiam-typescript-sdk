@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-05
+
+### Changed
+
+- Update CodeQL action version to v4.39.5
+
+- Update CodeQL Action to version 4.39.5
+
+- Bump github/codeql-action/analyze from 4.39.4 to 4.39.5
+
+- Bump github/codeql-action/init from 4.39.4 to 4.39.5
+
+- Bump the minor-patch group with 9 updates
+
 ## [1.4.0] - 2026-11-28
 
 ### Added
