@@ -6,6 +6,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConsumeMessage } from 'amqplib';
+import { pqTlsOption } from '../../src/rest/pqKex.js';
+
+// §6.2: SDK-built socket options also carry the hybrid-first group list where this runtime's OpenSSL has it.
+const PQ = pqTlsOption();
 
 const connectMock = vi.fn();
 
@@ -100,7 +104,7 @@ describe('consume() wiring', () => {
     const handler = vi.fn().mockResolvedValue(undefined);
     await consume('amqps://broker.test', 'axiam.authz.request', new Sensitive(SIGNING_KEY), handler, OPTS);
 
-    expect(connectMock).toHaveBeenCalledWith('amqps://broker.test', undefined);
+    expect(connectMock).toHaveBeenCalledWith('amqps://broker.test', PQ.ecdhCurve === undefined ? undefined : PQ);
     expect(connection.createChannel).toHaveBeenCalledOnce();
     expect(channel.assertQueue).toHaveBeenCalledWith('axiam.authz.request', { durable: true });
     expect(channel.consume).toHaveBeenCalledOnce();
@@ -272,7 +276,7 @@ describe('consume() transport security (§8b)', () => {
     const handler = vi.fn();
     await consume('amqps://broker.test', 'q', new Sensitive(SIGNING_KEY), handler, { ...OPTS, tls: { caCert: CA_PEM },
     });
-    expect(connectMock).toHaveBeenCalledWith('amqps://broker.test', { ca: CA_PEM });
+    expect(connectMock).toHaveBeenCalledWith('amqps://broker.test', { ca: CA_PEM, ...PQ });
   });
 
   it('never sends rejectUnauthorized — there is no verification-skip path (rule 4)', async () => {
@@ -281,7 +285,7 @@ describe('consume() transport security (§8b)', () => {
     });
     const [, socketOptions] = connectMock.mock.calls[0];
     expect(socketOptions).not.toHaveProperty('rejectUnauthorized');
-    expect(Object.keys(socketOptions).sort()).toEqual(['ca', 'cert', 'key']);
+    expect(Object.keys(socketOptions).sort()).toEqual(['ca', 'cert', 'key', ...Object.keys(PQ)].sort());
   });
 
   it('rejects half a client identity before dialling (rule 3)', async () => {

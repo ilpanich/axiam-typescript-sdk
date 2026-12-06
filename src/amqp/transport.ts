@@ -31,6 +31,7 @@
 import type { ConnectionOptions as TlsConnectionOptions } from 'node:tls';
 import { NetworkError } from '../core/errors.js';
 import { resolveClientIdentity } from '../core/config.js';
+import { pqTlsOption } from '../rest/pqKex.js';
 
 const PEM_CERT_MARKER = '-----BEGIN CERTIFICATE-----';
 
@@ -123,7 +124,7 @@ export function assertAmqpsUrl(url: string, what = 'AMQP URL'): void {
  *
  * `amqplib` forwards its second argument to `tls.connect` for an `amqps://`
  * URL, so the returned object is a `tls.ConnectionOptions` carrying at most
- * `ca`, `cert` and `key`. It never carries `rejectUnauthorized`, which leaves
+ * `ca`, `cert`, `key` and the §6.2 group list (`ecdhCurve`). It never carries `rejectUnauthorized`, which leaves
  * Node's strict default (`true`) in force — see {@link AmqpTlsOptions}.
  *
  * The certificate/key pairing is validated by `resolveClientIdentity`, the same
@@ -156,7 +157,11 @@ export function buildAmqpConnectOptions(
     clientKey: tls.clientKey,
   });
 
-  if (tls.caCert === undefined && identity === undefined) {
+  // §6.2: offer X25519MLKEM768 first on this connection, where the runtime's
+  // OpenSSL has it. A per-connection `tls.connect` option, never global state.
+  const groups = pqTlsOption();
+
+  if (tls.caCert === undefined && identity === undefined && groups.ecdhCurve === undefined) {
     // Nothing to configure. `undefined` lets amqplib use its own defaults,
     // which for an amqps:// URL means Node's bundled roots with verification
     // on — the correct behaviour for a publicly-issued broker certificate, and
@@ -169,5 +174,6 @@ export function buildAmqpConnectOptions(
     ...(identity !== undefined
       ? { cert: identity.cert, key: identity.key.expose() }
       : {}),
+    ...groups,
   };
 }

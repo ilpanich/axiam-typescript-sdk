@@ -9,6 +9,10 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConsumeMessage } from 'amqplib';
+import { pqTlsOption } from '../../../src/rest/pqKex.js';
+
+// §6.2: SDK-built socket options also carry the hybrid-first group list where this runtime's OpenSSL has it.
+const PQ = pqTlsOption();
 
 const connectMock = vi.fn();
 
@@ -446,7 +450,7 @@ describe('reactorServe transport security (§8b)', () => {
 
   it('passes a private-CA bundle to the TLS socket (rule 2)', async () => {
     await serve('amqps://broker.example.com:5671', { caCert: CA_PEM });
-    expect(connectMock).toHaveBeenCalledWith('amqps://broker.example.com:5671', { ca: CA_PEM });
+    expect(connectMock).toHaveBeenCalledWith('amqps://broker.example.com:5671', { ca: CA_PEM, ...PQ });
   });
 
   it('carries a client identity for mutual TLS, and nothing else (rules 3 and 4)', async () => {
@@ -458,7 +462,7 @@ describe('reactorServe transport security (§8b)', () => {
     const [, socketOptions] = connectMock.mock.calls[0];
     // Rule 4 is an assertion about what is ABSENT: no key here may weaken
     // verification, under this or any other name.
-    expect(Object.keys(socketOptions).sort()).toEqual(['ca', 'cert', 'key']);
+    expect(Object.keys(socketOptions).sort()).toEqual(['ca', 'cert', 'key', ...Object.keys(PQ)].sort());
   });
 
   it('rejects half a client identity before dialling (rule 3)', async () => {

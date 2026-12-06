@@ -14,6 +14,7 @@ import { CookieJar } from 'tough-cookie';
 import { HttpCookieAgent, HttpsCookieAgent } from 'http-cookie-agent/http';
 import type { AxiosInstance } from 'axios';
 import { agentTlsOptions, type NodeTlsOptions } from '../rest/session.js';
+import { pqEcdhCurve, registerSdkAgent } from '../rest/pqKex.js';
 
 /** The `axiam_access` cookie name (httpOnly, path `/`). */
 export const ACCESS_COOKIE = 'axiam_access';
@@ -70,7 +71,11 @@ export function wrapAxios(
   type AgentCookieOptions = NonNullable<ConstructorParameters<typeof HttpCookieAgent>[0]['cookies']>;
   const cookies = { jar } as unknown as AgentCookieOptions;
   instance.defaults.httpAgent = new HttpCookieAgent({ cookies });
-  instance.defaults.httpsAgent = new HttpsCookieAgent({ cookies, ...agentTlsOptions(tls) });
+  // `agentTlsOptions` also carries the §6.2 hybrid-first group list where the runtime has it.
+  instance.defaults.httpsAgent = registerSdkAgent(
+    new HttpsCookieAgent({ cookies, ...agentTlsOptions(tls) }),
+    pqEcdhCurve() !== undefined,
+  );
   return instance;
 }
 

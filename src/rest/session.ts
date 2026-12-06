@@ -20,6 +20,7 @@ import {
   TelemetryDispatcher,
   TelemetryReporter,
 } from '../core/index.js';
+import { pqEcdhCurve, pqTlsOption, recordNegotiatedGroup, registerSdkAgent } from './pqKex.js';
 
 const PEM_MARKER = CERT_PEM_MARKER;
 
@@ -363,14 +364,22 @@ export function resolveTenantHeaderValue(options: AxiamClientOptions): string {
  * there is no way to switch it off through this function (#176).
  */
 export function agentTlsOptions(tls: NodeTlsOptions | undefined): Record<string, unknown> {
-  if (tls === undefined) return {};
+  // §6.2: offer X25519MLKEM768 first on this agent alone, where the runtime's OpenSSL has it.
+  const groups = pqTlsOption();
+  if (tls === undefined) return { ...groups };
   if (tls.ca === undefined) {
-    return { ...(tls.cert !== undefined ? { cert: tls.cert } : {}), ...(tls.key !== undefined ? { key: tls.key } : {}) };
+    return {
+      ...(tls.cert !== undefined ? { cert: tls.cert } : {}),
+      ...(tls.key !== undefined ? { key: tls.key } : {}),
+      ...groups,
+    };
   }
   const tlsMod = loadNodeBuiltin<typeof import('node:tls')>('node:tls');
+  // With a `secureContext`, `tls.connect` ignores a separate `ecdhCurve`: the groups go into the context.
   const secureContext = tlsMod.createSecureContext({
     ...(tls.cert !== undefined ? { cert: tls.cert } : {}),
     ...(tls.key !== undefined ? { key: tls.key } : {}),
+    ...groups,
   });
   // `addCACert` is not in the public typings; it is what `ca` itself calls after clearing the store.
   (secureContext as unknown as { context: { addCACert(pem: string): void } }).context.addCACert(tls.ca);
@@ -570,8 +579,17 @@ export function buildPlainNodeAgents(tls: NodeTlsOptions | undefined): {
   const https = loadNodeHttps();
   return {
     httpAgent: new http.Agent(),
-    httpsAgent: new https.Agent(agentTlsOptions(tls)),
+    httpsAgent: buildSdkHttpsAgent(https, tls),
   };
+}
+
+/**
+ * An `https.Agent` this SDK owns, carrying `tls` (§6/§6.1) and, where the
+ * runtime has it, the §6.2 hybrid-first group list; registered so the client
+ * can report what it offers and what it negotiated.
+ */
+function buildSdkHttpsAgent(https: typeof import('node:https'), tls: NodeTlsOptions | undefined): unknown {
+  return registerSdkAgent(new https.Agent(agentTlsOptions(tls)), pqEcdhCurve() !== undefined);
 }
 
 function maybeBuildHttpsAgent(
@@ -579,7 +597,11 @@ function maybeBuildHttpsAgent(
   identity: ClientIdentity | undefined,
 ): unknown {
   const tls = tlsOptionsFrom(customCa, identity);
-  if (!tls) {
+  // §6.2: with no TLS material an agent is still built where the runtime can
+  // offer X25519MLKEM768, so this client's connections get the hybrid-first
+  // group list without touching the process-wide `https.globalAgent` (rule 3).
+  // `pqEcdhCurve()` is `undefined` in a browser, so nothing changes there.
+  if (!tls && pqEcdhCurve() === undefined) {
     return undefined;
   }
   if (typeof process === 'undefined') {
@@ -590,7 +612,7 @@ function maybeBuildHttpsAgent(
   // Node capability guard — resolved lazily (see loadNodeHttps) so this
   // branch never executes, and never needs to resolve, in a browser bundle.
   const https = loadNodeHttps();
-  return new https.Agent(agentTlsOptions(tls));
+  return buildSdkHttpsAgent(https, tls);
 }
 
 /** Build the axios instance + SharedSession for an AxiamClient (D-13/D-25). */
@@ -632,6 +654,21 @@ export function createSession(options: AxiamClientOptions): SharedSession {
     config.headers['X-Tenant-ID'] = session.tenantHeaderValue;
     return config;
   });
+
+  // §6.2 rule 5: note the key-exchange group of each finished request's TLS
+  // socket, for `AxiamClient.negotiatedKeyExchangeGroup()`. Reads only; the
+  // response or error passes through unchanged.
+  axiosInstance.interceptors.response.use(
+    (response) => {
+      recordNegotiatedGroup(axiosInstance, response.config?.httpsAgent, response.request);
+      return response;
+    },
+    (error: unknown) => {
+      const e = error as { config?: { httpsAgent?: unknown }; request?: unknown } | null;
+      recordNegotiatedGroup(axiosInstance, e?.config?.httpsAgent, e?.request);
+      return Promise.reject(error);
+    },
+  );
 
   // The §6.1 device-token interceptor (contract 1.51) is installed by
   // `installInterceptors` (rest/interceptors.ts) instead of here, alongside

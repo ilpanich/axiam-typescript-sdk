@@ -16,6 +16,8 @@
 // End-to-end wiring against real generated stubs is deferred to a
 // buf-enabled CI run (RESEARCH.md D-20; environment note in this plan).
 
+import { readFileSync } from 'node:fs';
+import { createSecureContext, type SecureContextOptions } from 'node:tls';
 import * as grpc from '@grpc/grpc-js';
 import type { AccessDecision, ClientIdentity, Sensitive } from '../core/index.js';
 import { AuthError, resolveClientIdentity } from '../core/index.js';
@@ -23,6 +25,7 @@ import type { CnfClaim } from '../node/jwks.js';
 import type { NodeSession } from '../node/session.js';
 import { authInterceptor } from './interceptor.js';
 import { callWithRefresh } from './callWithRefresh.js';
+import { pqTlsOption } from '../rest/pqKex.js';
 
 function expose(token: Sensitive<string> | string): string {
   return typeof token === 'string' ? token : token.expose();
@@ -458,9 +461,9 @@ function promisifyUnary<TReq, TResp>(
  * (including loopback) — there is no silent path to an insecure channel.
  *
  * When a §6.1 mTLS client identity is configured it is applied to the secure
- * channel via `createSsl(rootCerts, privateKey, certChain)` — the SAME strict
- * verification as the default `createSsl()`, just additionally presenting a
- * client certificate. The identity never affects the plaintext-refusal path.
+ * channel's context (see {@link grpcSecureContextOptions}) — the SAME strict
+ * verification as without one, just additionally presenting a client
+ * certificate. The identity never affects the plaintext-refusal path.
  */
 function buildCredentials(
   baseUrl: string,
@@ -487,22 +490,45 @@ function buildCredentials(
     );
     return grpc.ChannelCredentials.createInsecure();
   }
-  const rootCerts = customCa ? Buffer.from(customCa, 'utf8') : null;
-  if (identity) {
-    // mTLS (§6.1): present the client cert+key. `rootCerts ?? null` keeps the
-    // platform trust store (null = default roots) when no customCa is given;
-    // strict server verification is unchanged.
-    return grpc.ChannelCredentials.createSsl(
-      rootCerts,
-      Buffer.from(identity.key.expose(), 'utf8'),
-      Buffer.from(identity.cert, 'utf8'),
-    );
-  }
-  if (customCa) {
-    return grpc.ChannelCredentials.createSsl(rootCerts);
-  }
-  // Default: verify against the platform's native trust store.
-  return grpc.ChannelCredentials.createSsl();
+  // §6.2: grpc-js's `createSsl` takes no group list, so the SDK builds the
+  // secure context itself — with exactly the inputs `createSsl` would use —
+  // and adds the hybrid-first groups. The context is this channel's own.
+  return grpc.ChannelCredentials.createFromSecureContext(
+    createSecureContext(grpcSecureContextOptions(customCa, identity)),
+  );
+}
+
+/**
+ * The `tls.createSecureContext` options for a secure gRPC channel: what
+ * `grpc.ChannelCredentials.createSsl(rootCerts, privateKey, certChain)` builds
+ * (`customCa`, else `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`, else Node's roots; the
+ * §6.1 identity; `GRPC_SSL_CIPHER_SUITES`), plus the §6.2 group list
+ * `X25519MLKEM768` first where the runtime has it. Never carries a
+ * verification switch: server verification stays strict (§6).
+ *
+ * @internal exported for tests; the result holds the private key.
+ */
+export function grpcSecureContextOptions(
+  customCa: string | undefined,
+  identity: ClientIdentity | undefined,
+): SecureContextOptions {
+  const ca = customCa ? Buffer.from(customCa, 'utf8') : defaultGrpcRoots();
+  const ciphers = process.env.GRPC_SSL_CIPHER_SUITES;
+  return {
+    ...(ca !== undefined ? { ca } : {}),
+    // mTLS (§6.1): present the client cert+key. Strict server verification is unchanged.
+    ...(identity
+      ? { key: Buffer.from(identity.key.expose(), 'utf8'), cert: Buffer.from(identity.cert, 'utf8') }
+      : {}),
+    ...(ciphers ? { ciphers } : {}),
+    ...pqTlsOption(),
+  };
+}
+
+/** grpc-js's `getDefaultRootsData`: the PEM file `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` names, if any. */
+function defaultGrpcRoots(): Buffer | undefined {
+  const path = process.env.GRPC_DEFAULT_SSL_ROOTS_FILE_PATH;
+  return path ? readFileSync(path) : undefined;
 }
 
 function grpcTarget(baseUrl: string): string {

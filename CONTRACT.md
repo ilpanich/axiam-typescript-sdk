@@ -1123,7 +1123,7 @@ supported answer, and "declines on transport X, because …" is.
 | SDK | TLS stack per transport (REST / gRPC / AMQP) | Offers `X25519MLKEM768` from | Below that floor |
 |---|---|---|---|
 | rust | _pending_ | _pending_ | _pending_ |
-| typescript | _pending_ | _pending_ | _pending_ |
+| typescript | Node's OpenSSL on all three: axios → `node:https` / `@grpc/grpc-js` → `node:tls` / `amqplib` → `node:tls`; browser REST: the browser's own TLS | Node with OpenSSL ≥ 3.5 (official builds: 22.20.0+, 24.5.0+, 26), set explicitly per SDK-built agent, secure context and `tls.connect` options; browser REST declines, because the platform owns TLS and the SDK cannot configure or observe it | classical groups (Node's default list), nothing fails, `postQuantumKexAvailable()` reports `false` for that transport |
 | python | _pending_ | _pending_ | _pending_ |
 | java | _pending_ | _pending_ | _pending_ |
 | kotlin | _pending_ | _pending_ | _pending_ |

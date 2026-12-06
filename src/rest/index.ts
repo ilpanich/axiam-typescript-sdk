@@ -12,6 +12,9 @@ export { SharedSession } from './session.js';
 export { opaqueEnrollment, opaqueEnrollmentForSelf, opaqueAvailable, OpaqueUnavailableError } from './opaque.js';
 export type { OpaqueEnrollment } from './opaque.js';
 export { SKIP_REFRESH } from './interceptors.js';
+// §6.2 post-quantum key exchange (contract 1.70): the capability query.
+export { postQuantumKexAvailable, POST_QUANTUM_KEX_GROUP } from './pqKex.js';
+export type { PostQuantumKexAvailability } from './pqKex.js';
 export { withRetry, backoffMs, delayMs, MAX_ATTEMPTS, BASE_DELAY_MS, MAX_DELAY_MS } from './retry.js';
 export type { RetryOptions } from './retry.js';
 
