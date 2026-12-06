@@ -24,7 +24,7 @@ const OPTIONS = { baseUrl: 'https://axiam.test', tenantSlug: 'acme' };
 
 describe('§6.2 runtime probe', () => {
   it('offers the hybrid group first, X25519 second, and keeps P-256', () => {
-    expect(PQ_ECDH_CURVE.split(':').map((g) => g.replace('*', ''))).toEqual([
+    expect(PQ_ECDH_CURVE.split(':').map((g) => g.replace(/^\*/, ''))).toEqual([
       'X25519MLKEM768',
       'X25519',
       'P-256',
