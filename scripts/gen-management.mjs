@@ -263,6 +263,12 @@ const camel = (s) => {
 function wrap(text, width = 74) {
   const out = [];
   for (const para of String(text).trim().split(/\n\n+/)) {
+    // A Markdown table keeps its rows: reflowed, it reads as one run-on line.
+    const rows = para.split('\n');
+    if (rows.every((r) => r.trimStart().startsWith('|'))) {
+      out.push(...rows.map((r) => r.trim()), '');
+      continue;
+    }
     const words = para.split(/\s+/).filter(Boolean);
     if (!words.length) continue;
     let line = '';
