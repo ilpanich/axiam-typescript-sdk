@@ -20,11 +20,13 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-The vendored `CONTRACT.md` is **contract 1.69**. This SDK conforms to **contract 1.66** as listed
+The vendored `CONTRACT.md` is **contract 1.71**. This SDK conforms to **contract 1.66** as listed
 here, **plus the contract 1.68 obligations of §34.12 (a)–(g)** and **the contract 1.69 obligations
 of §34.13 (a)–(c)**: `verifyLogoutToken` selects the key by `kid` and refuses a kid-less token as
 `unknown_kid` (a), the AMQP authz requester has no unsigned-response opt-out and requires a 1.68
-server (b), and every requester discard logs the fixed event (c). The tables under "Contract
+server (b), and every requester discard logs the fixed event (c). It also meets **the contract 1.71
+obligations of §34.15 (a)–(f)** (ECDSA P-384 and P-521 keys; see "Contract 1.71" below). It does
+not claim contract 1.70 (§34.14), which the vendored copy also carries. The tables under "Contract
 1.68" below say what each §34.12 obligation does here. Of contract 1.67 (§34.11) it implements the
 additive `AuditLogEntry.organization_id` ((c)) and, through 1.68's §10.1 rules 10–12, the verifier
 half of (e); the documentation and test updates §34.11 (a)–(d) ask for are **not** done in this
@@ -34,6 +36,24 @@ with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
+
+### Contract 1.71 — ECDSA P-384 and P-521 keys (§34.15)
+
+Contract 1.71 adds no operation (202 in 29 namespaces). `KeyAlgorithm` gains `"EcdsaP384"` and
+`"EcdsaP521"`.
+
+| Clause | What this SDK does |
+|---|---|
+| (a) re-vendor; `KeyAlgorithm` gains both values | `openapi.json` and `management-registry.json` re-vendored, `src/management/models.ts` regenerated: `KeyAlgorithm` is `"Rsa4096" \| "Ed25519" \| "EcdsaP384" \| "EcdsaP521" \| (string & {})`. |
+| (b) open decoding (§27.13 rule 2) | `KeyAlgorithm` is an open enum exactly as `CertificateType` is: the `(string & {})` arm lets a value this SDK does not list reach the caller as itself, on `CaCertificate`, `GeneratedCaCertificate`, `Certificate`, `GeneratedCertificate` and every list of them; one such value does not fail the response. |
+| (c) request builders | `certificates.generate`, `caCertificates.generate` and `caCertificates.generateSigningCa` take any `KeyAlgorithm` and send it as given; nothing is refused client-side. No SDK path re-sends a decoded `key_algorithm` of its own accord (certificates are outside the §27.6 manifest), so an unknown value goes back to the server only if the caller writes it into a request (R-22). |
+| (d) P-384 / P-521 client identities (§6.1) | **Implemented, both curves.** Node's TLS is OpenSSL, which loads and signs with PEM PKCS#8 ECDSA P-384 and P-521 keys; REST (both personas) and gRPC hand `clientKey` to it unchanged, and AMQP hands it to the same Node TLS. Nothing process-global is changed. Tests: `test/node/mtls.test.ts` completes a real mutual-TLS handshake with a P-384 and a P-521 client certificate under a CA of the same curve, and the server reads the presented curve; `test/grpc/clientCert.test.ts` builds the gRPC credentials from both (grpc-js creates the OpenSSL context at construction). |
+| (e) P-384 / P-521 server chains | **Verified, both curves.** A listener whose certificate is P-384 or P-521 under a P-384 or P-521 CA, trusted through `customCa`, verifies like any other (same tests); without `customCa` the chain is refused. |
+| (f) tests | `test/management/contract171.test.ts`: a `Certificate`, a certificate list and a CA list carrying `"EcdsaP384"`, `"EcdsaP521"` and an unknown value decode whole; both new values are sent as given. |
+
+`EcdsaP384` is the value to ask for when a browser will validate a `Server` certificate: browsers
+refuse Ed25519 (as a leaf or a CA) and a P-521 TLS leaf. That is a property of the certificate
+requested, not of this SDK.
 
 ### Contract 1.68 — security audit 2026-11-14, Wave 2 (§34.12) — release 1.4.0
 
@@ -392,7 +412,7 @@ const client = new AxiamClient({
   tenantSlug: 'acme',
   orgSlug: 'acme', // organization context required for login/refresh (CONTRACT.md §5.1)
   clientCert: readFileSync('device.crt', 'utf8'), // PEM certificate chain
-  clientKey: readFileSync('device.key', 'utf8'),  // PEM private key (PKCS#8 or PKCS#1)
+  clientKey: readFileSync('device.key', 'utf8'),  // PEM private key (PKCS#8 or PKCS#1; RSA, Ed25519, ECDSA P-384 or P-521)
   // customCa: readFileSync('ca.crt', 'utf8'),     // optional server-trust CA (§6)
 });
 ```

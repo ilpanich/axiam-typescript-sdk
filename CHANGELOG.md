@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Contract 1.71 (§34.15): `KeyAlgorithm` gains `"EcdsaP384"` and `"EcdsaP521"` (re-vendored
+  `CONTRACT.md`, `openapi.json` and `management-registry.json`; models regenerated). It stays an
+  open enum, so an unknown value decodes as itself. ECDSA P-384 and P-521 PKCS#8 client identities
+  (§6.1) and P-384/P-521 server chains trusted through `customCa` are covered by handshake tests.
+  For a `Server` certificate a browser will validate, ask for `EcdsaP384`.
+
 ## [1.4.2] - 2026-12-05
 
 ### Changed

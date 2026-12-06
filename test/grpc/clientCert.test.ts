@@ -3,6 +3,10 @@
 // strict-verification createSsl, just additionally presenting a client
 // identity. No RPC is issued; only the credentials-builder call is inspected.
 
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as grpc from '@grpc/grpc-js';
 import { CookieJar } from 'tough-cookie';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -100,5 +104,40 @@ describe('AuthzGrpcClient mTLS credentials (§6.1)', () => {
           clientKey: KEY_PEM,
         }),
     ).toThrow(/refuses to open an insecure/);
+  });
+});
+
+// Contract 1.71 §34.15 (d): an ECDSA P-384 (MUST) or P-521 (SHOULD) PEM
+// PKCS#8 client identity loads on the gRPC transport. grpc-js builds the
+// OpenSSL secure context inside createSsl, at construction, so a key OpenSSL
+// could not use would throw here rather than at the handshake. Real material
+// is needed for that, so it is generated at run time (as in
+// test/node/mtls.test.ts) and never committed.
+describe('AuthzGrpcClient with an ECDSA client identity (§34.15 (d))', () => {
+  it.each(['P-384', 'P-521'])('loads a %s PKCS#8 key and certificate', (curve) => {
+    const dir = mkdtempSync(join(tmpdir(), `axiam-grpc-${curve}-`));
+    try {
+      execFileSync(
+        'openssl',
+        ['req', '-x509', '-newkey', 'ec', '-pkeyopt', `ec_paramgen_curve:${curve}`, '-nodes',
+          '-keyout', 'client.key', '-out', 'client.crt', '-days', '2', '-subj', '/CN=axiam-device-1'],
+        { cwd: dir, stdio: 'pipe' },
+      );
+      const clientKey = readFileSync(join(dir, 'client.key'), 'utf8');
+      const clientCert = readFileSync(join(dir, 'client.crt'), 'utf8');
+      expect(clientKey).toContain('-----BEGIN PRIVATE KEY-----');
+      const spy = vi.spyOn(grpc.ChannelCredentials, 'createSsl');
+      const client = new AuthzGrpcClient(buildSession(), {
+        baseUrl: BASE_URL,
+        customCa: clientCert,
+        clientCert,
+        clientKey,
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect((spy.mock.results[0]!.value as grpc.ChannelCredentials)._isSecure()).toBe(true);
+      client.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
