@@ -1,0 +1,232 @@
+// CONTRACT.md §6.2 (contract 1.70) — post-quantum key exchange.
+//
+// Every TLS connection this SDK opens itself offers the hybrid group
+// `X25519MLKEM768` first, X25519 second, then the NIST curves — whenever the
+// OpenSSL inside this Node runtime has it (OpenSSL >= 3.5: Node 22.20+, 24.5+,
+// 26). Below that floor nothing is configured and nothing fails: the
+// connection negotiates classically and the capability query reports `false`.
+//
+// Rule 3: only the agents, secure contexts and socket options this SDK builds
+// are configured. Nothing here touches `tls.DEFAULT_ECDH_CURVE`,
+// `https.globalAgent`, `OPENSSL_CONF` or any other process-global TLS state.
+//
+// This module is shared with the browser-safe `.`/`/rest` entries, so it never
+// imports a Node builtin statically; `node:tls` is reached lazily off
+// `process`, exactly as `session.ts` does for `node:https`.
+
+/** The IANA `NamedGroup` name of the hybrid post-quantum group (`0x11EC`) this SDK offers first (CONTRACT.md §6.2). */
+export const POST_QUANTUM_KEX_GROUP = 'X25519MLKEM768';
+
+/**
+ * The OpenSSL group list every SDK-built TLS context is given when the runtime
+ * supports the hybrid group: `X25519MLKEM768` first, X25519 as the fallback,
+ * then P-256, P-384 and P-521. The `*` marks the two groups the ClientHello
+ * carries a key share for (OpenSSL >= 3.5 syntax), so an X25519-only server
+ * answers without a `HelloRetryRequest` (§6.2 rule 1).
+ *
+ * @internal
+ */
+export const PQ_ECDH_CURVE = '*X25519MLKEM768:*X25519:P-256:P-384:P-521';
+
+/**
+ * Per transport, whether a connection this SDK opens will offer
+ * `X25519MLKEM768` in this runtime, as configured (CONTRACT.md §6.2 rule 4).
+ */
+export interface PostQuantumKexAvailability {
+  /** REST (axios over Node's `https`), including the JWKS fetch when it carries `customCa` / a client identity. */
+  readonly rest: boolean;
+  /** gRPC (`@grpc/grpc-js` over Node's `tls`). */
+  readonly grpc: boolean;
+  /** AMQP (`amqplib` over Node's `tls`), for connections this SDK dials from an `amqps://` URL. */
+  readonly amqp: boolean;
+}
+
+type TlsModule = typeof import('node:tls');
+
+/** `node:tls`, or `undefined` where there is none (a browser, or a Node too old to load it from this build). */
+function loadNodeTls(): TlsModule | undefined {
+  if (typeof process === 'undefined' || typeof process.versions?.node !== 'string') return undefined;
+  const getBuiltinModule = (process as unknown as { getBuiltinModule?: (moduleId: string) => unknown })
+    .getBuiltinModule;
+  try {
+    if (typeof getBuiltinModule === 'function') return getBuiltinModule.call(process, 'node:tls') as TlsModule;
+    // CommonJS build on a Node without getBuiltinModule; in the ESM build this is the throwing shim.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('node:tls') as TlsModule;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether `tlsMod` can build a context offering {@link PQ_ECDH_CURVE}. Building
+ * a secure context is local: no socket, no I/O. OpenSSL before 3.5 does not
+ * know the group (nor the `*` key-share syntax) and refuses the list.
+ *
+ * @internal exported for the fallback test only.
+ */
+export function probePqEcdhCurve(tlsMod: Pick<TlsModule, 'createSecureContext'> | undefined): string | undefined {
+  if (tlsMod === undefined) return undefined;
+  try {
+    tlsMod.createSecureContext({ ecdhCurve: PQ_ECDH_CURVE });
+    return PQ_ECDH_CURVE;
+  } catch {
+    return undefined;
+  }
+}
+
+let probed = false;
+let probedCurve: string | undefined;
+
+/**
+ * The group list to hand to a TLS context this SDK builds, or `undefined` when
+ * the runtime's OpenSSL cannot offer the hybrid group — then the context is
+ * left at Node's default and negotiates classically. Probed once per process.
+ *
+ * @internal
+ */
+export function pqEcdhCurve(): string | undefined {
+  if (!probed) {
+    probedCurve = probePqEcdhCurve(loadNodeTls());
+    probed = true;
+  }
+  return probedCurve;
+}
+
+/**
+ * The group list as a `tls` option object, ready to spread into
+ * `createSecureContext` / `tls.connect` / `https.Agent` options; empty when
+ * the runtime cannot offer the hybrid group.
+ *
+ * @internal
+ */
+export function pqTlsOption(): { ecdhCurve?: string } {
+  const curve = pqEcdhCurve();
+  return curve === undefined ? {} : { ecdhCurve: curve };
+}
+
+/**
+ * Whether a context carrying {@link pqTlsOption} actually offers the group
+ * right now: the hybrid group exists only in TLS 1.3, and the SDK leaves the
+ * protocol ceiling at Node's `tls.DEFAULT_MAX_VERSION`, which an application
+ * can lower process-wide.
+ *
+ * @internal
+ */
+export function pqOfferedNow(): boolean {
+  if (pqEcdhCurve() === undefined) return false;
+  const tlsMod = loadNodeTls();
+  return tlsMod !== undefined && tlsMod.DEFAULT_MAX_VERSION === 'TLSv1.3';
+}
+
+/**
+ * CONTRACT.md §6.2 rule 4: per TLS transport this SDK ships, whether the
+ * connections the SDK opens itself will offer `X25519MLKEM768` in this
+ * runtime, as configured. Derived from the runtime's own OpenSSL (a local
+ * secure-context probe) and its TLS 1.3 ceiling; performs no network I/O.
+ *
+ * All three are `false` in a browser — the platform owns TLS there and the
+ * SDK cannot establish what it offers — and on a Node whose OpenSSL predates
+ * 3.5. For a specific REST client (which may have been handed a caller-built
+ * session), ask the client: {@link AxiamClient.postQuantumKexAvailable}.
+ * An AMQP channel the caller opened and passed in (`createAuthzRequester`) is
+ * the caller's connection and is not covered by `amqp`.
+ */
+export function postQuantumKexAvailable(): PostQuantumKexAvailability {
+  const offered = pqOfferedNow();
+  return { rest: offered, grpc: offered, amqp: offered };
+}
+
+// --- SDK-built REST agents and the group they negotiated (rule 5) ----------
+
+/** Every HTTPS agent this SDK built; the caller's are never in here. */
+const sdkAgents = new WeakSet<object>();
+/** The subset built with {@link PQ_ECDH_CURVE}. */
+const pqAgents = new WeakSet<object>();
+/** The group the most recent recorded REST connection of each session's axios instance negotiated. */
+const negotiatedGroups = new WeakMap<object, string>();
+
+interface EphemeralKeyInfoSocket {
+  getEphemeralKeyInfo(): { type?: string; name?: string; size?: number } | object | null;
+  getProtocol(): string | null;
+}
+
+const OPENSSL_TO_NAMED_GROUP: Record<string, string> = {
+  X25519: 'x25519',
+  X448: 'x448',
+  prime256v1: 'secp256r1',
+  secp384r1: 'secp384r1',
+  secp521r1: 'secp521r1',
+};
+
+/**
+ * The `NamedGroup` name (CONTRACT.md §6.2 rule 5) a connected client TLS
+ * socket negotiated, or `undefined` when it cannot be established.
+ *
+ * Node reports the ephemeral key through `getEphemeralKeyInfo()`, which names
+ * classical groups (`X25519`, `prime256v1`, ...) but returns an empty object
+ * for the ML-KEM hybrid, whose key type it does not describe. A TLS 1.3
+ * session on a socket built with {@link PQ_ECDH_CURVE} — whose only
+ * non-classical group is `X25519MLKEM768` — that reports no classical key is
+ * therefore the hybrid group; anywhere else an empty report stays `undefined`.
+ *
+ * @internal
+ */
+export function negotiatedGroupOf(socket: EphemeralKeyInfoSocket, offeredHybrid: boolean): string | undefined {
+  let info: { type?: string; name?: string; size?: number };
+  try {
+    info = (socket.getEphemeralKeyInfo() ?? {}) as { type?: string; name?: string; size?: number };
+  } catch {
+    return undefined;
+  }
+  if (typeof info.name === 'string' && info.name !== '') {
+    return OPENSSL_TO_NAMED_GROUP[info.name] ?? info.name;
+  }
+  if (info.type === 'DH' && typeof info.size === 'number') return `ffdhe${info.size}`;
+  if (info.type === undefined && offeredHybrid && socket.getProtocol() === 'TLSv1.3') {
+    return POST_QUANTUM_KEX_GROUP;
+  }
+  return undefined;
+}
+
+/**
+ * Register an `https.Agent` (or `HttpsCookieAgent`) this SDK just built —
+ * `offersHybrid` when it was given {@link PQ_ECDH_CURVE} — so the client can
+ * tell its own agents from a caller's. The agent itself is not modified.
+ *
+ * @internal
+ */
+export function registerSdkAgent<T extends object>(agent: T, offersHybrid: boolean): T {
+  sdkAgents.add(agent);
+  if (offersHybrid) pqAgents.add(agent);
+  return agent;
+}
+
+/**
+ * Record, against `owner` (the session's axios instance), the group the TLS
+ * socket behind a finished request negotiated — read from the request's own
+ * socket after the response, so no agent or socket is wrapped. Requests sent
+ * through an agent this SDK did not build are not recorded.
+ *
+ * @internal
+ */
+export function recordNegotiatedGroup(owner: object, agent: unknown, request: unknown): void {
+  if (typeof agent !== 'object' || agent === null || !sdkAgents.has(agent)) return;
+  const socket = (request as { socket?: unknown } | null | undefined)?.socket as
+    | Partial<EphemeralKeyInfoSocket>
+    | null
+    | undefined;
+  if (typeof socket?.getEphemeralKeyInfo !== 'function' || typeof socket.getProtocol !== 'function') return;
+  const group = negotiatedGroupOf(socket as EphemeralKeyInfoSocket, pqAgents.has(agent));
+  if (group !== undefined) negotiatedGroups.set(owner, group);
+}
+
+/** @internal The group the most recent recorded REST connection of `owner` negotiated. */
+export function negotiatedGroupFor(owner: object): string | undefined {
+  return negotiatedGroups.get(owner);
+}
+
+/** @internal Whether `agent` is one this SDK built to offer the hybrid group. */
+export function agentOffersPq(agent: unknown): boolean {
+  return typeof agent === 'object' && agent !== null && pqAgents.has(agent);
+}

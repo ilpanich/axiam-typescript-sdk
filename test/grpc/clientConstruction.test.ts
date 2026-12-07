@@ -31,7 +31,7 @@ describe('AuthzGrpcClient construction (buildCredentials §6)', () => {
     expect(() => client.close()).not.toThrow();
   });
 
-  it('uses createSsl(customCa) when a custom CA is supplied over a secure target', () => {
+  it('builds the secure context from customCa when a custom CA is supplied over a secure target', () => {
     const pem = `-----BEGIN CERTIFICATE-----
 MIIBUjCB+aADAgECAgEBMAoGCCqGSM49BAMCMA==
 -----END CERTIFICATE-----`;

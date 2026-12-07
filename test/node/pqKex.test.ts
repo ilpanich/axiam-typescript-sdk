@@ -1,0 +1,182 @@
+// CONTRACT.md §6.2 (contract 1.70) — the three required handshake tests, per
+// transport (REST, gRPC, AMQP), against local TLS 1.3 servers this file starts
+// (see ./pqServer.ts), trusting their certificate through `customCa` (§6) —
+// never a public endpoint, never with verification relaxed.
+//
+// 1. Hybrid-only server: asserted according to the capability query. Where it
+//    says `true` the handshake succeeds (REST also reads the negotiated group
+//    as X25519MLKEM768); where it says `false` the handshake fails. So the
+//    file is correct in a runtime with OpenSSL >= 3.5 and in one without.
+// 2. X25519-only server: the handshake succeeds everywhere.
+// 3. No global state: Node's process-wide TLS defaults and `https.globalAgent`
+//    are the same after the SDK built its clients and completed handshake 1.
+
+import https from 'node:https';
+import tls from 'node:tls';
+import { CookieJar } from 'tough-cookie';
+import amqp from 'amqplib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AxiamClient } from '../../src/rest/client.js';
+import { createNodeClient, NodeSession } from '../../src/node/session.js';
+import { createSession } from '../../src/rest/session.js';
+import { TokenManager } from '../../src/node/tokenManager.js';
+import { createVerifier } from '../../src/node/jwks.js';
+import { AuthzGrpcClient } from '../../src/grpc/client.js';
+import { buildAmqpConnectOptions } from '../../src/amqp/transport.js';
+import { postQuantumKexAvailable } from '../../src/rest/pqKex.js';
+import { eventually, generatePki, startPqServer, type Pki, type PqServer, type ServerGroup } from './pqServer.js';
+
+function snapshotGlobalTls(): Record<string, unknown> {
+  return {
+    DEFAULT_ECDH_CURVE: tls.DEFAULT_ECDH_CURVE,
+    DEFAULT_MIN_VERSION: tls.DEFAULT_MIN_VERSION,
+    DEFAULT_MAX_VERSION: tls.DEFAULT_MAX_VERSION,
+    DEFAULT_CIPHERS: tls.DEFAULT_CIPHERS,
+    globalAgent: https.globalAgent,
+    globalAgentOptions: JSON.stringify(https.globalAgent.options),
+    OPENSSL_CONF: process.env.OPENSSL_CONF,
+  };
+}
+
+const before = snapshotGlobalTls();
+const available = postQuantumKexAvailable();
+
+let pki: Pki;
+const servers: Partial<Record<ServerGroup, PqServer>> = {};
+
+beforeAll(async () => {
+  pki = generatePki();
+  servers.hybrid = await startPqServer('hybrid', pki);
+  servers.x25519 = await startPqServer('x25519', pki);
+}, 120_000);
+
+afterAll(async () => {
+  for (const server of Object.values(servers)) await server?.close();
+  pki?.cleanup();
+});
+
+/** The server for `group`, or a skip with the reason when none can be started here. */
+function serverOr(group: ServerGroup, skip: (note: string) => void): PqServer {
+  const server = servers[group];
+  if (server === undefined) {
+    skip(
+      `no ${group}-only TLS 1.3 server can be started here: this Node's OpenSSL cannot serve it ` +
+        'and Go >= 1.24 is not on PATH (the SDK side was not exercised)',
+    );
+  }
+  return server as PqServer;
+}
+
+function grpcSession(baseUrl: string): NodeSession {
+  const jar = new CookieJar();
+  const base = createSession({ baseUrl, tenantSlug: 'acme' });
+  return new NodeSession(
+    { baseUrl, tenantSlug: 'acme' },
+    base,
+    new TokenManager(jar, baseUrl, base.tenantHeaderValue),
+    createVerifier(baseUrl),
+    jar,
+  );
+}
+
+/** One REST GET through a Node-persona client; true when the request reached the server. */
+async function restRoundTrip(server: PqServer): Promise<{ ok: boolean; group: string | undefined }> {
+  const client = createNodeClient({ baseUrl: `https://127.0.0.1:${server.port}`, tenantSlug: 'acme', customCa: pki.caCert });
+  try {
+    const res = await client.session.axios.get('/api/v1/health', { timeout: 10_000 });
+    return { ok: res.status === 200, group: client.negotiatedKeyExchangeGroup() };
+  } catch {
+    return { ok: false, group: client.negotiatedKeyExchangeGroup() };
+  } finally {
+    (client.session.axios.defaults.httpsAgent as https.Agent | undefined)?.destroy();
+  }
+}
+
+/** One gRPC call; true when it reached the server (which answers UNIMPLEMENTED). */
+async function grpcRoundTrip(server: PqServer): Promise<boolean> {
+  // `localhost`, not `127.0.0.1`: grpc-js sends its target host as the TLS
+  // ServerName, and Node 26 refuses an IP address there (ERR_INVALID_ARG_VALUE),
+  // with any grpc-js credentials. The certificate names both.
+  const baseUrl = `https://localhost:${server.port}`;
+  const requestsBefore = server.requests();
+  const client = new AuthzGrpcClient(grpcSession(baseUrl), { baseUrl, customCa: pki.caCert });
+  try {
+    await client.checkAccess({ tenantId: 't', subjectId: 's', action: 'read', resourceId: 'r' }).catch(() => undefined);
+    return eventually(() => server.requests() > requestsBefore, 1000);
+  } finally {
+    client.close();
+  }
+}
+
+/** One AMQP dial with the SDK's socket options; true when the TLS handshake completed. */
+async function amqpHandshake(server: PqServer): Promise<boolean> {
+  const url = `amqps://127.0.0.1:${server.port}`;
+  const handshakesBefore = server.handshakes();
+  // The servers do not speak AMQP: the dial fails after (or during) the
+  // handshake either way. Only the server's handshake count says which.
+  const conn = await amqp
+    .connect(url, { ...buildAmqpConnectOptions(url, { caCert: pki.caCert }), timeout: 5000 })
+    .catch(() => undefined);
+  await conn?.close().catch(() => undefined);
+  return eventually(() => server.handshakes() > handshakesBefore, 1000);
+}
+
+describe('§6.2 capability query', () => {
+  it('answers per shipped transport, without I/O, from the runtime', () => {
+    expect(Object.keys(available).sort()).toEqual(['amqp', 'grpc', 'rest']);
+    for (const value of Object.values(available)) expect(typeof value).toBe('boolean');
+  });
+
+  it("a Node-persona client reports its own REST agent; the default client in Node does too", () => {
+    const nodeClient = createNodeClient({ baseUrl: 'https://axiam.test', tenantSlug: 'acme' });
+    expect(nodeClient.postQuantumKexAvailable()).toEqual(available);
+    const plain = new AxiamClient({ baseUrl: 'https://axiam.test', tenantSlug: 'acme' });
+    expect(plain.postQuantumKexAvailable()).toEqual(available);
+  });
+});
+
+describe('§6.2 required test 1 — hybrid-only server', () => {
+  it('REST: succeeds with X25519MLKEM768 iff the query says rest', async (ctx) => {
+    const server = serverOr('hybrid', (note) => ctx.skip(note));
+    const { ok, group } = await restRoundTrip(server);
+    expect(ok).toBe(available.rest);
+    if (available.rest) expect(group).toBe('X25519MLKEM768');
+  }, 30_000);
+
+  it('gRPC: the call reaches the server iff the query says grpc', async (ctx) => {
+    const server = serverOr('hybrid', (note) => ctx.skip(note));
+    expect(await grpcRoundTrip(server)).toBe(available.grpc);
+  }, 30_000);
+
+  it('AMQP: the TLS handshake completes iff the query says amqp', async (ctx) => {
+    const server = serverOr('hybrid', (note) => ctx.skip(note));
+    expect(await amqpHandshake(server)).toBe(available.amqp);
+  }, 30_000);
+});
+
+describe('§6.2 required test 2 — X25519-only server', () => {
+  it('REST: succeeds everywhere and reads x25519', async (ctx) => {
+    const server = serverOr('x25519', (note) => ctx.skip(note));
+    const { ok, group } = await restRoundTrip(server);
+    expect(ok).toBe(true);
+    expect(group).toBe('x25519');
+  }, 30_000);
+
+  it('gRPC: the call reaches the server', async (ctx) => {
+    const server = serverOr('x25519', (note) => ctx.skip(note));
+    expect(await grpcRoundTrip(server)).toBe(true);
+  }, 30_000);
+
+  it('AMQP: the TLS handshake completes', async (ctx) => {
+    const server = serverOr('x25519', (note) => ctx.skip(note));
+    expect(await amqpHandshake(server)).toBe(true);
+  }, 30_000);
+});
+
+describe('§6.2 required test 3 — no global state', () => {
+  it("Node's process-wide TLS defaults and https.globalAgent are unchanged", () => {
+    // Runs after the describes above have built clients on all three
+    // transports and completed their handshakes.
+    expect(snapshotGlobalTls()).toEqual(before);
+  });
+});

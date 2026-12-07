@@ -13,6 +13,12 @@ import type { TelemetryReporter } from '../core/telemetryReporter.js';
 import type { RetryOptions } from './retry.js';
 import { createSession, SharedSession } from './session.js';
 import { installInterceptors } from './interceptors.js';
+import {
+  agentOffersPq,
+  negotiatedGroupFor,
+  postQuantumKexAvailable,
+  type PostQuantumKexAvailability,
+} from './pqKex.js';
 import * as authMethods from './auth.js';
 import type { DeviceToken } from './auth.js';
 import * as opaqueMethods from './opaque.js';
@@ -145,6 +151,37 @@ export class AxiamClient {
   /** §19 telemetry dispatcher. Empty unless a hook was installed. Shared by every handle over this session. */
   get telemetry(): TelemetryReporter {
     return this.session.telemetry;
+  }
+
+  /**
+   * CONTRACT.md §6.2 rule 4 — whether this client's connections will offer
+   * `X25519MLKEM768`, per transport, in this runtime as configured. No I/O.
+   *
+   * `rest` is about THIS client: it is `true` only when the session's HTTPS
+   * agent is one the SDK built with the hybrid-first group list and the
+   * runtime offers TLS 1.3. A session the caller built around their own axios
+   * instance or agent is the caller's, is never modified, and reports
+   * `false`, as does every browser client (the platform owns TLS there).
+   * `grpc` and `amqp` are {@link postQuantumKexAvailable}'s answers for the
+   * connections this SDK opens on those transports.
+   */
+  postQuantumKexAvailable(): PostQuantumKexAvailability {
+    const runtime = postQuantumKexAvailable();
+    return {
+      ...runtime,
+      rest: runtime.rest && agentOffersPq(this.session.axios.defaults.httpsAgent),
+    };
+  }
+
+  /**
+   * CONTRACT.md §6.2 rule 5 — the TLS key-exchange group (`NamedGroup` name,
+   * e.g. `"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`) the most recent REST
+   * connection of this client negotiated, for diagnostics; `undefined` before
+   * the first HTTPS connection, in a browser, or when the session's agent is
+   * not one this SDK built. Not a secret.
+   */
+  negotiatedKeyExchangeGroup(): string | undefined {
+    return negotiatedGroupFor(this.session.axios);
   }
 
   /**

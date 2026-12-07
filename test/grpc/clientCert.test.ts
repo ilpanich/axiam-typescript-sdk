@@ -1,7 +1,7 @@
-// §6.1 mTLS on the gRPC transport: AuthzGrpcClient must pass the client
-// cert+key to grpc's createSsl(rootCerts, privateKey, certChain) — the SAME
-// strict-verification createSsl, just additionally presenting a client
-// identity. No RPC is issued; only the credentials-builder call is inspected.
+// §6.1 mTLS on the gRPC transport: AuthzGrpcClient must put the client
+// cert+key into the channel's secure context — the SAME strict verification
+// as without one, just additionally presenting a client identity. No RPC is
+// issued; only the credentials inputs are inspected.
 
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import * as grpc from '@grpc/grpc-js';
 import { CookieJar } from 'tough-cookie';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AuthzGrpcClient } from '../../src/grpc/client.js';
+import { AuthzGrpcClient, grpcSecureContextOptions } from '../../src/grpc/client.js';
+import { resolveClientIdentity, type ClientIdentity } from '../../src/core/index.js';
 import { NodeSession } from '../../src/node/session.js';
 import { createSession } from '../../src/rest/session.js';
 import { TokenManager } from '../../src/node/tokenManager.js';
@@ -19,7 +20,7 @@ import { createVerifier } from '../../src/node/jwks.js';
 const BASE_URL = 'https://axiam-grpc.test:8443';
 
 // Non-secret placeholders: these tests only check that the PEM markers pass
-// validation and that cert/key values are forwarded to grpc createSsl — no real
+// validation and that cert/key values are forwarded into the channel's TLS context — no real
 // key material is committed (markers assembled from parts so scanners don't match).
 const PEM_BEGIN = '-----BEGIN ';
 const PEM_END = '-----END ';
@@ -40,52 +41,42 @@ function buildSession(): NodeSession {
 afterEach(() => vi.restoreAllMocks());
 
 describe('AuthzGrpcClient mTLS credentials (§6.1)', () => {
-  it('passes cert+key to createSsl with null root certs when no customCa is set', () => {
-    // Return a real (valid) credentials object regardless of the stub args.
-    const realCreds = grpc.ChannelCredentials.createSsl();
-    const spy = vi.spyOn(grpc.ChannelCredentials, 'createSsl').mockReturnValue(realCreds);
+  // §6.2: the channel's secure context is built by the SDK (grpc-js's
+  // createSsl takes no group list) from exactly createSsl's inputs, so the
+  // §6.1 assertions are made on those inputs. Placeholder PEMs never reach
+  // OpenSSL here; the real-material handshake is below and in
+  // test/node/pqKex.test.ts.
+  const identity = (): ClientIdentity => resolveClientIdentity({ clientCert: CERT_PEM, clientKey: KEY_PEM })!;
 
-    const client = new AuthzGrpcClient(buildSession(), {
-      baseUrl: BASE_URL,
-      clientCert: CERT_PEM,
-      clientKey: KEY_PEM,
-    });
-
-    expect(spy).toHaveBeenCalledTimes(1);
-    const [roots, key, cert] = spy.mock.calls[0];
-    expect(roots).toBeNull();
-    expect(Buffer.isBuffer(key)).toBe(true);
-    expect(Buffer.isBuffer(cert)).toBe(true);
-    expect((key as Buffer).toString('utf8')).toContain('PRIVATE KEY');
-    expect((cert as Buffer).toString('utf8')).toContain('BEGIN CERTIFICATE');
-    client.close();
+  it('passes cert+key and no root certs when no customCa is set', () => {
+    const opts = grpcSecureContextOptions(undefined, identity());
+    // As grpc-js's createSsl: no root certs of its own, unless GRPC_DEFAULT_SSL_ROOTS_FILE_PATH names some.
+    const envRoots = process.env.GRPC_DEFAULT_SSL_ROOTS_FILE_PATH;
+    expect(opts.ca).toEqual(envRoots ? readFileSync(envRoots) : undefined);
+    expect(Buffer.isBuffer(opts.key)).toBe(true);
+    expect(Buffer.isBuffer(opts.cert)).toBe(true);
+    expect((opts.key as Buffer).toString('utf8')).toContain('PRIVATE KEY');
+    expect((opts.cert as Buffer).toString('utf8')).toContain('BEGIN CERTIFICATE');
   });
 
   it('passes the customCa root certs alongside the client identity when both are set', () => {
-    const realCreds = grpc.ChannelCredentials.createSsl();
-    const spy = vi.spyOn(grpc.ChannelCredentials, 'createSsl').mockReturnValue(realCreds);
-
-    const client = new AuthzGrpcClient(buildSession(), {
-      baseUrl: BASE_URL,
-      customCa: CA_PEM,
-      clientCert: CERT_PEM,
-      clientKey: KEY_PEM,
-    });
-
-    const [roots, key, cert] = spy.mock.calls[0];
-    expect(Buffer.isBuffer(roots)).toBe(true);
-    expect((roots as Buffer).toString('utf8')).toContain('BEGIN CERTIFICATE');
-    expect(Buffer.isBuffer(key)).toBe(true);
-    expect(Buffer.isBuffer(cert)).toBe(true);
-    client.close();
+    const opts = grpcSecureContextOptions(CA_PEM, identity());
+    expect(Buffer.isBuffer(opts.ca)).toBe(true);
+    expect((opts.ca as Buffer).toString('utf8')).toContain('BEGIN CERTIFICATE');
+    expect(Buffer.isBuffer(opts.key)).toBe(true);
+    expect(Buffer.isBuffer(opts.cert)).toBe(true);
   });
 
   it('does not pass a private key when no client identity is configured', () => {
-    const spy = vi.spyOn(grpc.ChannelCredentials, 'createSsl');
+    const opts = grpcSecureContextOptions(undefined, undefined);
+    expect(opts).not.toHaveProperty('key');
+    expect(opts).not.toHaveProperty('cert');
+    expect(opts).not.toHaveProperty('rejectUnauthorized');
+    // Default secure channel: built from the SDK's own context, never createInsecure.
+    const spy = vi.spyOn(grpc.ChannelCredentials, 'createFromSecureContext');
     const client = new AuthzGrpcClient(buildSession(), { baseUrl: BASE_URL });
-    // Default secure channel: createSsl() with no client-key/cert arguments.
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0].length).toBe(0);
+    expect((spy.mock.results[0]!.value as grpc.ChannelCredentials)._isSecure()).toBe(true);
     client.close();
   });
 
@@ -108,8 +99,8 @@ describe('AuthzGrpcClient mTLS credentials (§6.1)', () => {
 });
 
 // Contract 1.71 §34.15 (d): an ECDSA P-384 (MUST) or P-521 (SHOULD) PEM
-// PKCS#8 client identity loads on the gRPC transport. grpc-js builds the
-// OpenSSL secure context inside createSsl, at construction, so a key OpenSSL
+// PKCS#8 client identity loads on the gRPC transport. The SDK builds the
+// channel's OpenSSL secure context (§6.2) at construction, so a key OpenSSL
 // could not use would throw here rather than at the handshake. Real material
 // is needed for that, so it is generated at run time (as in
 // test/node/mtls.test.ts) and never committed.
@@ -126,7 +117,7 @@ describe('AuthzGrpcClient with an ECDSA client identity (§34.15 (d))', () => {
       const clientKey = readFileSync(join(dir, 'client.key'), 'utf8');
       const clientCert = readFileSync(join(dir, 'client.crt'), 'utf8');
       expect(clientKey).toContain('-----BEGIN PRIVATE KEY-----');
-      const spy = vi.spyOn(grpc.ChannelCredentials, 'createSsl');
+      const spy = vi.spyOn(grpc.ChannelCredentials, 'createFromSecureContext');
       const client = new AuthzGrpcClient(buildSession(), {
         baseUrl: BASE_URL,
         customCa: clientCert,

@@ -3,6 +3,7 @@
 // construction (§6), and isForeignHost's fail-closed behavior (3A).
 
 import { describe, expect, it } from 'vitest';
+import { pqEcdhCurve } from '../../src/rest/pqKex.js';
 import {
   createSession,
   resolveTenantHeaderValue,
@@ -48,9 +49,17 @@ describe('createSession customCa handling (§6)', () => {
     expect(session.axios.defaults.httpsAgent).toBeDefined();
   });
 
-  it('builds a session with no https agent when customCa is omitted', () => {
+  it('builds a session with no https agent when customCa is omitted, unless §6.2 needs its own', () => {
     const session = createSession({ baseUrl: BASE_URL, tenantSlug: 'acme' });
-    expect(session.axios.defaults.httpsAgent).toBeUndefined();
+    // §6.2: where the runtime can offer X25519MLKEM768 the session gets its own
+    // agent carrying the group list (never https.globalAgent); otherwise none.
+    if (pqEcdhCurve() === undefined) {
+      expect(session.axios.defaults.httpsAgent).toBeUndefined();
+    } else {
+      const agent = session.axios.defaults.httpsAgent as { options: { ecdhCurve?: string; ca?: unknown } };
+      expect(agent.options.ecdhCurve).toBe(pqEcdhCurve());
+      expect(agent.options.ca).toBeUndefined();
+    }
   });
 });
 

@@ -25,8 +25,9 @@ here, **plus the contract 1.68 obligations of §34.12 (a)–(g)** and **the cont
 of §34.13 (a)–(c)**: `verifyLogoutToken` selects the key by `kid` and refuses a kid-less token as
 `unknown_kid` (a), the AMQP authz requester has no unsigned-response opt-out and requires a 1.68
 server (b), and every requester discard logs the fixed event (c). It also meets **the contract 1.71
-obligations of §34.15 (a)–(f)** (ECDSA P-384 and P-521 keys; see "Contract 1.71" below). It does
-not claim contract 1.70 (§34.14), which the vendored copy also carries. The tables under "Contract
+obligations of §34.15 (a)–(f)** (ECDSA P-384 and P-521 keys; see "Contract 1.71" below) and **the
+contract 1.70 obligations of §34.14 (a)–(f)** (§6.2 post-quantum key exchange; see "Contract 1.70"
+below). The tables under "Contract
 1.68" below say what each §34.12 obligation does here. Of contract 1.67 (§34.11) it implements the
 additive `AuditLogEntry.organization_id` ((c)) and, through 1.68's §10.1 rules 10–12, the verifier
 half of (e); the documentation and test updates §34.11 (a)–(d) ask for are **not** done in this
@@ -54,6 +55,70 @@ Contract 1.71 adds no operation (202 in 29 namespaces). `KeyAlgorithm` gains `"E
 `EcdsaP384` is the value to ask for when a browser will validate a `Server` certificate: browsers
 refuse Ed25519 (as a leaf or a CA) and a P-521 TLS leaf. That is a property of the certificate
 requested, not of this SDK.
+
+### Contract 1.70 — post-quantum key exchange (§6.2)
+
+Every TLS connection this SDK opens itself offers the hybrid group **`X25519MLKEM768`** first,
+then X25519, then P-256, P-384 and P-521, and sends a key share for both `X25519MLKEM768` and
+X25519 (so an X25519-only server answers without a `HelloRetryRequest`). The hybrid group is
+**offered, never required**: a server that does not pick it gets a classical handshake and nothing
+fails. It changes key exchange only — certificates, their signatures, the `CertificateVerify`
+signature, AXIAM's EdDSA JWTs and the PKI stay classical; it protects recorded sessions from later
+decryption, it does not make authentication post-quantum.
+
+**Floor, per transport.** All three transports run on Node's own TLS, which is OpenSSL, so they
+share one floor: **a Node runtime whose OpenSSL is 3.5 or newer** (`node -p process.versions.openssl`).
+Official Node builds bundle OpenSSL 3.5 from 22.20.0 and 24.5.0, and every Node 26; a Node linked
+against a system OpenSSL (`--shared-openssl`, distribution packages) follows that OpenSSL.
+
+| Transport | TLS stack | Offers `X25519MLKEM768` from | Below that floor |
+|---|---|---|---|
+| REST (Node; both personas, and the JWKS fetch when it carries `customCa` / a client identity) | axios → `node:https` → OpenSSL | OpenSSL ≥ 3.5 | no group list is set; Node's default (classical) groups are used, nothing fails, the query reports `false` |
+| REST (browser) | the browser's | — | the platform owns TLS; the SDK cannot configure or establish it, so the query reports `false` |
+| gRPC | `@grpc/grpc-js` → `node:tls` → OpenSSL | OpenSSL ≥ 3.5 | as REST (Node) |
+| AMQP | `amqplib` → `node:tls` → OpenSSL | OpenSSL ≥ 3.5 | as REST (Node) |
+
+**Explicitly configured, per connection.** OpenSSL 3.5's own default group list happens to start
+with `X25519MLKEM768` too, but that default is process-wide and anybody's to change
+(`tls.DEFAULT_ECDH_CURVE`, an OpenSSL configuration file). So the SDK sets the group list itself on
+the objects it builds — the REST `https.Agent` (a Node client with no `customCa` now gets its own
+agent instead of `https.globalAgent`), the gRPC channel's secure context (built with exactly the
+inputs `grpc.ChannelCredentials.createSsl` uses, then `createFromSecureContext`), and the AMQP
+`tls.connect` options — and nothing else. It never changes `tls.DEFAULT_ECDH_CURVE`,
+`https.globalAgent`, `OPENSSL_CONF` or any other process-global TLS state (rule 3). Two auxiliary
+Node fetches go through Node's global `fetch`, which takes no TLS options and which the SDK does not
+reconfigure: the JWKS fetch of a client with neither `customCa` nor a client identity, and the
+revocation feed. They follow OpenSSL's default list, which from 3.5 also offers `X25519MLKEM768`
+first, and the query does not speak for them.
+
+**Capability query.** `postQuantumKexAvailable()` (root entry) returns `{ rest, grpc, amqp }`:
+whether the connections the SDK opens on each transport will offer the group in this runtime, as
+configured. It is derived, not hard-coded: a local `tls.createSecureContext` probe with the group
+list (OpenSSL < 3.5 refuses it), plus Node's TLS 1.3 ceiling (`tls.DEFAULT_MAX_VERSION`, which an
+application can lower). No network I/O. In a browser all three are `false`.
+`client.postQuantumKexAvailable()` answers for one `AxiamClient`: its `rest` is `true` only if the
+client's HTTPS agent is one the SDK built. **A caller-supplied client is reported honestly**: an
+`AxiamClient` adopted over a `SharedSession` the caller built around their own axios instance or
+agent is never modified and reports `rest: false`. An AMQP channel the caller opened and passed to
+`createAuthzRequester` is the caller's connection: the SDK does not configure it, and `amqp`
+describes only the connections the SDK dials itself (`connectAuthzRequester`, `consume`,
+`reactorServe`).
+
+**Negotiated group (rule 5).** `client.negotiatedKeyExchangeGroup()` returns the `NamedGroup` name
+(`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, …) of the most recent REST connection, or
+`undefined` before the first one. Node's `getEphemeralKeyInfo()` names classical groups but returns
+nothing for the ML-KEM hybrid, so a TLS 1.3 connection on an SDK agent that offered the hybrid group
+and reports no classical key reads as `"X25519MLKEM768"` — the only non-classical group offered.
+**gRPC and AMQP do not expose it:** grpc-js gives no access to the channel's TLS socket, and the
+AMQP connections the SDK opens are private to the requester/consumer it returns.
+
+**Tests.** `test/node/pqKex.test.ts` runs the three §6.2 tests on all three transports against
+local TLS 1.3 servers (Node's own, or — where Node's OpenSSL cannot serve the hybrid group — a Go
+≥ 1.24 helper, `test/node/testdata/pq-tls-server.go`) trusting a run-time-generated CA through
+`customCa`: hybrid-only (succeeds and reads `X25519MLKEM768` where the query says `true`, fails
+where it says `false`), X25519-only (succeeds, reads `x25519`), and Node's process-wide TLS
+defaults and `https.globalAgent` unchanged afterwards. `test/rest/pqKex.test.ts` covers the probe's
+fallback, the group naming, and the caller-built session.
 
 ### Contract 1.68 — security audit 2026-11-14, Wave 2 (§34.12) — release 1.4.0
 

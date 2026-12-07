@@ -23,6 +23,7 @@
 // CJS entry that reaches this module) from throwing at import time.
 
 import { AuthError } from '../core/index.js';
+import { pqTlsOption } from '../rest/pqKex.js';
 import {
   assertIdTokenAlg,
   checkIdTokenClaims,
@@ -394,10 +395,13 @@ async function fetchWithTls(
   // --use-openssl-ca, NODE_EXTRA_CA_CERTS). CONTRACT.md §6 makes `customCa` an
   // ADDED anchor, so it goes into a secure context that starts from that store.
   let secureContext: import('node:tls').SecureContext | undefined;
+  // §6.2: the hybrid-first group list, where the runtime has it, on this agent only.
+  const groups = pqTlsOption();
   if (tls.ca !== undefined) {
     secureContext = tlsMod.createSecureContext({
       ...(tls.cert !== undefined ? { cert: tls.cert } : {}),
       ...(tls.key !== undefined ? { key: tls.key } : {}),
+      ...groups,
     });
     (secureContext as unknown as { context: { addCACert(pem: string): void } }).context.addCACert(tls.ca);
   }
@@ -414,6 +418,7 @@ async function fetchWithTls(
         : {
             ...(tls.cert !== undefined ? { cert: tls.cert } : {}),
             ...(tls.key !== undefined ? { key: tls.key } : {}),
+            ...groups,
           },
     );
     const fail = (message = 'unexpected JWKS status'): void => {
