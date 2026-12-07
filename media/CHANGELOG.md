@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-07
+
+### Added
+
+- Contract 1.70 (§6.2): post-quantum key exchange. Every TLS connection the SDK opens itself —
+  REST (`https.Agent`), gRPC (its own secure context) and AMQP (`tls.connect` options) — offers
+  `X25519MLKEM768` first, then X25519, P-256, P-384 and P-521, on a Node whose OpenSSL is 3.5 or
+  newer; below that it negotiates classically and nothing fails. The hybrid group is never
+  required. No process-global TLS state is changed (a Node client without `customCa` now gets its
+  own HTTPS agent rather than `https.globalAgent`). New `postQuantumKexAvailable()` (per transport,
+  derived from the runtime, no I/O), `AxiamClient.postQuantumKexAvailable()` and
+  `AxiamClient.negotiatedKeyExchangeGroup()` (REST).
+
+- Conform to contract 1.70 §6.2 (post-quantum key exchange)
+
+### Changed
+
+- re-sync CONTRACT.md at contract version 1.71
+
+- Dial the gRPC test servers by name, not IP
+
+- re-sync CONTRACT.md with all eleven §6.2 posture rows
+
 ## [1.5.0] - 2026-12-06
 
 ### Added

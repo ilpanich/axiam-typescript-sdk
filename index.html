@@ -1,5 +1,5 @@
-<!DOCTYPE html><html class="default" lang="en" data-base="./"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>AXIAM TypeScript SDK - v1.5.0</title><meta name="description" content="Documentation for AXIAM TypeScript SDK"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="assets/style.css"/><link rel="stylesheet" href="assets/highlight.css"/><script defer src="assets/main.js"></script><script async src="assets/icons.js" id="tsd-icons-script"></script><script async src="assets/search.js" id="tsd-search-script"></script><script async src="assets/navigation.js" id="tsd-nav-script"></script><script async src="assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
-<div class="tsd-toolbar-contents container"><a href="index.html" class="title">AXIAM TypeScript SDK - v1.5.0</a>
+<!DOCTYPE html><html class="default" lang="en" data-base="./"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>AXIAM TypeScript SDK - v1.5.1</title><meta name="description" content="Documentation for AXIAM TypeScript SDK"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="assets/style.css"/><link rel="stylesheet" href="assets/highlight.css"/><script defer src="assets/main.js"></script><script async src="assets/icons.js" id="tsd-icons-script"></script><script async src="assets/search.js" id="tsd-search-script"></script><script async src="assets/navigation.js" id="tsd-nav-script"></script><script async src="assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
+<div class="tsd-toolbar-contents container"><a href="index.html" class="title">AXIAM TypeScript SDK - v1.5.1</a>
 <div id="tsd-toolbar-links"></div><button id="tsd-search-trigger" class="tsd-widget" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="assets/icons.svg#icon-search"></use></svg></button><dialog id="tsd-search" aria-label="Search"><input role="combobox" id="tsd-search-input" aria-controls="tsd-search-results" aria-autocomplete="list" aria-expanded="true" autocapitalize="off" autocomplete="off" placeholder="Search the docs" maxLength="100"/>
 <ul role="listbox" id="tsd-search-results"></ul>
 <div id="tsd-search-status" aria-live="polite" aria-atomic="true">
@@ -7,7 +7,7 @@
 <div class="container container-main">
 <div class="col-content">
 <div class="tsd-page-title">
-<h1>AXIAM TypeScript SDK - v1.5.0</h1></div>
+<h1>AXIAM TypeScript SDK - v1.5.1</h1></div>
 <div class="tsd-panel tsd-typography"><h1 id="axiam-sdk-typescriptjavascript" class="tsd-anchor-link">axiam-sdk (TypeScript/JavaScript)<a href="#axiam-sdk-typescriptjavascript" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h1>
 <p><a href="https://github.com/ilpanich/axiam-typescript-sdk/actions/workflows/sdk-ci-typescript.yml"><img src="https://github.com/ilpanich/axiam-typescript-sdk/actions/workflows/sdk-ci-typescript.yml/badge.svg?branch=main" alt="CI"></a>
 <a href="https://coveralls.io/github/ilpanich/axiam-typescript-sdk?branch=main"><img src="https://coveralls.io/repos/github/ilpanich/axiam-typescript-sdk/badge.svg?branch=main" alt="Coverage Status"></a>
@@ -30,8 +30,9 @@ here, <strong>plus the contract 1.68 obligations of §34.12 (a)–(g)</strong> a
 of §34.13 (a)–(c)</strong>: <code>verifyLogoutToken</code> selects the key by <code>kid</code> and refuses a kid-less token as
 <code>unknown_kid</code> (a), the AMQP authz requester has no unsigned-response opt-out and requires a 1.68
 server (b), and every requester discard logs the fixed event (c). It also meets <strong>the contract 1.71
-obligations of §34.15 (a)–(f)</strong> (ECDSA P-384 and P-521 keys; see &quot;Contract 1.71&quot; below). It does
-not claim contract 1.70 (§34.14), which the vendored copy also carries. The tables under &quot;Contract
+obligations of §34.15 (a)–(f)</strong> (ECDSA P-384 and P-521 keys; see &quot;Contract 1.71&quot; below) and <strong>the
+contract 1.70 obligations of §34.14 (a)–(f)</strong> (§6.2 post-quantum key exchange; see &quot;Contract 1.70&quot;
+below). The tables under &quot;Contract
 1.68&quot; below say what each §34.12 obligation does here. Of contract 1.67 (§34.11) it implements the
 additive <code>AuditLogEntry.organization_id</code> ((c)) and, through 1.68's §10.1 rules 10–12, the verifier
 half of (e); the documentation and test updates §34.11 (a)–(d) ask for are <strong>not</strong> done in this
@@ -81,6 +82,92 @@ with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 <p><code>EcdsaP384</code> is the value to ask for when a browser will validate a <code>Server</code> certificate: browsers
 refuse Ed25519 (as a leaf or a CA) and a P-521 TLS leaf. That is a property of the certificate
 requested, not of this SDK.</p>
+<h3 id="contract-170-post-quantum-key-exchange-§62" class="tsd-anchor-link">Contract 1.70 — post-quantum key exchange (§6.2)<a href="#contract-170-post-quantum-key-exchange-§62" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>Every TLS connection this SDK opens itself offers the hybrid group <strong><code>X25519MLKEM768</code></strong> first,
+then X25519, then P-256, P-384 and P-521, and sends a key share for both <code>X25519MLKEM768</code> and
+X25519 (so an X25519-only server answers without a <code>HelloRetryRequest</code>). The hybrid group is
+<strong>offered, never required</strong>: a server that does not pick it gets a classical handshake and nothing
+fails. It changes key exchange only — certificates, their signatures, the <code>CertificateVerify</code>
+signature, AXIAM's EdDSA JWTs and the PKI stay classical; it protects recorded sessions from later
+decryption, it does not make authentication post-quantum.</p>
+<p><strong>Floor, per transport.</strong> All three transports run on Node's own TLS, which is OpenSSL, so they
+share one floor: <strong>a Node runtime whose OpenSSL is 3.5 or newer</strong> (<code>node -p process.versions.openssl</code>).
+Official Node builds bundle OpenSSL 3.5 from 22.20.0 and 24.5.0, and every Node 26; a Node linked
+against a system OpenSSL (<code>--shared-openssl</code>, distribution packages) follows that OpenSSL.</p>
+<table>
+<thead>
+<tr>
+<th>Transport</th>
+<th>TLS stack</th>
+<th>Offers <code>X25519MLKEM768</code> from</th>
+<th>Below that floor</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>REST (Node; both personas, and the JWKS fetch when it carries <code>customCa</code> / a client identity)</td>
+<td>axios → <code>node:https</code> → OpenSSL</td>
+<td>OpenSSL ≥ 3.5</td>
+<td>no group list is set; Node's default (classical) groups are used, nothing fails, the query reports <code>false</code></td>
+</tr>
+<tr>
+<td>REST (browser)</td>
+<td>the browser's</td>
+<td>—</td>
+<td>the platform owns TLS; the SDK cannot configure or establish it, so the query reports <code>false</code></td>
+</tr>
+<tr>
+<td>gRPC</td>
+<td><code>@grpc/grpc-js</code> → <code>node:tls</code> → OpenSSL</td>
+<td>OpenSSL ≥ 3.5</td>
+<td>as REST (Node)</td>
+</tr>
+<tr>
+<td>AMQP</td>
+<td><code>amqplib</code> → <code>node:tls</code> → OpenSSL</td>
+<td>OpenSSL ≥ 3.5</td>
+<td>as REST (Node)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Explicitly configured, per connection.</strong> OpenSSL 3.5's own default group list happens to start
+with <code>X25519MLKEM768</code> too, but that default is process-wide and anybody's to change
+(<code>tls.DEFAULT_ECDH_CURVE</code>, an OpenSSL configuration file). So the SDK sets the group list itself on
+the objects it builds — the REST <code>https.Agent</code> (a Node client with no <code>customCa</code> now gets its own
+agent instead of <code>https.globalAgent</code>), the gRPC channel's secure context (built with exactly the
+inputs <code>grpc.ChannelCredentials.createSsl</code> uses, then <code>createFromSecureContext</code>), and the AMQP
+<code>tls.connect</code> options — and nothing else. It never changes <code>tls.DEFAULT_ECDH_CURVE</code>,
+<code>https.globalAgent</code>, <code>OPENSSL_CONF</code> or any other process-global TLS state (rule 3). Two auxiliary
+Node fetches go through Node's global <code>fetch</code>, which takes no TLS options and which the SDK does not
+reconfigure: the JWKS fetch of a client with neither <code>customCa</code> nor a client identity, and the
+revocation feed. They follow OpenSSL's default list, which from 3.5 also offers <code>X25519MLKEM768</code>
+first, and the query does not speak for them.</p>
+<p><strong>Capability query.</strong> <code>postQuantumKexAvailable()</code> (root entry) returns <code>{ rest, grpc, amqp }</code>:
+whether the connections the SDK opens on each transport will offer the group in this runtime, as
+configured. It is derived, not hard-coded: a local <code>tls.createSecureContext</code> probe with the group
+list (OpenSSL &lt; 3.5 refuses it), plus Node's TLS 1.3 ceiling (<code>tls.DEFAULT_MAX_VERSION</code>, which an
+application can lower). No network I/O. In a browser all three are <code>false</code>.
+<code>client.postQuantumKexAvailable()</code> answers for one <code>AxiamClient</code>: its <code>rest</code> is <code>true</code> only if the
+client's HTTPS agent is one the SDK built. <strong>A caller-supplied client is reported honestly</strong>: an
+<code>AxiamClient</code> adopted over a <code>SharedSession</code> the caller built around their own axios instance or
+agent is never modified and reports <code>rest: false</code>. An AMQP channel the caller opened and passed to
+<code>createAuthzRequester</code> is the caller's connection: the SDK does not configure it, and <code>amqp</code>
+describes only the connections the SDK dials itself (<code>connectAuthzRequester</code>, <code>consume</code>,
+<code>reactorServe</code>).</p>
+<p><strong>Negotiated group (rule 5).</strong> <code>client.negotiatedKeyExchangeGroup()</code> returns the <code>NamedGroup</code> name
+(<code>&quot;X25519MLKEM768&quot;</code>, <code>&quot;x25519&quot;</code>, <code>&quot;secp256r1&quot;</code>, …) of the most recent REST connection, or
+<code>undefined</code> before the first one. Node's <code>getEphemeralKeyInfo()</code> names classical groups but returns
+nothing for the ML-KEM hybrid, so a TLS 1.3 connection on an SDK agent that offered the hybrid group
+and reports no classical key reads as <code>&quot;X25519MLKEM768&quot;</code> — the only non-classical group offered.
+<strong>gRPC and AMQP do not expose it:</strong> grpc-js gives no access to the channel's TLS socket, and the
+AMQP connections the SDK opens are private to the requester/consumer it returns.</p>
+<p><strong>Tests.</strong> <code>test/node/pqKex.test.ts</code> runs the three §6.2 tests on all three transports against
+local TLS 1.3 servers (Node's own, or — where Node's OpenSSL cannot serve the hybrid group — a Go
+≥ 1.24 helper, <code>test/node/testdata/pq-tls-server.go</code>) trusting a run-time-generated CA through
+<code>customCa</code>: hybrid-only (succeeds and reads <code>X25519MLKEM768</code> where the query says <code>true</code>, fails
+where it says <code>false</code>), X25519-only (succeeds, reads <code>x25519</code>), and Node's process-wide TLS
+defaults and <code>https.globalAgent</code> unchanged afterwards. <code>test/rest/pqKex.test.ts</code> covers the probe's
+fallback, the group naming, and the caller-built session.</p>
 <h3 id="contract-168-security-audit-2026-11-14-wave-2-§3412--release-140" class="tsd-anchor-link">Contract 1.68 — security audit 2026-11-14, Wave 2 (§34.12) — release 1.4.0<a href="#contract-168-security-audit-2026-11-14-wave-2-§3412--release-140" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <p>Release 1.4.0 is a <strong>minor</strong> release with three <strong>behaviour changes for integrators</strong> — the login
 glue binding (C7), the <code>returnTo</code> rule (C6) and <code>requireRole</code> reading only the <code>roles</code> claim (N15).
@@ -2531,6 +2618,7 @@ the TypeDoc API reference to this repo's GitHub Pages site.</p>
 <li>
 <ul>
 <li><a href="#contract-171-ecdsa-p-384-and-p-521-keys-§3415"><span>Contract 1.71 — <wbr/>ECDSA <wbr/>P-<wbr/>384 and <wbr/>P-<wbr/>521 keys (§34.15)</span></a></li>
+<li><a href="#contract-170-post-quantum-key-exchange-§62"><span>Contract 1.70 — post-<wbr/>quantum key exchange (§6.2)</span></a></li>
 <li><a href="#contract-168-security-audit-2026-11-14-wave-2-§3412--release-140"><span>Contract 1.68 — security audit 2026-<wbr/>11-<wbr/>14, <wbr/>Wave 2 (§34.12) — release 1.4.0</span></a></li>
 <li><a href="#contract-166-sign-in-hardening-§3410"><span>Contract 1.66 — sign-<wbr/>in hardening (§34.10)</span></a></li>
 <li><a href="#contract-165-the-120-release-§349"><span>Contract 1.65 — the 1.2.0 release (§34.9)</span></a></li>
@@ -2677,7 +2765,7 @@ the TypeDoc API reference to this repo's GitHub Pages site.</p>
 <li><a href="#building-from-source"><span>Building from source</span></a></li>
 <li><a href="#license"><span>License</span></a></li></ul></div></details></div>
 <div class="site-menu">
-<nav class="tsd-navigation"><a href="modules.html">AXIAM TypeScript SDK - v1.5.0</a>
+<nav class="tsd-navigation"><a href="modules.html">AXIAM TypeScript SDK - v1.5.1</a>
 <ul class="tsd-small-nested-navigation" id="tsd-nav-container">
 <li>Loading...</li></ul></nav></div></div></div><footer>
 <p class="tsd-generator">Generated using <a href="https://typedoc.org/" target="_blank">TypeDoc</a></p></footer>
