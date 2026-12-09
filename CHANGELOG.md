@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- gRPC clients (`AuthzGrpcClient`, `UserInfoGrpcClient`, `TokenGrpcClient`) can reach a server named by
+  an IP address on Node 26 (#183). grpc-js sent the IP as the TLS ServerName, which Node 26 refuses, so
+  every call failed with UNAVAILABLE. For an IP-literal target the SDK now omits the ServerName and
+  verifies the certificate against the IP SAN; hostname targets are unchanged.
+
 ## [1.5.1] - 2026-12-07
 
 ### Added

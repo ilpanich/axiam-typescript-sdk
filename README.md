@@ -693,6 +693,12 @@ grpcClient.close();
 The gRPC channel is constructed once and reused; `UNAUTHENTICATED` responses transparently
 share the same single-flight refresh guard as the REST persona (CONTRACT.md §9).
 
+**IP-address targets.** A `baseUrl` may name the server by an IPv4 or IPv6 literal
+(`https://10.0.0.5:50051`, `https://[::1]:50051`). The SDK then sends no TLS ServerName (RFC 6066 §3
+forbids an IP there, and Node 26 refuses one, which grpc-js would otherwise send) and verifies the
+server certificate against that IP, so the certificate must carry it as an `IP:` subject alternative
+name. Verification is as strict as for a hostname (CONTRACT.md §6).
+
 #### gRPC userinfo (`UserInfoGrpcClient.getUserInfo`, CONTRACT.md §1.1)
 
 `getUserInfo` is a **gRPC-only** operation (contract 1.3) — the low-latency counterpart of

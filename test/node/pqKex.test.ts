@@ -94,10 +94,9 @@ async function restRoundTrip(server: PqServer): Promise<{ ok: boolean; group: st
 
 /** One gRPC call; true when it reached the server (which answers UNIMPLEMENTED). */
 async function grpcRoundTrip(server: PqServer): Promise<boolean> {
-  // `localhost`, not `127.0.0.1`: grpc-js sends its target host as the TLS
-  // ServerName, and Node 26 refuses an IP address there (ERR_INVALID_ARG_VALUE),
-  // with any grpc-js credentials. The certificate names both.
-  const baseUrl = `https://localhost:${server.port}`;
+  // An IP literal, as for REST and AMQP: the SDK sends no ServerName for it
+  // (Node 26 refuses one, issue #183) and verifies the certificate's IP SAN.
+  const baseUrl = `https://127.0.0.1:${server.port}`;
   const requestsBefore = server.requests();
   const client = new AuthzGrpcClient(grpcSession(baseUrl), { baseUrl, customCa: pki.caCert });
   try {

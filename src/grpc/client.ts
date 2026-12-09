@@ -26,6 +26,7 @@ import type { NodeSession } from '../node/session.js';
 import { authInterceptor } from './interceptor.js';
 import { callWithRefresh } from './callWithRefresh.js';
 import { pqTlsOption } from '../rest/pqKex.js';
+import { IpTargetChannelCredentials, isIpTarget, targetHost } from './ipTargetCredentials.js';
 
 function expose(token: Sensitive<string> | string): string {
   return typeof token === 'string' ? token : token.expose();
@@ -493,9 +494,11 @@ function buildCredentials(
   // §6.2: grpc-js's `createSsl` takes no group list, so the SDK builds the
   // secure context itself — with exactly the inputs `createSsl` would use —
   // and adds the hybrid-first groups. The context is this channel's own.
-  return grpc.ChannelCredentials.createFromSecureContext(
-    createSecureContext(grpcSecureContextOptions(customCa, identity)),
-  );
+  const secureContext = createSecureContext(grpcSecureContextOptions(customCa, identity));
+  // An IP-literal target must not be sent as the TLS ServerName (RFC 6066 §3;
+  // Node 26 refuses it, issue #183), which grpc-js's own credentials always do.
+  if (isIpTarget(baseUrl)) return new IpTargetChannelCredentials(secureContext, targetHost(baseUrl));
+  return grpc.ChannelCredentials.createFromSecureContext(secureContext);
 }
 
 /**
