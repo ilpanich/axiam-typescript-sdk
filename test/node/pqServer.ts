@@ -43,8 +43,11 @@ export interface PqServer {
   close(): Promise<void>;
 }
 
-/** A CA plus a 127.0.0.1 / localhost server certificate signed by it (P-256 keys: quick to generate). */
-export function generatePki(): Pki {
+/**
+ * A CA plus a server certificate signed by it (P-256 keys: quick to generate).
+ * The certificate names `san` (default: 127.0.0.1 and localhost).
+ */
+export function generatePki(san = 'IP:127.0.0.1,DNS:localhost'): Pki {
   const dir = mkdtempSync(join(tmpdir(), 'axiam-pq-'));
   const run = (args: string[]): void => {
     execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
@@ -52,7 +55,7 @@ export function generatePki(): Pki {
   run(['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', 'ca.key',
     '-out', 'ca.crt', '-days', '2', '-subj', '/CN=AXIAM PQ Test CA']);
   run(['req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', 'server.key',
-    '-out', 'server.csr', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost']);
+    '-out', 'server.csr', '-subj', '/CN=127.0.0.1', '-addext', `subjectAltName=${san}`]);
   run(['x509', '-req', '-in', 'server.csr', '-CA', 'ca.crt', '-CAkey', 'ca.key', '-CAcreateserial',
     '-out', 'server.crt', '-days', '2', '-copy_extensions', 'copyall']);
   return {
