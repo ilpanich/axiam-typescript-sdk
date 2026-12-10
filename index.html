@@ -1,5 +1,5 @@
-<!DOCTYPE html><html class="default" lang="en" data-base="./"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>AXIAM TypeScript SDK - v1.5.1</title><meta name="description" content="Documentation for AXIAM TypeScript SDK"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="assets/style.css"/><link rel="stylesheet" href="assets/highlight.css"/><script defer src="assets/main.js"></script><script async src="assets/icons.js" id="tsd-icons-script"></script><script async src="assets/search.js" id="tsd-search-script"></script><script async src="assets/navigation.js" id="tsd-nav-script"></script><script async src="assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
-<div class="tsd-toolbar-contents container"><a href="index.html" class="title">AXIAM TypeScript SDK - v1.5.1</a>
+<!DOCTYPE html><html class="default" lang="en" data-base="./"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>AXIAM TypeScript SDK - v1.5.5</title><meta name="description" content="Documentation for AXIAM TypeScript SDK"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="assets/style.css"/><link rel="stylesheet" href="assets/highlight.css"/><script defer src="assets/main.js"></script><script async src="assets/icons.js" id="tsd-icons-script"></script><script async src="assets/search.js" id="tsd-search-script"></script><script async src="assets/navigation.js" id="tsd-nav-script"></script><script async src="assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
+<div class="tsd-toolbar-contents container"><a href="index.html" class="title">AXIAM TypeScript SDK - v1.5.5</a>
 <div id="tsd-toolbar-links"></div><button id="tsd-search-trigger" class="tsd-widget" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="assets/icons.svg#icon-search"></use></svg></button><dialog id="tsd-search" aria-label="Search"><input role="combobox" id="tsd-search-input" aria-controls="tsd-search-results" aria-autocomplete="list" aria-expanded="true" autocapitalize="off" autocomplete="off" placeholder="Search the docs" maxLength="100"/>
 <ul role="listbox" id="tsd-search-results"></ul>
 <div id="tsd-search-status" aria-live="polite" aria-atomic="true">
@@ -7,7 +7,7 @@
 <div class="container container-main">
 <div class="col-content">
 <div class="tsd-page-title">
-<h1>AXIAM TypeScript SDK - v1.5.1</h1></div>
+<h1>AXIAM TypeScript SDK - v1.5.5</h1></div>
 <div class="tsd-panel tsd-typography"><h1 id="axiam-sdk-typescriptjavascript" class="tsd-anchor-link">axiam-sdk (TypeScript/JavaScript)<a href="#axiam-sdk-typescriptjavascript" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h1>
 <p><a href="https://github.com/ilpanich/axiam-typescript-sdk/actions/workflows/sdk-ci-typescript.yml"><img src="https://github.com/ilpanich/axiam-typescript-sdk/actions/workflows/sdk-ci-typescript.yml/badge.svg?branch=main" alt="CI"></a>
 <a href="https://coveralls.io/github/ilpanich/axiam-typescript-sdk?branch=main"><img src="https://coveralls.io/repos/github/ilpanich/axiam-typescript-sdk/badge.svg?branch=main" alt="Coverage Status"></a>
@@ -991,6 +991,11 @@ single-flight refresh (CONTRACT.md §9) are handled automatically.</p>
 
 <p>The gRPC channel is constructed once and reused; <code>UNAUTHENTICATED</code> responses transparently
 share the same single-flight refresh guard as the REST persona (CONTRACT.md §9).</p>
+<p><strong>IP-address targets.</strong> A <code>baseUrl</code> may name the server by an IPv4 or IPv6 literal
+(<code>https://10.0.0.5:50051</code>, <code>https://[::1]:50051</code>). The SDK then sends no TLS ServerName (RFC 6066 §3
+forbids an IP there, and Node 26 refuses one, which grpc-js would otherwise send) and verifies the
+server certificate against that IP, so the certificate must carry it as an <code>IP:</code> subject alternative
+name. Verification is as strict as for a hostname (CONTRACT.md §6).</p>
 <h4 id="grpc-userinfo-contractmd-§11" class="tsd-anchor-link">gRPC userinfo (<code>UserInfoGrpcClient.getUserInfo</code>, CONTRACT.md §1.1)<a href="#grpc-userinfo-contractmd-§11" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h4>
 <p><code>getUserInfo</code> is a <strong>gRPC-only</strong> operation (contract 1.3) — the low-latency counterpart of
 the server's REST <code>/oauth2/userinfo</code> endpoint. It takes no arguments; the caller's identity
@@ -2765,7 +2770,7 @@ the TypeDoc API reference to this repo's GitHub Pages site.</p>
 <li><a href="#building-from-source"><span>Building from source</span></a></li>
 <li><a href="#license"><span>License</span></a></li></ul></div></details></div>
 <div class="site-menu">
-<nav class="tsd-navigation"><a href="modules.html">AXIAM TypeScript SDK - v1.5.1</a>
+<nav class="tsd-navigation"><a href="modules.html">AXIAM TypeScript SDK - v1.5.5</a>
 <ul class="tsd-small-nested-navigation" id="tsd-nav-container">
 <li>Loading...</li></ul></nav></div></div></div><footer>
 <p class="tsd-generator">Generated using <a href="https://typedoc.org/" target="_blank">TypeDoc</a></p></footer>
