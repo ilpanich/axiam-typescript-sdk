@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.7] - 2026-12-15
+
+### Changed
+
+- Update CodeQL Action to version 4.39.6
+
+- Update codeql.yml
+
+- Bump the minor-patch group with 8 updates
+
+- Bump github/codeql-action/analyze from 4.39.5 to 4.39.6
+
+- Bump github/codeql-action/init from 4.39.5 to 4.39.6
+
+- re-sync CONTRACT.md, openapi.json and the management registry
+
 ## [1.5.6] - 2026-12-10
 
 ### Changed
