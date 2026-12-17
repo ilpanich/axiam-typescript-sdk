@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Contract 1.72 (§6.3): TLS 1.3 minimum. Every TLS connection the SDK opens itself — REST (both
+- Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no
+  new operation.
+- Contract 1.73 (§6.3): TLS 1.3 minimum. Every TLS connection the SDK opens itself — REST (both
   Node personas, every client, not only those with `customCa`), gRPC, AMQP, the JWKS fetch and the
   revocation feed — sets `minVersion: 'TLSv1.3'` on its own agent, secure context or socket options;
   a TLS 1.2-only server now fails the handshake. No option lowers it, and `tls.DEFAULT_MIN_VERSION`

@@ -1,4 +1,4 @@
-// CONTRACT.md §6.3 (contract 1.72) — TLS 1.3 minimum. Per transport the SDK
+// CONTRACT.md §6.3 (contract 1.73) — TLS 1.3 minimum. Per transport the SDK
 // builds (REST, gRPC, AMQP, JWKS), against local servers this file starts (see
 // ./pqServer.ts), trusting their certificate through `customCa` (§6): a server
 // capped at TLS 1.2 is refused, and a TLS 1.3 server is reached. The §6.2

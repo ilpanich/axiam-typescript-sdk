@@ -1,5 +1,5 @@
 // CONTRACT.md §6.2 (contract 1.70) — post-quantum key exchange — and the
-// §6.3 (contract 1.72) TLS 1.3 floor that rides on the same TLS options.
+// §6.3 (contract 1.73) TLS 1.3 floor that rides on the same TLS options.
 //
 // Every TLS connection this SDK opens itself offers the hybrid group
 // `X25519MLKEM768` first, X25519 second, then the NIST curves — whenever the
@@ -107,7 +107,7 @@ export function pqTlsOption(): { ecdhCurve?: string } {
 }
 
 /**
- * CONTRACT.md §6.3 (contract 1.72): the minimum protocol version of every TLS
+ * CONTRACT.md §6.3 (contract 1.73): the minimum protocol version of every TLS
  * connection this SDK opens itself. TLS 1.2 and older are never offered, and
  * no option lowers it.
  *

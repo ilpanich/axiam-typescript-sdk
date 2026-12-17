@@ -20,9 +20,9 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-The vendored `CONTRACT.md` is **contract 1.72**. This SDK conforms to **contract 1.66** as listed
-here, **plus the contract 1.72 obligations of §34.16 (a)–(d)** (§6.3 TLS 1.3 minimum; see
-"Contract 1.72" below), **the contract 1.68 obligations of §34.12 (a)–(g)** and **the contract 1.69 obligations
+The vendored `CONTRACT.md` is **contract 1.73**. This SDK conforms to **contract 1.66** as listed
+here, **plus the contract 1.73 obligations of §34.17 (a)–(d)** (§6.3 TLS 1.3 minimum; see
+"Contract 1.73" below), **the contract 1.68 obligations of §34.12 (a)–(g)** and **the contract 1.69 obligations
 of §34.13 (a)–(c)**: `verifyLogoutToken` selects the key by `kid` and refuses a kid-less token as
 `unknown_kid` (a), the AMQP authz requester has no unsigned-response opt-out and requires a 1.68
 server (b), and every requester discard logs the fixed event (c). It also meets **the contract 1.71
@@ -39,7 +39,7 @@ with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
 
-### Contract 1.72 — TLS 1.3 minimum (§6.3, §34.16)
+### Contract 1.73 — TLS 1.3 minimum (§6.3, §34.17)
 
 Every TLS connection this SDK opens itself sets **TLS 1.3 as its minimum protocol version**
 (`minVersion: 'TLSv1.3'`); TLS 1.2 and older are never offered, and there is no option that lowers
@@ -110,7 +110,7 @@ agent instead of `https.globalAgent`), the gRPC channel's secure context (built 
 inputs `grpc.ChannelCredentials.createSsl` uses, then `createFromSecureContext`), and the AMQP
 `tls.connect` options — and nothing else. It never changes `tls.DEFAULT_ECDH_CURVE`,
 `https.globalAgent`, `OPENSSL_CONF` or any other process-global TLS state (rule 3). Since contract
-1.72 the JWKS fetch and the revocation feed also go through an SDK-built `node:https` agent for
+1.73 the JWKS fetch and the revocation feed also go through an SDK-built `node:https` agent for
 an https URL (for the §6.3 floor), so they carry the group list too.
 
 **Capability query.** `postQuantumKexAvailable()` (root entry) returns `{ rest, grpc, amqp }`:
