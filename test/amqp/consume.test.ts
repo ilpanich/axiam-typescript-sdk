@@ -6,10 +6,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConsumeMessage } from 'amqplib';
-import { pqTlsOption } from '../../src/rest/pqKex.js';
+import { sdkTlsOptions } from '../../src/rest/pqKex.js';
 
-// §6.2: SDK-built socket options also carry the hybrid-first group list where this runtime's OpenSSL has it.
-const PQ = pqTlsOption();
+// §6.3/§6.2: SDK-built socket options also carry the TLS 1.3 floor and, where this
+// runtime's OpenSSL has it, the hybrid-first group list.
+const PQ = sdkTlsOptions();
 
 const connectMock = vi.fn();
 
@@ -104,7 +105,7 @@ describe('consume() wiring', () => {
     const handler = vi.fn().mockResolvedValue(undefined);
     await consume('amqps://broker.test', 'axiam.authz.request', new Sensitive(SIGNING_KEY), handler, OPTS);
 
-    expect(connectMock).toHaveBeenCalledWith('amqps://broker.test', PQ.ecdhCurve === undefined ? undefined : PQ);
+    expect(connectMock).toHaveBeenCalledWith('amqps://broker.test', PQ);
     expect(connection.createChannel).toHaveBeenCalledOnce();
     expect(channel.assertQueue).toHaveBeenCalledWith('axiam.authz.request', { durable: true });
     expect(channel.consume).toHaveBeenCalledOnce();

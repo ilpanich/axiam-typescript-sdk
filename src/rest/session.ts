@@ -20,7 +20,7 @@ import {
   TelemetryDispatcher,
   TelemetryReporter,
 } from '../core/index.js';
-import { pqEcdhCurve, pqTlsOption, recordNegotiatedGroup, registerSdkAgent } from './pqKex.js';
+import { nodeTlsAvailable, pqEcdhCurve, recordNegotiatedGroup, registerSdkAgent, sdkTlsOptions } from './pqKex.js';
 
 const PEM_MARKER = CERT_PEM_MARKER;
 
@@ -364,8 +364,8 @@ export function resolveTenantHeaderValue(options: AxiamClientOptions): string {
  * there is no way to switch it off through this function (#176).
  */
 export function agentTlsOptions(tls: NodeTlsOptions | undefined): Record<string, unknown> {
-  // §6.2: offer X25519MLKEM768 first on this agent alone, where the runtime's OpenSSL has it.
-  const groups = pqTlsOption();
+  // §6.3: TLS 1.3 minimum; §6.2: X25519MLKEM768 first where the runtime's OpenSSL has it. This agent alone.
+  const groups = sdkTlsOptions();
   if (tls === undefined) return { ...groups };
   if (tls.ca === undefined) {
     return {
@@ -375,7 +375,7 @@ export function agentTlsOptions(tls: NodeTlsOptions | undefined): Record<string,
     };
   }
   const tlsMod = loadNodeBuiltin<typeof import('node:tls')>('node:tls');
-  // With a `secureContext`, `tls.connect` ignores a separate `ecdhCurve`: the groups go into the context.
+  // With a `secureContext`, `tls.connect` ignores a separate `minVersion`/`ecdhCurve`: both go into the context.
   const secureContext = tlsMod.createSecureContext({
     ...(tls.cert !== undefined ? { cert: tls.cert } : {}),
     ...(tls.key !== undefined ? { key: tls.key } : {}),
@@ -597,16 +597,12 @@ function maybeBuildHttpsAgent(
   identity: ClientIdentity | undefined,
 ): unknown {
   const tls = tlsOptionsFrom(customCa, identity);
-  // §6.2: with no TLS material an agent is still built where the runtime can
-  // offer X25519MLKEM768, so this client's connections get the hybrid-first
-  // group list without touching the process-wide `https.globalAgent` (rule 3).
-  // `pqEcdhCurve()` is `undefined` in a browser, so nothing changes there.
-  if (!tls && pqEcdhCurve() === undefined) {
-    return undefined;
-  }
-  if (typeof process === 'undefined') {
-    // Browser: platform manages TLS; customCa and the client cert have no
-    // effect there (a browser cannot present a client certificate from JS).
+  // §6.3/§6.2: under Node an agent is built even with no TLS material, so this
+  // client's connections get the TLS 1.3 floor and the hybrid-first group list
+  // without touching the process-wide `https.globalAgent` (§6.2 rule 3).
+  if (!nodeTlsAvailable()) {
+    // Browser: the platform owns TLS (§6.3 rule 4); customCa and the client
+    // cert have no effect there (a browser cannot present a client certificate from JS).
     return undefined;
   }
   // Node capability guard — resolved lazily (see loadNodeHttps) so this

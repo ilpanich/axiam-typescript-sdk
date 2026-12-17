@@ -95,14 +95,11 @@ describe('§6.2 SDK-built TLS options carry the group list, per transport', () =
   it('REST: a default client in Node gets its own agent; https.globalAgent is left alone', () => {
     const globalOptions = JSON.stringify(https.globalAgent.options);
     const client = new AxiamClient(OPTIONS);
-    const agent = client.session.axios.defaults.httpsAgent as https.Agent | undefined;
-    if (expected === undefined) {
-      expect(agent).toBeUndefined();
-    } else {
-      expect(agent).toBeInstanceOf(https.Agent);
-      expect(agent).not.toBe(https.globalAgent);
-      expect((agent!.options as { ecdhCurve?: string }).ecdhCurve).toBe(expected);
-    }
+    // §6.3 builds the agent whatever the runtime's OpenSSL; it carries the group list where it can.
+    const agent = client.session.axios.defaults.httpsAgent as https.Agent;
+    expect(agent).toBeInstanceOf(https.Agent);
+    expect(agent).not.toBe(https.globalAgent);
+    expect((agent.options as { ecdhCurve?: string }).ecdhCurve).toBe(expected);
     expect(JSON.stringify(https.globalAgent.options)).toBe(globalOptions);
   });
 });

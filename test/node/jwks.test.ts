@@ -82,45 +82,38 @@ describe('jwks verifier', () => {
     jwk.alg = 'EdDSA';
 
     let fetchCallCount = 0;
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = ((...args: Parameters<typeof fetch>) => {
-      fetchCallCount += 1;
-      return originalFetch(...args);
-    }) as typeof fetch;
-
     server.use(
-      http.get(`${BASE_URL}${JWKS_PATH}`, () => HttpResponse.json({ keys: [jwk] })),
+      http.get(`${BASE_URL}${JWKS_PATH}`, () => {
+        fetchCallCount += 1;
+        return HttpResponse.json({ keys: [jwk] });
+      }),
     );
 
-    try {
-      const token = await new SignJWT({ tenant_id: 't-burst' })
-        .setProtectedHeader({ alg: 'EdDSA', kid })
-        .setSubject('user-burst')
-        .setIssuer('axiam')
-        .setExpirationTime('1h')
-        .sign(privateKey);
+    const token = await new SignJWT({ tenant_id: 't-burst' })
+      .setProtectedHeader({ alg: 'EdDSA', kid })
+      .setSubject('user-burst')
+      .setIssuer('axiam')
+      .setExpirationTime('1h')
+      .sign(privateKey);
 
-      // Cold verifier — the getter/keyset has never been fetched yet.
-      const verifier = createVerifier(BASE_URL);
+    // Cold verifier — the getter/keyset has never been fetched yet.
+    const verifier = createVerifier(BASE_URL);
 
-      // Fire 8 genuinely concurrent verifyAccessToken() calls against the
-      // cold cache; none is individually awaited before the rest start.
-      const results = await Promise.all(
-        Array.from({ length: 8 }, () => verifier.verifyAccessToken(token, { expectedTenantId: 't-burst' })),
-      );
+    // Fire 8 genuinely concurrent verifyAccessToken() calls against the
+    // cold cache; none is individually awaited before the rest start.
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => verifier.verifyAccessToken(token, { expectedTenantId: 't-burst' })),
+    );
 
-      expect(fetchCallCount).toBe(1);
-      for (const claims of results) {
-        expect(claims.sub).toBe('user-burst');
-        expect(claims.tenant_id).toBe('t-burst');
-      }
-
-      // A subsequent verify reuses the already-resolved keyset — no extra fetch.
-      await verifier.verifyAccessToken(token, { expectedTenantId: 't-burst' });
-      expect(fetchCallCount).toBe(1);
-    } finally {
-      globalThis.fetch = originalFetch;
+    expect(fetchCallCount).toBe(1);
+    for (const claims of results) {
+      expect(claims.sub).toBe('user-burst');
+      expect(claims.tenant_id).toBe('t-burst');
     }
+
+    // A subsequent verify reuses the already-resolved keyset — no extra fetch.
+    await verifier.verifyAccessToken(token, { expectedTenantId: 't-burst' });
+    expect(fetchCallCount).toBe(1);
   });
 
   it('rejects a token with alg other than EdDSA even if otherwise well-formed', async () => {

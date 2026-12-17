@@ -33,7 +33,7 @@ jobs:
           setup_only: true
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Generate proto stubs (buf generate)
         run: npm run generate

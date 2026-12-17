@@ -45,8 +45,10 @@ jobs:
         with:
           setup_only: true
 
+      # No dependency lifecycle scripts: esbuild resolves its binary through its
+      # optional platform package, and protobufjs's postinstall is only a notice.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # SEC-078: `npm ci` alone can mask a bad dependency pin if a stale
       # lockfile entry still satisfies the package.json range at install
@@ -240,9 +242,10 @@ jobs:
       # Trusted Publishing needs npm >= 11.5.1, and Node 22 ships npm 10.x —
       # which does not know about it at all and would silently fall back to
       # looking for NODE_AUTH_TOKEN. Without this step, enabling Trusted
-      # Publishing appears to do nothing.
+      # Publishing appears to do nothing. Pinned, and without lifecycle scripts,
+      # because this job holds the OIDC publish credential.
       - name: Upgrade npm (Trusted Publishing needs >= 11.5.1)
-        run: npm install -g npm@latest && npm --version
+        run: npm install -g --ignore-scripts npm@12.2.3 && npm --version
 
       # Prove the OIDC half of Trusted Publishing is actually present, here,
       # in two seconds — rather than after `npm ci`, codegen and a full build.
@@ -284,8 +287,10 @@ jobs:
         with:
           setup_only: true
 
+      # No dependency lifecycle scripts: esbuild resolves its binary through its
+      # optional platform package, and protobufjs's postinstall is only a notice.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # npm rejects a re-published version and a tag can outlive a forgotten
       # version bump, so assert the tag and package.json agree BEFORE any

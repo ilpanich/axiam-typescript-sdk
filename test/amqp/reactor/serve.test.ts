@@ -9,10 +9,11 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConsumeMessage } from 'amqplib';
-import { pqTlsOption } from '../../../src/rest/pqKex.js';
+import { sdkTlsOptions } from '../../../src/rest/pqKex.js';
 
-// §6.2: SDK-built socket options also carry the hybrid-first group list where this runtime's OpenSSL has it.
-const PQ = pqTlsOption();
+// §6.3/§6.2: SDK-built socket options also carry the TLS 1.3 floor and, where this
+// runtime's OpenSSL has it, the hybrid-first group list.
+const PQ = sdkTlsOptions();
 
 const connectMock = vi.fn();
 

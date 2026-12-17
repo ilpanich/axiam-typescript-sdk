@@ -9,8 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no
-  new operation.
+- Contract 1.72 (§6.3): TLS 1.3 minimum. Every TLS connection the SDK opens itself — REST (both
+  Node personas, every client, not only those with `customCa`), gRPC, AMQP, the JWKS fetch and the
+  revocation feed — sets `minVersion: 'TLSv1.3'` on its own agent, secure context or socket options;
+  a TLS 1.2-only server now fails the handshake. No option lowers it, and `tls.DEFAULT_MIN_VERSION`
+  is never touched. The JWKS fetch without `customCa` and the revocation feed now go through
+  `node:https` instead of the global `fetch`, which takes no TLS options. In the browser the
+  platform owns TLS (documented in the README). Re-vendored `CONTRACT.md`.
+- `buildAmqpConnectOptions` always returns socket options (it carries the floor), never `undefined`.
+- Examples: the Express apps disable the `X-Powered-By` header.
+- CI: `npm ci --ignore-scripts` everywhere; the publish job pins npm to an exact version.
 
 ## [1.6.0] - 2026-12-16
 

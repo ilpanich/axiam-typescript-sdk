@@ -21,7 +21,8 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 ## Contract conformance
 
 The vendored `CONTRACT.md` is **contract 1.72**. This SDK conforms to **contract 1.66** as listed
-here, **plus the contract 1.68 obligations of §34.12 (a)–(g)** and **the contract 1.69 obligations
+here, **plus the contract 1.72 obligations of §34.16 (a)–(d)** (§6.3 TLS 1.3 minimum; see
+"Contract 1.72" below), **the contract 1.68 obligations of §34.12 (a)–(g)** and **the contract 1.69 obligations
 of §34.13 (a)–(c)**: `verifyLogoutToken` selects the key by `kid` and refuses a kid-less token as
 `unknown_kid` (a), the AMQP authz requester has no unsigned-response opt-out and requires a 1.68
 server (b), and every requester discard logs the fixed event (c). It also meets **the contract 1.71
@@ -37,6 +38,29 @@ with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
+
+### Contract 1.72 — TLS 1.3 minimum (§6.3, §34.16)
+
+Every TLS connection this SDK opens itself sets **TLS 1.3 as its minimum protocol version**
+(`minVersion: 'TLSv1.3'`); TLS 1.2 and older are never offered, and there is no option that lowers
+the floor. A server or terminator (load balancer, ingress, AMQP broker) that speaks only TLS 1.2
+fails the handshake, surfaced as the transport's usual error (`NetworkError` on REST, `UNAVAILABLE`
+on gRPC, a rejected `connect` on AMQP) carrying Node's protocol-version message.
+
+| Transport | Where the floor is set |
+|---|---|
+| REST, Node (both personas, every client, with or without `customCa` / a client identity) | the `https.Agent` (or jar-aware `HttpsCookieAgent`) the SDK builds per client, or its secure context when `customCa` is set |
+| JWKS / discovery, Node | discovery goes through the client's REST agent; every https JWKS fetch and the §10.4 revocation feed go through `node:https` with an SDK-built agent (Node's global `fetch` takes no TLS options) |
+| gRPC | the channel's own secure context (`createFromSecureContext`) |
+| AMQP | the `tls.connect` options the SDK dials with (`consume`, `connectAuthzRequester`, `reactorServe`) |
+| §6.1 mTLS | the same agents, contexts and options as above |
+| **REST, browser** | **floor enforced by the platform** (§6.3 rule 4): the browser owns TLS and `fetch`/XHR expose no protocol setting |
+| **AMQP channel passed to `createAuthzRequester`** | **floor enforced by the caller**: the caller opened that connection |
+
+Like §6.2 it is per connection: the SDK never changes `tls.DEFAULT_MIN_VERSION` or
+`https.globalAgent`. `test/node/tlsFloor.test.ts` starts a local TLS 1.2-only and a TLS 1.3-only
+server, trusted through `customCa`, and checks REST (both personas), gRPC, AMQP and the JWKS fetch
+are refused by the first and reach the second.
 
 ### Contract 1.71 — ECDSA P-384 and P-521 keys (§34.15)
 
@@ -73,7 +97,7 @@ against a system OpenSSL (`--shared-openssl`, distribution packages) follows tha
 
 | Transport | TLS stack | Offers `X25519MLKEM768` from | Below that floor |
 |---|---|---|---|
-| REST (Node; both personas, and the JWKS fetch when it carries `customCa` / a client identity) | axios → `node:https` → OpenSSL | OpenSSL ≥ 3.5 | no group list is set; Node's default (classical) groups are used, nothing fails, the query reports `false` |
+| REST (Node; both personas, and the JWKS fetch) | axios → `node:https` → OpenSSL | OpenSSL ≥ 3.5 | no group list is set; Node's default (classical) groups are used, nothing fails, the query reports `false` |
 | REST (browser) | the browser's | — | the platform owns TLS; the SDK cannot configure or establish it, so the query reports `false` |
 | gRPC | `@grpc/grpc-js` → `node:tls` → OpenSSL | OpenSSL ≥ 3.5 | as REST (Node) |
 | AMQP | `amqplib` → `node:tls` → OpenSSL | OpenSSL ≥ 3.5 | as REST (Node) |
@@ -85,11 +109,9 @@ the objects it builds — the REST `https.Agent` (a Node client with no `customC
 agent instead of `https.globalAgent`), the gRPC channel's secure context (built with exactly the
 inputs `grpc.ChannelCredentials.createSsl` uses, then `createFromSecureContext`), and the AMQP
 `tls.connect` options — and nothing else. It never changes `tls.DEFAULT_ECDH_CURVE`,
-`https.globalAgent`, `OPENSSL_CONF` or any other process-global TLS state (rule 3). Two auxiliary
-Node fetches go through Node's global `fetch`, which takes no TLS options and which the SDK does not
-reconfigure: the JWKS fetch of a client with neither `customCa` nor a client identity, and the
-revocation feed. They follow OpenSSL's default list, which from 3.5 also offers `X25519MLKEM768`
-first, and the query does not speak for them.
+`https.globalAgent`, `OPENSSL_CONF` or any other process-global TLS state (rule 3). Since contract
+1.72 the JWKS fetch and the revocation feed also go through an SDK-built `node:https` agent for
+an https URL (for the §6.3 floor), so they carry the group list too.
 
 **Capability query.** `postQuantumKexAvailable()` (root entry) returns `{ rest, grpc, amqp }`:
 whether the connections the SDK opens on each transport will offer the group in this runtime, as

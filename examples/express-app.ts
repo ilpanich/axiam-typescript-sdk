@@ -42,6 +42,7 @@ const authzSession: AuthzVerifiableSession = {
 };
 
 const app = express();
+app.disable('x-powered-by'); // do not advertise the framework and its version
 
 app.use(axiamMiddleware(session));
 

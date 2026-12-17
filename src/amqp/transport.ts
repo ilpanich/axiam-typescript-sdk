@@ -31,7 +31,7 @@
 import type { ConnectionOptions as TlsConnectionOptions } from 'node:tls';
 import { NetworkError } from '../core/errors.js';
 import { resolveClientIdentity } from '../core/config.js';
-import { pqTlsOption } from '../rest/pqKex.js';
+import { sdkTlsOptions } from '../rest/pqKex.js';
 
 const PEM_CERT_MARKER = '-----BEGIN CERTIFICATE-----';
 
@@ -124,8 +124,9 @@ export function assertAmqpsUrl(url: string, what = 'AMQP URL'): void {
  *
  * `amqplib` forwards its second argument to `tls.connect` for an `amqps://`
  * URL, so the returned object is a `tls.ConnectionOptions` carrying at most
- * `ca`, `cert`, `key` and the §6.2 group list (`ecdhCurve`). It never carries `rejectUnauthorized`, which leaves
- * Node's strict default (`true`) in force — see {@link AmqpTlsOptions}.
+ * `ca`, `cert`, `key`, the §6.3 floor (`minVersion`) and the §6.2 group list
+ * (`ecdhCurve`). It never carries `rejectUnauthorized`, which leaves Node's
+ * strict default (`true`) in force — see {@link AmqpTlsOptions}.
  *
  * The certificate/key pairing is validated by `resolveClientIdentity`, the same
  * §6.1 helper the REST and gRPC transports use, so mutual TLS is validated
@@ -139,7 +140,7 @@ export function buildAmqpConnectOptions(
   url: string,
   tls: AmqpTlsOptions = {},
   what = 'AMQP URL',
-): TlsConnectionOptions | undefined {
+): TlsConnectionOptions {
   assertAmqpsUrl(url, what);
 
   if (tls.caCert !== undefined && !tls.caCert.includes(PEM_CERT_MARKER)) {
@@ -157,23 +158,15 @@ export function buildAmqpConnectOptions(
     clientKey: tls.clientKey,
   });
 
-  // §6.2: offer X25519MLKEM768 first on this connection, where the runtime's
-  // OpenSSL has it. A per-connection `tls.connect` option, never global state.
-  const groups = pqTlsOption();
-
-  if (tls.caCert === undefined && identity === undefined && groups.ecdhCurve === undefined) {
-    // Nothing to configure. `undefined` lets amqplib use its own defaults,
-    // which for an amqps:// URL means Node's bundled roots with verification
-    // on — the correct behaviour for a publicly-issued broker certificate, and
-    // the reason `caCert` is optional rather than required.
-    return undefined;
-  }
-
+  // §6.3: TLS 1.3 minimum; §6.2: X25519MLKEM768 first where the runtime's
+  // OpenSSL has it. Per-connection `tls.connect` options, never global state.
+  // Without `caCert` Node's bundled roots apply, verification on — the right
+  // trust for a publicly-issued broker certificate.
   return {
     ...(tls.caCert !== undefined ? { ca: tls.caCert } : {}),
     ...(identity !== undefined
       ? { cert: identity.cert, key: identity.key.expose() }
       : {}),
-    ...groups,
+    ...sdkTlsOptions(),
   };
 }
