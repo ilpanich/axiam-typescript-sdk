@@ -20,7 +20,7 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-The vendored `CONTRACT.md` is **contract 1.71**. This SDK conforms to **contract 1.66** as listed
+The vendored `CONTRACT.md` is **contract 1.72**. This SDK conforms to **contract 1.66** as listed
 here, **plus the contract 1.68 obligations of §34.12 (a)–(g)** and **the contract 1.69 obligations
 of §34.13 (a)–(c)**: `verifyLogoutToken` selects the key by `kid` and refuses a kid-less token as
 `unknown_kid` (a), the AMQP authz requester has no unsigned-response opt-out and requires a 1.68
