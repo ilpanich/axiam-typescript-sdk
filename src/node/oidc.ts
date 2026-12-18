@@ -1414,19 +1414,17 @@ export class OidcClient {
   // -------------------------------------------------------------------------
 
   /**
-   * `POST /api/v1/auth/federation/oidc/start` (§12.1) — step 1 of first-time
-   * SSO against an **upstream** IdP. No JWT required.
-   *
-   * One tenant form (`tenantId` or `tenantSlug`) and one org form (`orgId` or
-   * `orgSlug`) must be resolvable, from the arguments or from the session's
-   * construction options (§5.1). Redirect the browser to the returned
-   * `authorizeUrl` and round-trip `state` back into {@link ssoComplete}
-   * unmodified — the server keeps the nonce to itself (§12.1 note 7).
+   * Resolves the tenant and org forms (arguments first, then the session's
+   * construction options, §5.1) and builds the request body shared by
+   * {@link ssoStart} and {@link ssoStartOauth2}.
    *
    * @throws AuthError client-side, without a wire call, when tenant or org
    *   context cannot be resolved.
    */
-  async ssoStart(params: SsoStartParams): Promise<SsoStartResult> {
+  #ssoStartBody(
+    operation: 'ssoStart' | 'ssoStartOauth2',
+    params: SsoStartParams | SsoStartOauth2Params,
+  ): Record<string, string> {
     const tenantId = params.tenantId ?? this.#session.tenantId;
     const tenantSlug = params.tenantSlug ?? this.#session.tenantSlug;
     const orgId = params.orgId ?? this.#session.orgId;
@@ -1434,12 +1432,12 @@ export class OidcClient {
 
     if (!tenantId && !tenantSlug) {
       throw new AuthError(
-        'ssoStart requires tenant context: pass tenantId or tenantSlug, or construct the client with one (CONTRACT.md §5.1).',
+        `${operation} requires tenant context: pass tenantId or tenantSlug, or construct the client with one (CONTRACT.md §5.1).`,
       );
     }
     if (!orgId && !orgSlug) {
       throw new AuthError(
-        'ssoStart requires organization context: pass orgId or orgSlug, or construct the client with one (CONTRACT.md §5.1).',
+        `${operation} requires organization context: pass orgId or orgSlug, or construct the client with one (CONTRACT.md §5.1).`,
       );
     }
 
@@ -1459,6 +1457,24 @@ export class OidcClient {
     } else if (orgSlug) {
       body.org_slug = orgSlug;
     }
+    return body;
+  }
+
+  /**
+   * `POST /api/v1/auth/federation/oidc/start` (§12.1) — step 1 of first-time
+   * SSO against an **upstream** IdP. No JWT required.
+   *
+   * One tenant form (`tenantId` or `tenantSlug`) and one org form (`orgId` or
+   * `orgSlug`) must be resolvable, from the arguments or from the session's
+   * construction options (§5.1). Redirect the browser to the returned
+   * `authorizeUrl` and round-trip `state` back into {@link ssoComplete}
+   * unmodified — the server keeps the nonce to itself (§12.1 note 7).
+   *
+   * @throws AuthError client-side, without a wire call, when tenant or org
+   *   context cannot be resolved.
+   */
+  async ssoStart(params: SsoStartParams): Promise<SsoStartResult> {
+    const body = this.#ssoStartBody('ssoStart', params);
 
     const response = await this.#postJson<OidcStartResponseWire>(
       SSO_START_PATH,
@@ -1612,36 +1628,7 @@ export class OidcClient {
    *   refused again.
    */
   async ssoStartOauth2(params: SsoStartOauth2Params): Promise<SsoStartResult> {
-    const tenantId = params.tenantId ?? this.#session.tenantId;
-    const tenantSlug = params.tenantSlug ?? this.#session.tenantSlug;
-    const orgId = params.orgId ?? this.#session.orgId;
-    const orgSlug = params.orgSlug ?? this.#session.orgSlug;
-
-    if (!tenantId && !tenantSlug) {
-      throw new AuthError(
-        'ssoStartOauth2 requires tenant context: pass tenantId or tenantSlug, or construct the client with one (CONTRACT.md §5.1).',
-      );
-    }
-    if (!orgId && !orgSlug) {
-      throw new AuthError(
-        'ssoStartOauth2 requires organization context: pass orgId or orgSlug, or construct the client with one (CONTRACT.md §5.1).',
-      );
-    }
-
-    const body: Record<string, string> = {
-      federation_config_id: params.federationConfigId,
-      redirect_uri: params.redirectUri,
-    };
-    if (tenantId) {
-      body.tenant_id = tenantId;
-    } else if (tenantSlug) {
-      body.tenant_slug = tenantSlug;
-    }
-    if (orgId) {
-      body.org_id = orgId;
-    } else if (orgSlug) {
-      body.org_slug = orgSlug;
-    }
+    const body = this.#ssoStartBody('ssoStartOauth2', params);
 
     const response = await this.#postJson<OAuth2StartResponseWire>(
       SSO_OAUTH2_START_PATH,
