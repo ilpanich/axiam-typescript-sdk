@@ -23,7 +23,7 @@
 // CJS entry that reaches this module) from throwing at import time.
 
 import { AuthError } from '../core/index.js';
-import { pqTlsOption } from '../rest/pqKex.js';
+import { sdkTlsOptions } from '../rest/pqKex.js';
 import {
   assertIdTokenAlg,
   checkIdTokenClaims,
@@ -375,14 +375,16 @@ export interface JwksTlsOptions {
 
 /**
  * `fetch` over `node:https` with explicit TLS material. Node's global `fetch`
- * takes no CA or client identity (only a dispatcher from the separate `undici`
- * package, which this SDK does not depend on), so a private-CA or mTLS
- * deployment needs this path. It never follows a redirect and honours `signal`
+ * takes no CA, client identity or minimum protocol version (only a dispatcher
+ * from the separate `undici` package, which this SDK does not depend on), so
+ * every https fetch the SDK makes itself takes this path: it always carries
+ * the §6.3 TLS 1.3 floor, and `tls` adds a private CA or mTLS identity.
+ * Exported for the revocation feed; not part of the package surface. It never follows a redirect and honours `signal`
  * for cancellation and the deadline. Only `200` and `304` are answered; any
  * other status destroys the response and rejects at once. The returned promise
  * settles exactly once on every path.
  */
-async function fetchWithTls(
+export async function fetchWithTls(
   url: string,
   init: { headers: Record<string, string>; signal: AbortSignal },
   tls: JwksTlsOptions,
@@ -395,8 +397,8 @@ async function fetchWithTls(
   // --use-openssl-ca, NODE_EXTRA_CA_CERTS). CONTRACT.md §6 makes `customCa` an
   // ADDED anchor, so it goes into a secure context that starts from that store.
   let secureContext: import('node:tls').SecureContext | undefined;
-  // §6.2: the hybrid-first group list, where the runtime has it, on this agent only.
-  const groups = pqTlsOption();
+  // §6.3: TLS 1.3 minimum; §6.2: the hybrid-first group list where the runtime has it. This agent only.
+  const groups = sdkTlsOptions();
   if (tls.ca !== undefined) {
     secureContext = tlsMod.createSecureContext({
       ...(tls.cert !== undefined ? { cert: tls.cert } : {}),
@@ -556,10 +558,10 @@ class JwksCache {
     const conditional = this.#resolver !== undefined && this.#etag !== undefined;
     const headers = { accept: 'application/json', ...(conditional ? { 'if-none-match': this.#etag as string } : {}) };
     const signal = AbortSignal.timeout(TIMEOUT_DURATION_MS);
-    // TLS material only matters for an https URL; the global `fetch` cannot carry it (#175).
+    // An https fetch carries the §6.3 floor and any TLS material; the global `fetch` can carry neither (#175).
     const res =
-      this.#tls !== undefined && new URL(this.jwksUri).protocol === 'https:'
-        ? await fetchWithTls(this.jwksUri, { headers, signal }, this.#tls)
+      new URL(this.jwksUri).protocol === 'https:'
+        ? await fetchWithTls(this.jwksUri, { headers, signal }, this.#tls ?? {})
         : await fetch(this.jwksUri, { redirect: 'manual', signal, headers });
     if (res.status === 304 && conditional) {
       await res.body?.cancel().catch(() => undefined);

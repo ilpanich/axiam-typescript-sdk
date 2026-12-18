@@ -49,17 +49,16 @@ describe('createSession customCa handling (§6)', () => {
     expect(session.axios.defaults.httpsAgent).toBeDefined();
   });
 
-  it('builds a session with no https agent when customCa is omitted, unless §6.2 needs its own', () => {
+  it('builds its own https agent under Node even when customCa is omitted (§6.3, §6.2)', () => {
     const session = createSession({ baseUrl: BASE_URL, tenantSlug: 'acme' });
-    // §6.2: where the runtime can offer X25519MLKEM768 the session gets its own
-    // agent carrying the group list (never https.globalAgent); otherwise none.
-    if (pqEcdhCurve() === undefined) {
-      expect(session.axios.defaults.httpsAgent).toBeUndefined();
-    } else {
-      const agent = session.axios.defaults.httpsAgent as { options: { ecdhCurve?: string; ca?: unknown } };
-      expect(agent.options.ecdhCurve).toBe(pqEcdhCurve());
-      expect(agent.options.ca).toBeUndefined();
-    }
+    // Never https.globalAgent: the session's own agent carries the TLS 1.3 floor
+    // and, where the runtime can offer X25519MLKEM768, the group list.
+    const agent = session.axios.defaults.httpsAgent as {
+      options: { minVersion?: string; ecdhCurve?: string; ca?: unknown };
+    };
+    expect(agent.options.minVersion).toBe('TLSv1.3');
+    expect(agent.options.ecdhCurve).toBe(pqEcdhCurve());
+    expect(agent.options.ca).toBeUndefined();
   });
 });
 

@@ -1,4 +1,5 @@
-// CONTRACT.md §6.2 (contract 1.70) — post-quantum key exchange.
+// CONTRACT.md §6.2 (contract 1.70) — post-quantum key exchange — and the
+// §6.3 (contract 1.73) TLS 1.3 floor that rides on the same TLS options.
 //
 // Every TLS connection this SDK opens itself offers the hybrid group
 // `X25519MLKEM768` first, X25519 second, then the NIST curves — whenever the
@@ -103,6 +104,33 @@ export function pqEcdhCurve(): string | undefined {
 export function pqTlsOption(): { ecdhCurve?: string } {
   const curve = pqEcdhCurve();
   return curve === undefined ? {} : { ecdhCurve: curve };
+}
+
+/**
+ * CONTRACT.md §6.3 (contract 1.73): the minimum protocol version of every TLS
+ * connection this SDK opens itself. TLS 1.2 and older are never offered, and
+ * no option lowers it.
+ *
+ * @internal
+ */
+export const TLS_MIN_VERSION = 'TLSv1.3';
+
+/**
+ * The options every TLS context, agent and socket this SDK builds is given:
+ * the §6.3 floor plus, where the runtime has it, the §6.2 hybrid-first group
+ * list. Per connection, never `tls.DEFAULT_MIN_VERSION` (§6.3 rule 2). Goes
+ * into the secure context itself when one is built: `tls.connect` ignores a
+ * separate `minVersion`/`ecdhCurve` next to a `secureContext`.
+ *
+ * @internal
+ */
+export function sdkTlsOptions(): { minVersion: typeof TLS_MIN_VERSION; ecdhCurve?: string } {
+  return { minVersion: TLS_MIN_VERSION, ...pqTlsOption() };
+}
+
+/** Whether this runtime is a Node with `node:tls`, i.e. whether the SDK owns the TLS stack (§6.3 rule 4). @internal */
+export function nodeTlsAvailable(): boolean {
+  return loadNodeTls() !== undefined;
 }
 
 /**

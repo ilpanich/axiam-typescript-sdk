@@ -49,6 +49,7 @@ const store = new MemoryOidcStateStore();
 const appSessions = new Map<string, { sub: string; expiresAt: number }>();
 
 const app = express();
+app.disable('x-powered-by'); // do not advertise the framework and its version
 
 const { login, callback } = oidcLoginHandlers({
   client: oidc,

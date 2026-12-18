@@ -25,7 +25,7 @@ import type { CnfClaim } from '../node/jwks.js';
 import type { NodeSession } from '../node/session.js';
 import { authInterceptor } from './interceptor.js';
 import { callWithRefresh } from './callWithRefresh.js';
-import { pqTlsOption } from '../rest/pqKex.js';
+import { sdkTlsOptions } from '../rest/pqKex.js';
 import { IpTargetChannelCredentials, isIpTarget, targetHost } from './ipTargetCredentials.js';
 
 function expose(token: Sensitive<string> | string): string {
@@ -505,8 +505,8 @@ function buildCredentials(
  * The `tls.createSecureContext` options for a secure gRPC channel: what
  * `grpc.ChannelCredentials.createSsl(rootCerts, privateKey, certChain)` builds
  * (`customCa`, else `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`, else Node's roots; the
- * §6.1 identity; `GRPC_SSL_CIPHER_SUITES`), plus the §6.2 group list
- * `X25519MLKEM768` first where the runtime has it. Never carries a
+ * §6.1 identity; `GRPC_SSL_CIPHER_SUITES`), plus the §6.3 TLS 1.3 minimum and
+ * the §6.2 group list `X25519MLKEM768` first where the runtime has it. Never carries a
  * verification switch: server verification stays strict (§6).
  *
  * @internal exported for tests; the result holds the private key.
@@ -524,7 +524,8 @@ export function grpcSecureContextOptions(
       ? { key: Buffer.from(identity.key.expose(), 'utf8'), cert: Buffer.from(identity.cert, 'utf8') }
       : {}),
     ...(ciphers ? { ciphers } : {}),
-    ...pqTlsOption(),
+    // §6.3 TLS 1.3 minimum and §6.2 hybrid-first groups, on this channel's own context.
+    ...sdkTlsOptions(),
   };
 }
 

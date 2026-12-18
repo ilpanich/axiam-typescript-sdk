@@ -80,7 +80,7 @@ jobs:
       - name: Build API docs
         run: |
           set -euo pipefail
-          npm ci
+          npm ci --ignore-scripts
           npm run generate
           # typedoc is a pinned devDependency (not `npx typedoc`, which would
           # resolve a floating latest at release time).

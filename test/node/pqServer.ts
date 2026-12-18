@@ -1,4 +1,5 @@
-// Local TLS 1.3 servers for the CONTRACT.md §6.2 handshake tests.
+// Local TLS servers for the CONTRACT.md §6.2 handshake tests, and the
+// single-version servers of the §6.3 TLS 1.3 floor tests.
 //
 // A server accepts exactly one key-exchange group: `hybrid` (X25519MLKEM768)
 // or `x25519`. It speaks HTTP/1.1 and h2 (so it answers REST and gRPC alike;
@@ -21,7 +22,7 @@ import { createSecureServer, type Http2SecureServer } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSecureContext } from 'node:tls';
+import { createSecureContext, type SecureVersion } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
 export type ServerGroup = 'hybrid' | 'x25519';
@@ -79,7 +80,22 @@ export function nodeCanServe(group: ServerGroup): boolean {
   }
 }
 
-async function startNodeServer(group: ServerGroup, pki: Pki): Promise<PqServer> {
+function startNodeServer(group: ServerGroup, pki: Pki): Promise<PqServer> {
+  return startNodeTlsServer(pki, { minVersion: 'TLSv1.3', ecdhCurve: NODE_GROUP[group] });
+}
+
+/**
+ * A server speaking exactly one TLS protocol version, for the CONTRACT.md §6.3
+ * floor tests: `TLSv1.2` stands in for a TLS 1.2-only terminator.
+ */
+export function startVersionServer(version: 'TLSv1.2' | 'TLSv1.3', pki: Pki): Promise<PqServer> {
+  return startNodeTlsServer(pki, { minVersion: version, maxVersion: version });
+}
+
+async function startNodeTlsServer(
+  pki: Pki,
+  tlsOptions: { minVersion: SecureVersion; maxVersion?: SecureVersion; ecdhCurve?: string },
+): Promise<PqServer> {
   let handshakes = 0;
   let requests = 0;
   const server: Http2SecureServer = createSecureServer(
@@ -87,8 +103,7 @@ async function startNodeServer(group: ServerGroup, pki: Pki): Promise<PqServer> 
       key: readFileSync(pki.keyPath),
       cert: readFileSync(pki.certPath),
       allowHTTP1: true,
-      minVersion: 'TLSv1.3',
-      ecdhCurve: NODE_GROUP[group],
+      ...tlsOptions,
     },
     (req, res) => {
       requests += 1;

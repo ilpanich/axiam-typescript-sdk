@@ -31,6 +31,7 @@
 //     instead would match nothing while looking like it worked.
 
 import { createHash } from 'node:crypto';
+import { fetchWithTls } from './jwks.js';
 
 /**
  * The only digest the feed publishes, and the only one this poller accepts.
@@ -60,11 +61,25 @@ export const DEFAULT_POLL_INTERVAL_MS = 30_000;
  */
 export const MAX_ENTRIES = 100_000;
 
+/** How long one feed fetch may take before it counts as a failed one. */
+const FEED_TIMEOUT_MS = 10_000;
+
+/**
+ * The default fetch: an https feed goes over `node:https` with the SDK's TLS
+ * 1.3 floor (CONTRACT.md §6.3), which the global `fetch` cannot carry.
+ */
+function feedFetch(url: string): Promise<Response> {
+  const signal = AbortSignal.timeout(FEED_TIMEOUT_MS);
+  return new URL(url).protocol === 'https:'
+    ? fetchWithTls(url, { headers: { accept: 'application/json' }, signal }, {})
+    : fetch(url, { method: 'GET', signal });
+}
+
 /** Options for {@link RevocationFeed}. */
 export interface RevocationFeedOptions {
   /** Poll interval in milliseconds. Clamped to {@link MIN_POLL_INTERVAL_MS}. */
   pollIntervalMs?: number;
-  /** Injected for tests. Defaults to `globalThis.fetch`. */
+  /** Injected for tests. Defaults to a fetch that carries the §6.3 TLS 1.3 floor on an https feed. */
   fetchImpl?: typeof fetch;
   /** Injected for tests. Defaults to `Date.now`. */
   now?: () => number;
@@ -97,7 +112,7 @@ export class RevocationFeed {
       options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
       MIN_POLL_INTERVAL_MS,
     );
-    this.#fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    this.#fetchImpl = options.fetchImpl ?? (feedFetch as typeof fetch);
     this.#now = options.now ?? Date.now;
   }
 
