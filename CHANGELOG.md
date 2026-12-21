@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-21
+
 ### Added
 
 - Contract 1.74 (§38): provider linking on `AxiamClient` — `listMyProviderLinks`, `startProviderLink`,
@@ -20,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Contract 1.74 (§5.2 rule 4): optional trailing `currentPassword` on `mfaConfirm` and
   `webauthnRegisterFinish`; `current_password` (`Sensitive<string>`) on `UpdateUserRequest` and
   `OidcAuthorizeRequest`.
+
+- Implement contract 1.74 — provider linking, lock reports, role sources, step-up
+
+- TLS 1.3 minimum on every SDK transport (contract 1.72 §6.3); Sonar fixes
 
 ### Changed
 
@@ -54,6 +60,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `buildAmqpConnectOptions` always returns socket options (it carries the floor), never `undefined`.
 - Examples: the Express apps disable the `X-Powered-By` header.
 - CI: `npm ci --ignore-scripts` everywhere; the publish job pins npm to an exact version.
+
+- Share SSO start request body between ssoStart and ssoStartOauth2
+
+- Leave generated code out of duplication detection
+
+- Import coverage into SonarQube analysis
+
+- re-vendor contract 1.73 (TLS 1.3 minimum renumbered from 1.72)
+
+- Bump vite from 8.3.5 to 8.4.4
+
+- Add SonarQube Cloud analysis with secretless (OIDC) authentication
+
+- re-sync CONTRACT.md to 1.72 (SB-05)
+
+### Fixed
+
+- Resolve origin/main unambiguously in the tag-on-main gate (SB-23, N9)
 
 ## [1.6.0] - 2026-12-16
 
