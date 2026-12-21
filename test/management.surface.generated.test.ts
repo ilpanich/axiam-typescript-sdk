@@ -137,7 +137,7 @@ describe('users namespace', () => {
   });
   it('users.list_roles', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/users/${EXAMPLE_ID}/roles`, 200, [{"role":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}}]);
+      mountJson(server, 'GET', `/api/v1/users/${EXAMPLE_ID}/roles`, 200, [{"role":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"},"source":"direct"}]);
       await client.users.listRoles(EXAMPLE_ID);
     });
   });
@@ -145,6 +145,31 @@ describe('users namespace', () => {
     await withServer(async (server, client) => {
       mountJson(server, 'GET', `/api/v1/users/${EXAMPLE_ID}/sessions`, 200, [{"amr":[],"authenticated_at":"example","created_at":"example","expires_at":"example","id":"11111111-1111-4111-8111-111111111111","refresh_replay_grace_accepted":1,"refresh_replay_refused":1,"refresh_replay_verdict":"example"}]);
       await client.users.listSessions(EXAMPLE_ID);
+    });
+  });
+  it('users.list_lock_reports', async () => {
+    await withServer(async (server, client) => {
+      mountJson(server, 'GET', `/api/v1/account-lock-reports`, 200, {"items":[{"change_id":"11111111-1111-4111-8111-111111111111","changed_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","lock_incomplete":true,"new_email":"example","old_email":"example","previous_address_restored":true,"reported_at":"2026-08-26T00:00:00Z","status":"open","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"}],"total":1,"offset":0,"limit":50});
+      await client.users.listLockReports(undefined, { limit: 50 });
+      await client.users.listLockReportsAll(undefined, { limit: 50 });
+    });
+  });
+  it('users.get_lock_report', async () => {
+    await withServer(async (server, client) => {
+      mountJson(server, 'GET', `/api/v1/account-lock-reports/${EXAMPLE_ID}`, 200, {"change_id":"11111111-1111-4111-8111-111111111111","changed_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","lock_incomplete":true,"new_email":"example","old_email":"example","previous_address_restored":true,"reported_at":"2026-08-26T00:00:00Z","status":"open","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"});
+      await client.users.getLockReport(EXAMPLE_ID);
+    });
+  });
+  it('users.resolve_lock_report', async () => {
+    await withServer(async (server, client) => {
+      mountJson(server, 'POST', `/api/v1/account-lock-reports/${EXAMPLE_ID}/unlock`, 200, {"account_status":"Active","password_reset_sent":true,"report":{"change_id":"11111111-1111-4111-8111-111111111111","changed_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","lock_incomplete":true,"new_email":"example","old_email":"example","previous_address_restored":true,"reported_at":"2026-08-26T00:00:00Z","status":"open","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"}});
+      await client.users.resolveLockReport(EXAMPLE_ID, { outcome: "restore_previous" });
+    });
+  });
+  it('users.invite_provider_link', async () => {
+    await withServer(async (server, client) => {
+      mountJson(server, 'POST', `/api/v1/users/${EXAMPLE_ID}/federation-link-invitations`, 201, {"expires_at":"2026-08-26T00:00:00Z","federation_config_id":"11111111-1111-4111-8111-111111111111","id":"11111111-1111-4111-8111-111111111111","mail_sent":true,"user_id":"11111111-1111-4111-8111-111111111111"});
+      await client.users.inviteProviderLink(EXAMPLE_ID, { federation_config_id: '11111111-1111-4111-8111-111111111111' });
     });
   });
 });
@@ -769,13 +794,13 @@ describe('federation namespace', () => {
   });
   it('federation.oidc_authorize', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/federation/oidc/authorize`, 200, {"url":"example"});
-      await client.federation.oidcAuthorize({ config_id: '11111111-1111-4111-8111-111111111111', nonce: 'example', redirect_uri: 'example', state: 'example' });
+      mountJson(server, 'POST', `/api/v1/federation/oidc/authorize`, 200, {"state":"example","url":"example"});
+      await client.federation.oidcAuthorize({ config_id: '11111111-1111-4111-8111-111111111111', nonce: 'example', redirect_uri: 'example' });
     });
   });
   it('federation.oidc_callback', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/federation/oidc/callback`, 200, {"federation_link_id":"11111111-1111-4111-8111-111111111111","newly_provisioned":true,"user_id":"11111111-1111-4111-8111-111111111111"});
+      mountJson(server, 'POST', `/api/v1/federation/oidc/callback`, 200, {"external_account":"example","federation_link_id":"11111111-1111-4111-8111-111111111111","newly_provisioned":true,"user_id":"11111111-1111-4111-8111-111111111111"});
       await client.federation.oidcCallback({ code: 'example', config_id: '11111111-1111-4111-8111-111111111111', nonce: 'example', redirect_uri: 'example', state: 'example' });
     });
   });
@@ -1533,11 +1558,15 @@ describe('generated surface', () => {
           "users.delete",
           "users.delete_mfa_method",
           "users.get",
+          "users.get_lock_report",
+          "users.invite_provider_link",
           "users.list",
+          "users.list_lock_reports",
           "users.list_mfa_methods",
           "users.list_roles",
           "users.list_sessions",
           "users.reset_mfa",
+          "users.resolve_lock_report",
           "users.unlock",
           "users.update",
           "webauthn_policy.compliance_report",

@@ -13,7 +13,8 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
-import { sendManagement } from '../request.js';
+import type { Sensitive } from '../../core/sensitive.js';
+import { sendManagement, stepUpBody } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
 
 /**
@@ -89,6 +90,16 @@ export class UsersApi {
   /**
    * `PUT /api/v1/users/{user_id}`
    *
+   * **Changing your own `email` requires `current_password`** (§5.2 rule 4,
+   * §27.16 (b)): without it the server answers `400`, a wrong one `401`
+   * (`AuthError`, counted against the lockout policy). It is ignored on every
+   * other update and on an administrator's update of another user, whose
+   * address change clears its verification instead. A request carrying
+   * `current_password` is not re-sent by the §9 refresh guard after a `401`:
+   * refresh and call again yourself. `409` for `status: Active` on an account
+   * with an open account-lock report (resolve it with `resolveLockReport`) and
+   * for any status write on a `Deleted` or `Anonymized` account.
+   *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
@@ -98,7 +109,8 @@ export class UsersApi {
       method: 'PUT',
       pathTemplate: '/api/v1/users/{user_id}',
       path: `/api/v1/users/${encodeURIComponent(userId)}`,
-      body: body,
+      body: models.updateUserRequestToWire(body),
+      stepUp: body.current_password !== undefined,
     });
     return wire;
   }
@@ -132,35 +144,53 @@ export class UsersApi {
   /**
    * `DELETE /api/v1/users/{user_id}/mfa-methods/{method_id}`
    *
+   * **Removing a factor from your own account requires `currentPassword`**
+   * (§5.2 rule 4, §27.16 (d)); on another user's account none is needed.
+   * Given, the body is exactly `{"current_password": …}`; not given, no body
+   * is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the
+   * §9 refresh guard.
+   *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
-  async deleteMfaMethod(userId: string, methodId: string): Promise<void> {
+  async deleteMfaMethod(userId: string, methodId: string, currentPassword?: Sensitive<string>): Promise<void> {
     await sendManagement<void>(this.#client, {
       operation: 'users.delete_mfa_method',
       method: 'DELETE',
       pathTemplate: '/api/v1/users/{user_id}/mfa-methods/{method_id}',
       path: `/api/v1/users/${encodeURIComponent(userId)}/mfa-methods/${encodeURIComponent(methodId)}`,
+      body: stepUpBody(currentPassword),
+      stepUp: currentPassword !== undefined,
     });
   }
 
   /**
    * `POST /api/v1/users/{user_id}/reset-mfa`
    *
+   * **Resetting your own MFA requires `currentPassword`** (§5.2 rule 4, §27.16
+   * (d)); on another user's account none is needed. Given, the body is exactly
+   * `{"current_password": …}`; not given, no body is sent. A wrong password is
+   * `401` (`AuthError`) and is not re-sent by the §9 refresh guard.
+   *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
-  async resetMfa(userId: string): Promise<void> {
+  async resetMfa(userId: string, currentPassword?: Sensitive<string>): Promise<void> {
     await sendManagement<void>(this.#client, {
       operation: 'users.reset_mfa',
       method: 'POST',
       pathTemplate: '/api/v1/users/{user_id}/reset-mfa',
       path: `/api/v1/users/${encodeURIComponent(userId)}/reset-mfa`,
+      body: stepUpBody(currentPassword),
+      stepUp: currentPassword !== undefined,
     });
   }
 
   /**
    * `POST /api/v1/users/{user_id}/unlock`
+   *
+   * `409` while the account has an open account-lock report — resolve it with
+   * `resolveLockReport` — or when the account is a tombstone (§27.16 (c)).
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
@@ -176,8 +206,8 @@ export class UsersApi {
   }
 
   /** `GET /api/v1/users/{user_id}/roles` */
-  async listRoles(userId: string): Promise<models.RoleAssignment[]> {
-    const wire = await sendManagement<models.RoleAssignment[]>(this.#client, {
+  async listRoles(userId: string): Promise<models.UserRoleAssignment[]> {
+    const wire = await sendManagement<models.UserRoleAssignment[]>(this.#client, {
       operation: 'users.list_roles',
       method: 'GET',
       pathTemplate: '/api/v1/users/{user_id}/roles',
@@ -193,6 +223,85 @@ export class UsersApi {
       method: 'GET',
       pathTemplate: '/api/v1/users/{user_id}/sessions',
       path: `/api/v1/users/${encodeURIComponent(userId)}/sessions`,
+    });
+    return wire;
+  }
+
+  /** `GET /api/v1/account-lock-reports` */
+  async listLockReports(status?: string, page: PageRequest = {}): Promise<Page<models.AccountLockReport>> {
+    const wire = await sendManagement<Page<models.AccountLockReport>>(this.#client, {
+      operation: 'users.list_lock_reports',
+      method: 'GET',
+      pathTemplate: '/api/v1/account-lock-reports',
+      path: '/api/v1/account-lock-reports',
+      query: { ...pageQuery(page), 'status': status },
+    });
+    return wire;
+  }
+
+  /**
+   * Walk `users.list_lock_reports` to exhaustion, concatenating every page.
+   *
+   * The auto-paging form §27.4 rule 4 requires. It stops on an empty page even
+   * if `total` disagrees, so a misreporting server costs one wasted request
+   * rather than an unbounded loop.
+   */
+  listLockReportsAll(status?: string, start: PageRequest = {}): Promise<models.AccountLockReport[]> {
+    return collectPages(start, (p) => this.listLockReports(status, p));
+  }
+
+  /** `GET /api/v1/account-lock-reports/{report_id}` */
+  async getLockReport(reportId: string): Promise<models.AccountLockReport> {
+    const wire = await sendManagement<models.AccountLockReport>(this.#client, {
+      operation: 'users.get_lock_report',
+      method: 'GET',
+      pathTemplate: '/api/v1/account-lock-reports/{report_id}',
+      path: `/api/v1/account-lock-reports/${encodeURIComponent(reportId)}`,
+    });
+    return wire;
+  }
+
+  /**
+   * `POST /api/v1/account-lock-reports/{report_id}/unlock`
+   *
+   * `outcome` decides where the password-reset mail goes and so which address
+   * the account ends up on: `restore_previous` (the report's `old_email`) or
+   * `reject_report` (its `new_email`). Verify the person out of band, never
+   * through either mailbox. `409` when the report is already resolved or the
+   * address is taken; `403` for an OAuth2-client token or on your own account.
+   *
+   * Not retried on failure (§27.4 rule 8): every write on this surface is
+   * issued exactly once, including the ones that look idempotent.
+   */
+  async resolveLockReport(reportId: string, body: models.UnlockRequest): Promise<models.UnlockResponse> {
+    const wire = await sendManagement<models.UnlockResponse>(this.#client, {
+      operation: 'users.resolve_lock_report',
+      method: 'POST',
+      pathTemplate: '/api/v1/account-lock-reports/{report_id}/unlock',
+      path: `/api/v1/account-lock-reports/${encodeURIComponent(reportId)}/unlock`,
+      body: body,
+    });
+    return wire;
+  }
+
+  /**
+   * `POST /api/v1/users/{user_id}/federation-link-invitations`
+   *
+   * Mails the user a single-use invitation, valid seven days, to link the
+   * provider to their account themselves (§38.1 rule 5); it is spent through
+   * `startProviderLink`. A new invitation revokes the user's earlier unused
+   * ones for the same provider; at most five a UTC day (`429`).
+   *
+   * Not retried on failure (§27.4 rule 8): every write on this surface is
+   * issued exactly once, including the ones that look idempotent.
+   */
+  async inviteProviderLink(userId: string, body: models.CreateFederationLinkInvitationRequest): Promise<models.FederationLinkInvitationResponse> {
+    const wire = await sendManagement<models.FederationLinkInvitationResponse>(this.#client, {
+      operation: 'users.invite_provider_link',
+      method: 'POST',
+      pathTemplate: '/api/v1/users/{user_id}/federation-link-invitations',
+      path: `/api/v1/users/${encodeURIComponent(userId)}/federation-link-invitations`,
+      body: body,
     });
     return wire;
   }

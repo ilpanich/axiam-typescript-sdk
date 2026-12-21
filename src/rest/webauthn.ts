@@ -12,7 +12,8 @@
 // a buffer.
 
 import type { AxiosRequestConfig } from 'axios';
-import { mapHttpStatusToError, NetworkError, Sensitive, sanitizeAxiosError } from '../core/index.js';
+import { AxiamError, mapHttpStatusToError, NetworkError, Sensitive, sanitizeAxiosError } from '../core/index.js';
+import { noRefreshReplay } from './interceptors.js';
 import type { AxiamClient } from './client.js';
 import { recordPrincipalScope, userInfoFromWire } from './auth.js';
 import type { LoginResult, LoginSuccessResponseWire } from './types.js';
@@ -150,19 +151,25 @@ export async function webauthnRegisterFinish(
   stateToken: Sensitive<string> | string,
   credentialName: string,
   response: WebauthnRegistrationResponse | string,
+  currentPassword?: Sensitive<string> | string,
 ): Promise<WebauthnCredential> {
   client.ensureOpen();
   requireSession(client, 'webauthnRegisterFinish');
 
+  const body: Record<string, unknown> = {
+    state_token: expose(stateToken),
+    credential_name: credentialName,
+    response: asResponse(response, 'webauthnRegisterFinish'),
+  };
+  // §5.2 rule 4 (contract 1.74): omitted, not sent as null, when not given.
+  if (currentPassword !== undefined) body.current_password = expose(currentPassword);
+
   const wire = await post<CredentialWire>(
     client,
     REGISTER_FINISH,
-    {
-      state_token: expose(stateToken),
-      credential_name: credentialName,
-      response: asResponse(response, 'webauthnRegisterFinish'),
-    },
+    body,
     'webauthnRegisterFinish',
+    currentPassword !== undefined ? noRefreshReplay() : undefined,
   );
 
   return {
@@ -572,6 +579,9 @@ async function post<T>(
     });
     return response.data;
   } catch (err) {
+    // Already classified by the response interceptor (a 401 it did not
+    // replay, or a refresh that failed): it carries no axios response.
+    if (err instanceof AxiamError) throw err;
     const status = axiosStatus(err);
     if (status !== undefined) {
       throw mapHttpStatusToError(status, serverMessage(err) ?? `${operation} failed`, { cause: err });

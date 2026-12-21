@@ -20,8 +20,10 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-The vendored `CONTRACT.md` is **contract 1.73**. This SDK conforms to **contract 1.66** as listed
-here, **plus the contract 1.73 obligations of §34.17 (a)–(d)** (§6.3 TLS 1.3 minimum; see
+The vendored `CONTRACT.md` is **contract 1.74**. This SDK conforms to **contract 1.66** as listed
+here, **plus the contract 1.74 obligations of §34.18 (a), (b), (d) and (e) and the §38 rows §38.6
+assigns it** (browser link, native ID-token link and `users.invite_provider_link`; see "Contract
+1.74" below), **the contract 1.73 obligations of §34.17 (a)–(d)** (§6.3 TLS 1.3 minimum; see
 "Contract 1.73" below), **the contract 1.68 obligations of §34.12 (a)–(g)** and **the contract 1.69 obligations
 of §34.13 (a)–(c)**: `verifyLogoutToken` selects the key by `kid` and refuses a kid-less token as
 `unknown_kid` (a), the AMQP authz requester has no unsigned-response opt-out and requires a 1.68
@@ -38,6 +40,70 @@ with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
+
+### Contract 1.74 — security audit 2026-12-16 remediation (§34.18, §27.16, §38)
+
+Re-vendored `CONTRACT.md`, `openapi.json` and `management-registry.json` (206 operations in 29
+namespaces) and regenerated the §27 layer.
+
+| Clause | What it does here |
+|---|---|
+| (a) own-account step-up (§5.2 rule 4) | `users.update` carries `current_password` as a `Sensitive<string>` (required by the server when you change your **own** email). `users.deleteMfaMethod(userId, methodId, currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional `Sensitive<string>`: given, the body is exactly `{"current_password": …}`; not given, no body and no `Content-Type`. `mfaConfirm(totpCode, currentPassword?)` and `webauthnRegisterFinish(…, currentPassword?)` gain an optional trailing argument, omitted from the body when not given. A request carrying a password is **not replayed by the §9 refresh guard** after its `401` (every wrong attempt counts against the lockout policy): the `401` is an `AuthError` at once — refresh and call again yourself if it was the session. |
+| (b) account-lock reports | `users.listLockReports(status?, page)` / `listLockReportsAll`, `users.getLockReport(id)`, `users.resolveLockReport(id, { outcome, resolution_note? })`; `AccountLockReport`, `UnlockRequest`, `UnlockResponse`, and the open enums `AccountLockReportStatus`, `UnlockOutcome`. `users.update` / `users.unlock` answer `409` (`ConflictError`) while a report is open. |
+| (c) provider linking (§38) | see "Linking a sign-in provider" below; `users.inviteProviderLink(userId, { federation_config_id })` is generated. |
+| (d) role sources | `users.listRoles` answers `UserRoleAssignment[]` — every `RoleAssignment` member plus `source` (open enum `"direct"` \| `"group"`), `group_id?`, `group_name?`. **Source-breaking** for code that named `RoleAssignment[]` as this call's type. |
+| (e) legacy OIDC link pair | `federation.oidcAuthorize`: `current_password` (`Sensitive<string>`), `state` optional and ignored, response gains the server's `state`; `federation.oidcCallback` answers `external_account`. Console sign-in only. |
+| (f)–(i) | informative; no code change. A sign-in refused for the account's status reads as `401` "invalid credentials" — this SDK never infers an account's status from a sign-in error. |
+
+§38.6 posture:
+
+| SDK | Row 1 (browser link) | Row 3 (native link) | Row 2 (`users.invite_provider_link`) |
+|---|---|---|---|
+| TypeScript | MUST — implemented | MUST — implemented | MUST — implemented |
+
+#### Linking a sign-in provider (§38)
+
+Five methods on `AxiamClient`, isomorphic (browser, Node, React Native):
+`listMyProviderLinks()`, `startProviderLink(federationConfigId, redirectUri, currentPassword,
+invitationToken?)`, `completeProviderLink(state, code)`, `unlinkProvider(linkId, currentPassword)`
+and `linkProviderIdToken(provider, idToken, nonce, currentPassword)`.
+
+```ts
+// Browser: start, send the browser to the provider, complete at the callback route.
+const { authorizeUrl, state } = await client.startProviderLink(providerId, `${location.origin}/auth/callback`, password);
+sessionStorage.setItem('link-state', state);
+location.assign(authorizeUrl);
+// … at /auth/callback, on the SAME client configuration (same origin, credentials):
+const result = await client.completeProviderLink(params.get('state')!, params.get('code')!);
+show(`Linked ${result.link.externalAccount}`); // alreadyLinked: true is a success too
+```
+
+- **Console sign-in only** (rule 9). Every one needs the session of a console sign-in (`login`,
+  `loginOpaque`, a passkey sign-in, `ssoComplete`, …). A token minted for an OAuth2 client is
+  refused `403` — including the token set `loginWithProviderIdToken` (§37) returns — and the SDK
+  does not try another credential. A React Native app that signed its user in with §37 **cannot
+  link** a second provider this way: sign the person in with `login` (or send them to the AXIAM
+  console), then call `linkProviderIdToken`.
+- **One cookie jar** (rule 10). `startProviderLink` sets a browser-binding cookie that
+  `completeProviderLink` must present. In the browser both requests carry credentials; in Node
+  start and complete on the same `createNodeClient` / `createNodeSession` client, whose jar holds
+  it.
+- **The SDK does not run the browser leg** (rule 11): it opens no URL, follows no redirect and makes
+  no PKCE or nonce. `redirectUri` is sent verbatim.
+- **Native link.** `nonce` is the **raw** nonce whose SHA-256 hex you gave the provider SDK; pass
+  the `{ raw, hashed }` pair `nativeNonce()` (`axiam-sdk/node`) returns, or a raw nonce you made
+  with the platform's CSPRNG (React Native). Sign in with Apple is linkable only this way
+  (`linkableInBrowser: false`).
+- **No retry** on any status (rule 12); the three requests that carry `currentPassword` are not
+  replayed by the §9 guard either. Errors: `400` `ValidationError` (a `NetworkError`), `401`
+  `AuthError`, `403` `AuthzError`, `404` `NotFoundError`, `409` `ConflictError` (an `AuthzError`:
+  linked to another account, or the last way in), `429` `NetworkError`.
+- `currentPassword`, `invitationToken`, `idToken`, `nonce` and `code` accept `Sensitive<string>`
+  and are never logged or put in an error.
+
+Tests: `test/rest/federationLinks.test.ts` (the five §38.5 tests, the native variant included),
+`test/management/contract174.test.ts` (§27.16 (a), (b), (d), (f), lock reports),
+`test/rest/stepUp174.test.ts` (`mfaConfirm`, `webauthnRegisterFinish`).
 
 ### Contract 1.73 — TLS 1.3 minimum (§6.3, §34.17)
 
@@ -326,7 +392,7 @@ browser bundle pulls in no Node-only code. §12.2 forbids splitting them across 
 the four operations contract 1.38 adds are on `OidcClient` too, with the nine that preceded
 them, even though three of them need no Node-only code at all.
 
-§27 is implemented **in full**, both halves: the 202-operation imperative surface *and*
+§27 is implemented **in full**, both halves: the 206-operation imperative surface *and*
 the §27.6 declarative manifest with its §27.7 `defineManifest` and decorator forms. The
 contract asks an SDK that ships only one half to say which; this one ships both.
 

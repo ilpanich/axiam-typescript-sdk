@@ -25,6 +25,7 @@ import * as opaqueMethods from './opaque.js';
 import * as authzMethods from './authz.js';
 import * as webauthnMethods from './webauthn.js';
 import * as accountMethods from './accountLifecycle.js';
+import * as linkMethods from './federationLinks.js';
 import * as registrationMethods from './clientRegistration.js';
 import type { ClientRegistration } from './clientRegistration.js';
 import type { AccessCheck, AccessDecision, LoginResult } from './types.js';
@@ -507,13 +508,21 @@ export class AxiamClient {
     return webauthnMethods.webauthnRegisterStart(this);
   }
 
-  /** `POST /api/v1/auth/webauthn/register/finish` (§24.1). Requires a session. */
+  /**
+   * `POST /api/v1/auth/webauthn/register/finish` (§24.1). Requires a session.
+   *
+   * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
+   * the account already has a confirmed factor (`400` without it, `401` when
+   * wrong); omitted from the body when not given. Not re-sent by the §9
+   * refresh guard after a `401`.
+   */
   webauthnRegisterFinish(
     stateToken: Sensitive<string> | string,
     credentialName: string,
     response: WebauthnRegistrationResponse | string,
+    currentPassword?: Sensitive<string> | string,
   ): Promise<WebauthnCredential> {
-    return webauthnMethods.webauthnRegisterFinish(this, stateToken, credentialName, response);
+    return webauthnMethods.webauthnRegisterFinish(this, stateToken, credentialName, response, currentPassword);
   }
 
   /** `POST /api/v1/auth/webauthn/authenticate/start` (§24.1) — passkey as a second factor. */
@@ -676,9 +685,16 @@ export class AxiamClient {
     return accountMethods.mfaEnroll(this);
   }
 
-  /** `POST /api/v1/auth/mfa/confirm` (§25.1) — activate the factor `mfaEnroll` offered. */
-  mfaConfirm(totpCode: string): Promise<boolean> {
-    return accountMethods.mfaConfirm(this, totpCode);
+  /**
+   * `POST /api/v1/auth/mfa/confirm` (§25.1) — activate the factor `mfaEnroll` offered.
+   *
+   * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
+   * the account already has a confirmed factor (`400` without it, `401` when
+   * wrong); omitted from the body when not given. Not re-sent by the §9
+   * refresh guard after a `401`.
+   */
+  mfaConfirm(totpCode: string, currentPassword?: Sensitive<string> | string): Promise<boolean> {
+    return accountMethods.mfaConfirm(this, totpCode, currentPassword);
   }
 
   /** `POST /api/v1/auth/mfa/setup/enroll` (§25.1) — start the enrolment a `login()` demanded. */
@@ -728,6 +744,131 @@ export class AxiamClient {
   /** `POST /api/v1/auth/reset/confirm` (§25.1). */
   confirmPasswordReset(confirmation: accountMethods.PasswordResetConfirmation): Promise<void> {
     return accountMethods.confirmPasswordReset(this, confirmation);
+  }
+
+  // -------------------------------------------------------------------------
+  // §38 Linking a sign-in provider to an existing account (contract 1.74)
+  //
+  // Self-service operations on the signed-in person's own account. Every one
+  // takes the token of a **console sign-in** (`login`, `loginOpaque`, a passkey
+  // sign-in, `verifyMfa`, `ssoComplete`, …) and nothing else: a token minted
+  // for an OAuth2 client — §12, §14, §33 or §37, a native sign-in's included —
+  // is refused `403`, and this SDK does not try another credential on that
+  // `403` (§38.1 rule 9). An app that signed its user in with
+  // `loginWithProviderIdToken` cannot link a second provider through these: it
+  // signs the person in to the console session first, or sends them to the
+  // AXIAM console.
+  //
+  // None is retried (§38.1 rule 12) on any status; the ones that carry
+  // `currentPassword` are not replayed by the §9 refresh guard after a `401`
+  // either — a `401` there is a wrong password as often as an expired session,
+  // and the lockout policy counts every attempt. Refresh and call again
+  // yourself if it was the session. Errors map per §38.2: `400`
+  // `ValidationError` (a `NetworkError`), `401` `AuthError`, `403` `AuthzError`,
+  // `404` `NotFoundError`, `409` `ConflictError` (an `AuthzError`), `429`
+  // `NetworkError`.
+  // -------------------------------------------------------------------------
+
+  /**
+   * `GET /api/v1/users/me/federation-links` (§38) — the caller's links, and
+   * the providers of the tenant they could link.
+   *
+   * `protocol` and `providerKind` are open sets: a value this SDK does not list
+   * reaches you as itself. A provider with `linkableInBrowser: false` (SAML,
+   * Sign in with Apple) cannot go through {@link startProviderLink}; one with
+   * `linkableWithNativeToken: true` can go through {@link linkProviderIdToken}.
+   */
+  listMyProviderLinks(): Promise<linkMethods.MyProviderLinks> {
+    return linkMethods.listMyProviderLinks(this);
+  }
+
+  /**
+   * `POST /api/v1/users/me/federation-links/start` (§38) — begin linking a
+   * provider in the browser.
+   *
+   * Returns the provider's `authorizeUrl` and the `state`. **The application**
+   * sends the browser to `authorizeUrl`; at `redirectUri` it passes the
+   * returned `state` and `code` to {@link completeProviderLink}. The SDK opens
+   * no URL, follows no redirect and generates no PKCE or nonce — the server
+   * holds them (§38.1 rule 11). `redirectUri` must be on the deployment's SPA
+   * origin list and is sent verbatim.
+   *
+   * **Start and complete on this same client** (§38.1 rule 10): the response
+   * sets a browser-binding cookie that `complete` must present. In a browser
+   * both requests carry credentials; in Node the cookie lives in this client's
+   * jar (`createNodeClient` / `createNodeSession`), so a second client cannot
+   * complete the link.
+   *
+   * `currentPassword` is required (step-up, §38.1 rule 2): `400` without it,
+   * `401` when wrong, `403` for an account with no password of its own.
+   * `invitationToken` — the secret from an administrator's
+   * `users.inviteProviderLink` mail — is spent by a successful start and
+   * omitted from the body when not given.
+   */
+  startProviderLink(
+    federationConfigId: string,
+    redirectUri: string,
+    currentPassword: Sensitive<string> | string,
+    invitationToken?: Sensitive<string> | string,
+  ): Promise<linkMethods.ProviderLinkStart> {
+    return linkMethods.startProviderLink(this, federationConfigId, redirectUri, currentPassword, invitationToken);
+  }
+
+  /**
+   * `POST /api/v1/users/me/federation-links/complete` (§38) — finish a link
+   * {@link startProviderLink} began, with the `state` and `code` the provider
+   * returned to the `redirectUri`.
+   *
+   * `alreadyLinked: true` is a success, not an error. Show
+   * `result.link.externalAccount` to the person before calling the link done
+   * (§38.1 rule 13). `401` for an unknown, spent, expired or foreign state, a
+   * missing binding cookie (another client started it), or a provider that did
+   * not authenticate the user again; `409` when the identity is linked to
+   * another account — never turn that into an unlink and re-link.
+   */
+  completeProviderLink(state: string, code: Sensitive<string> | string): Promise<linkMethods.ProviderLinkResult> {
+    return linkMethods.completeProviderLink(this, state, code);
+  }
+
+  /**
+   * `DELETE /api/v1/users/me/federation-links/{linkId}` (§38) — remove one of
+   * the caller's links. The body `{ "current_password": … }` rides on the
+   * `DELETE`. Resolves on `204`.
+   *
+   * `409` when the link is the account's last way in (no password it chose, no
+   * other link, no directory binding, no passkey); `404` for a link that is
+   * not the caller's.
+   */
+  unlinkProvider(linkId: string, currentPassword: Sensitive<string> | string): Promise<void> {
+    return linkMethods.unlinkProvider(this, linkId, currentPassword);
+  }
+
+  /**
+   * `POST /api/v1/users/me/federation-links/native` (§38, row 3) — link the
+   * provider identity behind an ID token a native provider SDK (Google, Apple,
+   * Facebook Limited Login) issued to the app, to the signed-in caller.
+   *
+   * Works in the browser, Node and React Native alike: it is an ordinary
+   * authenticated request on this client's console session, not a token
+   * endpoint call. `provider` is the provider's UUID or `provider_slug`, sent
+   * verbatim. `nonce` is the **raw** nonce whose SHA-256 hex the provider SDK
+   * was given — bare, wrapped, or the `{ raw, hashed }` pair `nativeNonce()`
+   * (`axiam-sdk/node`) returns; elsewhere generate the pair with the platform's
+   * CSPRNG and SHA-256 exactly as §37.4 describes. Never hashed here.
+   *
+   * Requires a console sign-in (§38.1 rule 9): the token set
+   * `loginWithProviderIdToken` returns is an OAuth2-client token and is refused
+   * `403`. Every refusal of the ID token is one generic `400`; the recovery is
+   * a **fresh** ID token with a **fresh** nonce. `alreadyLinked: true` is a
+   * success; show `result.link.externalAccount` to the person.
+   */
+  linkProviderIdToken(
+    provider: string,
+    idToken: Sensitive<string> | string,
+    nonce: linkMethods.RawProviderNonce,
+    currentPassword: Sensitive<string> | string,
+  ): Promise<linkMethods.ProviderLinkResult> {
+    return linkMethods.linkProviderIdToken(this, provider, idToken, nonce, currentPassword);
   }
 }
 
