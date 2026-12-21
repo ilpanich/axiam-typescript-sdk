@@ -4,7 +4,7 @@
 // failure clears session auth state and rejects; it never redirects
 // (no window.location access anywhere in this module).
 
-import type { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import type { AxiosError, AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import { csrfHeaderForMethod, mapHttpStatusToError } from '../core/index.js';
 import type { SharedSession } from './session.js';
 
@@ -46,7 +46,32 @@ export const SKIP_REFRESH = [
   '/oauth2/revoke',
 ];
 
-type RetryableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean };
+/**
+ * Per-request opt-out of the §9 refresh-and-replay (contract 1.74, §5.2 rule 4
+ * and §38.1 rule 12).
+ *
+ * Set on a request whose body carries the caller's `current_password`: its
+ * `401` is a wrong password as often as an expired session, every wrong
+ * attempt counts against the tenant's lockout policy, and replaying it after a
+ * refresh would spend a second attempt on the password the server has just
+ * refused. Such a `401` is mapped to `AuthError` at once and the session is
+ * left as it was; the caller refreshes and calls again if it was the session.
+ *
+ * A config key rather than a URL in {@link SKIP_REFRESH}: `users.update`
+ * carries a password on some calls and not on others, and only the request
+ * knows which.
+ */
+export const NO_REFRESH_REPLAY = 'axiamNoRefreshReplay';
+
+/** A request config carrying {@link NO_REFRESH_REPLAY}, to spread into a call's own config. */
+export function noRefreshReplay(): AxiosRequestConfig {
+  return { [NO_REFRESH_REPLAY]: true } as AxiosRequestConfig;
+}
+
+type RetryableRequestConfig = InternalAxiosRequestConfig & {
+  _retry?: boolean;
+  [NO_REFRESH_REPLAY]?: boolean;
+};
 
 /**
  * Request interceptor: forwards the axiam_csrf cookie as X-CSRF-Token on
@@ -101,7 +126,8 @@ export function installRefreshInterceptor(axiosInstance: AxiosInstance, session:
 
       const status = error.response.status;
       const url = originalRequest.url ?? '';
-      const isSkipRefresh = SKIP_REFRESH.some((skipUrl) => url.includes(skipUrl));
+      const isSkipRefresh =
+        SKIP_REFRESH.some((skipUrl) => url.includes(skipUrl)) || originalRequest[NO_REFRESH_REPLAY] === true;
       // §6.1 rule 6 (contract 1.51): a device token has no refresh token
       // behind it. A later 401 on it is AuthError, never a refresh attempt —
       // there is nothing the §9 guard could spend, and the recovery path is

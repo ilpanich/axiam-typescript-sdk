@@ -65,6 +65,28 @@ const WRITES: SecretWrite[] = [
     member: 'password',
   },
   {
+    // Contract 1.74 (§5.2 rule 4, §27.16 (b)): the own-email step-up.
+    operation: 'users.update',
+    method: 'put',
+    path: (id) => `/api/v1/users/${id}`,
+    call: (c, id, s) => c.users.update(id, { email: 'new@example.test', current_password: new Sensitive(s) }),
+    member: 'current_password',
+  },
+  {
+    // Contract 1.74 (§27.16 (f)): the legacy link pair's step-up.
+    operation: 'federation.oidc_authorize',
+    method: 'post',
+    path: () => '/api/v1/federation/oidc/authorize',
+    call: (c, _id, s) =>
+      c.federation.oidcAuthorize({
+        config_id: freshId(),
+        nonce: 'n',
+        redirect_uri: 'https://console.example.test/cb',
+        current_password: new Sensitive(s),
+      }),
+    member: 'current_password',
+  },
+  {
     operation: 'ca_certificates.import_ca',
     method: 'post',
     path: () => `/api/v1/organizations/${ORG_ID}/ca-certificates/import`,

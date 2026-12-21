@@ -7,7 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Contract 1.74 (§38): provider linking on `AxiamClient` — `listMyProviderLinks`, `startProviderLink`,
+  `completeProviderLink`, `unlinkProvider` (browser link) and `linkProviderIdToken` (native ID-token
+  link, browser/Node/React Native). Console sign-in only; start and complete through one cookie jar;
+  no retry; secrets accepted as `Sensitive<string>` and never logged.
+- Contract 1.74 (§27.1): `users.listLockReports` / `listLockReportsAll`, `users.getLockReport`,
+  `users.resolveLockReport` and `users.inviteProviderLink` (registry 202 → 206 operations), with the
+  `AccountLockReport`, `UnlockRequest`, `UnlockResponse`, `CreateFederationLinkInvitationRequest` and
+  `FederationLinkInvitationResponse` models.
+- Contract 1.74 (§5.2 rule 4): optional trailing `currentPassword` on `mfaConfirm` and
+  `webauthnRegisterFinish`; `current_password` (`Sensitive<string>`) on `UpdateUserRequest` and
+  `OidcAuthorizeRequest`.
+
 ### Changed
+
+- **Source-breaking (contract 1.74, §27.16 (a)):** `users.listRoles` returns `UserRoleAssignment[]`
+  (a superset of `RoleAssignment` with `source`, `group_id`, `group_name`) instead of
+  `RoleAssignment[]`.
+- **Source-breaking (contract 1.74, §27.16 (d)):** `users.deleteMfaMethod(userId, methodId,
+  currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional
+  `Sensitive<string>`; the body is `{"current_password": …}` when given and absent otherwise.
+- **Behaviour-breaking for callers (server, contract 1.74):** changing one's own email, confirming a
+  second or later factor, removing one's own factor and resetting one's own MFA require the current
+  password (`400` without, `401` wrong); `users.update` / `users.unlock` answer `409` while a lock
+  report is open; a sign-in refused for the account's status reads as a wrong credential.
+- A request carrying `current_password` is no longer replayed by the §9 refresh guard after a `401`;
+  the `401` surfaces as `AuthError` at once.
+- `federation.oidcAuthorize`: `state` is optional (the server ignores it) and the response carries
+  the server's `state`; `federation.oidcCallback` answers `external_account`.
+- A bodiless management write no longer sends `Content-Type: application/x-www-form-urlencoded`.
+- `mfaConfirm`, the other §25 calls and `webauthnRegisterFinish` now surface the `AuthError` the
+  refresh guard produced instead of re-wrapping it as `NetworkError`.
+- Re-vendored `CONTRACT.md` (1.74), `openapi.json` and `management-registry.json`; `proto/` unchanged.
 
 - Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no
   new operation.

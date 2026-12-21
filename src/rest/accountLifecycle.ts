@@ -7,7 +7,9 @@
 // unreachable-from-an-SDK since before §1 was written, which meant every
 // application hand-rolled a POST against a path this SDK also knew.
 
-import { mapHttpStatusToError, NetworkError, Sensitive, sanitizeAxiosError } from '../core/index.js';
+import type { AxiosRequestConfig } from 'axios';
+import { AxiamError, mapHttpStatusToError, NetworkError, Sensitive, sanitizeAxiosError } from '../core/index.js';
+import { noRefreshReplay } from './interceptors.js';
 import type { AxiamClient } from './client.js';
 import { recordPrincipalScope, userInfoFromWire } from './auth.js';
 import type { LoginResult, LoginSuccessResponseWire } from './types.js';
@@ -124,14 +126,27 @@ export async function mfaEnroll(client: AxiamClient): Promise<MfaEnrollment> {
 /**
  * `POST /api/v1/auth/mfa/confirm` (§25.1) — activate the factor
  * {@link mfaEnroll} offered, by proving a code derived from its secret.
+ *
+ * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
+ * the account already has a confirmed factor (`400` without it, `401` when
+ * wrong — counted against the lockout policy). Omitted from the body when not
+ * given, which is right for the account's first factor. A request carrying it
+ * is not re-sent by the §9 refresh guard after a `401`.
  */
-export async function mfaConfirm(client: AxiamClient, totpCode: string): Promise<boolean> {
+export async function mfaConfirm(
+  client: AxiamClient,
+  totpCode: string,
+  currentPassword?: Sensitive<string> | string,
+): Promise<boolean> {
   client.ensureOpen();
+  const body: Record<string, string> = { totp_code: totpCode };
+  if (currentPassword !== undefined) body.current_password = expose(currentPassword);
   const wire = await post<MfaConfirmWire>(
     client,
     MFA_CONFIRM,
-    { totp_code: totpCode },
+    body,
     'mfaConfirm',
+    currentPassword !== undefined ? noRefreshReplay() : undefined,
   );
   return wire.mfa_enabled;
 }
@@ -364,6 +379,7 @@ async function post<T>(
   path: string,
   body: unknown,
   operation: string,
+  config?: AxiosRequestConfig,
 ): Promise<T> {
   try {
     // §5.2.2 rule 4: sent "as normal" on the self-service calls too, and the
@@ -371,6 +387,7 @@ async function post<T>(
     // to. `undefined` (a handle that never called actingTenant()) sends no
     // header, byte-for-byte what every call here sent before contract 1.51.
     const response = await client.session.axios.post<T>(path, body, {
+      ...config,
       headers: client.actingTenantHeaders(),
     });
     return response.data;
@@ -380,6 +397,9 @@ async function post<T>(
 }
 
 function toTaxonomyError(err: unknown, operation: string): Error {
+  // Already classified by the response interceptor (a 401 it did not replay,
+  // or a refresh that failed): it carries no axios response.
+  if (err instanceof AxiamError) return err;
   if (err && typeof err === 'object' && 'response' in err) {
     const response = (err as { response?: { status?: number; data?: unknown } }).response;
     if (response?.status !== undefined) {

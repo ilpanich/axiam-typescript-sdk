@@ -145,6 +145,14 @@ export class FederationApi {
   /**
    * `POST /api/v1/federation/oidc/authorize`
    *
+   * **Links to the caller, and takes a console sign-in only** (§27.16 (f),
+   * §38.1 rule 8): a token minted for an OAuth2 client is `403`. Pass
+   * `current_password` (the step-up the server requires); a request carrying
+   * it is not re-sent by the §9 refresh guard after a `401`. The request's
+   * `state` is ignored: use the `state` the response returns when calling
+   * `oidcCallback`. New code should prefer `startProviderLink` /
+   * `completeProviderLink` (§38).
+   *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
@@ -154,13 +162,19 @@ export class FederationApi {
       method: 'POST',
       pathTemplate: '/api/v1/federation/oidc/authorize',
       path: '/api/v1/federation/oidc/authorize',
-      body: body,
+      body: models.oidcAuthorizeRequestToWire(body),
+      stepUp: body.current_password !== undefined,
     });
     return wire;
   }
 
   /**
    * `POST /api/v1/federation/oidc/callback`
+   *
+   * Answers `external_account` — the provider account that was linked, as its
+   * owner recognises it — which the application shows before calling the link
+   * done (§38.1 rule 3). `409` when the identity is linked to another account;
+   * `newly_provisioned` is always `false`.
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.

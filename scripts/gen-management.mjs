@@ -139,6 +139,22 @@ const SPARSE_BODIES = new Set(
 // §31.3, §32.2). Generated rather than hand-written because the methods are
 // generated; keyed by the registry's namespace-qualified operation name.
 const CALL_SITE_NOTES = {
+  'users.update':
+    "**Changing your own `email` requires `current_password`** (§5.2 rule 4, §27.16 (b)): without it the server answers `400`, a wrong one `401` (`AuthError`, counted against the lockout policy). It is ignored on every other update and on an administrator's update of another user, whose address change clears its verification instead. A request carrying `current_password` is not re-sent by the §9 refresh guard after a `401`: refresh and call again yourself. `409` for `status: Active` on an account with an open account-lock report (resolve it with `resolveLockReport`) and for any status write on a `Deleted` or `Anonymized` account.",
+  'users.delete_mfa_method':
+    "**Removing a factor from your own account requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard.",
+  'users.reset_mfa':
+    "**Resetting your own MFA requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard.",
+  'users.unlock':
+    '`409` while the account has an open account-lock report — resolve it with `resolveLockReport` — or when the account is a tombstone (§27.16 (c)).',
+  'users.resolve_lock_report':
+    '`outcome` decides where the password-reset mail goes and so which address the account ends up on: `restore_previous` (the report\'s `old_email`) or `reject_report` (its `new_email`). Verify the person out of band, never through either mailbox. `409` when the report is already resolved or the address is taken; `403` for an OAuth2-client token or on your own account.',
+  'users.invite_provider_link':
+    'Mails the user a single-use invitation, valid seven days, to link the provider to their account themselves (§38.1 rule 5); it is spent through `startProviderLink`. A new invitation revokes the user\'s earlier unused ones for the same provider; at most five a UTC day (`429`).',
+  'federation.oidc_authorize':
+    '**Links to the caller, and takes a console sign-in only** (§27.16 (f), §38.1 rule 8): a token minted for an OAuth2 client is `403`. Pass `current_password` (the step-up the server requires); a request carrying it is not re-sent by the §9 refresh guard after a `401`. The request\'s `state` is ignored: use the `state` the response returns when calling `oidcCallback`. New code should prefer `startProviderLink` / `completeProviderLink` (§38).',
+  'federation.oidc_callback':
+    'Answers `external_account` — the provider account that was linked, as its owner recognises it — which the application shows before calling the link done (§38.1 rule 3). `409` when the identity is linked to another account; `newly_provisioned` is always `false`.',
   'directory.set':
     '**Moving the connection requires the secret again** (§30.3 rule 2): a `set` that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without `bind_secret` is refused `400` and changes nothing. The SDK holds no copy of the secret and cannot re-send one for you. `bind_secret` is required while the tenant has no configuration; otherwise absent keeps the stored secret. Every other optional member left out is **reset to its default** — start from `setDirectoryConfigFrom(await directory.get())`. An enabled directory and an effective `opaque_mode = required` never coexist (`409`); without the deployment\'s directory key a write carrying a secret is `503`.',
   'directory.update':
@@ -195,6 +211,20 @@ const NEVER_NULL_MEMBERS = {
 const PRECHECKS = {
   'saml.parse_sp_metadata': 'assertParseSpMetadataExactlyOne',
 };
+
+// CONTRACT §27.16 (d), §5.2 rule 4 (contract 1.74): operations whose registry
+// `request_body` is `untyped` only because the spec declares a nullable
+// `StepUpRequest { current_password }`. The generic `untyped` path would make
+// the caller pass a raw required `body: unknown`, turning an optional step-up
+// into a source break with an unchecked JSON parameter. These take an optional
+// trailing `currentPassword` instead: given, the body is exactly
+// `{"current_password": …}`; not given, no body and no `Content-Type`.
+const STEP_UP_BODY = new Set(['users.delete_mfa_method', 'users.reset_mfa']);
+
+// The step-up member (§5.2 rule 4). A request carrying it is not re-sent by
+// the §9 refresh guard after its `401` — each wrong attempt counts against the
+// lockout policy — so the generated call marks it `stepUp`.
+const STEP_UP_MEMBER = 'current_password';
 
 // The body the generated surface test sends to an operation with a PRECHECK —
 // the minimal literal every other test uses would be refused locally.
@@ -1186,7 +1216,9 @@ function emitNamespace(namespace, nsdef, secrets) {
   if (/\bPage\b/.test(rendered)) imports.push("import type { Page, PageRequest } from '../page.js';");
   const pageValues = ['collectPages', 'pageQuery'].filter((n) => new RegExp(`\\b${n}\\b`).test(rendered));
   if (pageValues.length) imports.push(`import { ${pageValues.join(', ')} } from '../page.js';`);
-  imports.push("import { sendManagement } from '../request.js';");
+  if (/\bSensitive</.test(rendered)) imports.push("import type { Sensitive } from '../../core/sensitive.js';");
+  const requestValues = ['sendManagement', 'stepUpBody'].filter((n) => new RegExp(`\\b${n}\\b`).test(rendered));
+  imports.push(`import { ${requestValues.join(', ')} } from '../request.js';`);
   imports.push("import type { NamespaceScope } from '../scope.js';");
   if (/\bchecks\./.test(rendered)) imports.push("import * as checks from '../checks.js';");
   if (/resolveOrg|resolveTenant/.test(rendered)) {
@@ -1350,9 +1382,24 @@ function emitOperation(namespace, opname, op, secrets) {
         prelude.push(`    models.assertKnown${pascal(directRef)}(body.${prop});`);
       }
     }
+  } else if (STEP_UP_BODY.has(canonical)) {
+    if (op.request_body !== 'untyped') {
+      throw new Error(`${canonical}: STEP_UP_BODY expects an untyped request body, registry says ${op.request_body}`);
+    }
+    args.push('currentPassword?: Sensitive<string>');
+    bodyExpr = 'stepUpBody(currentPassword)';
   } else if (op.request_body === 'untyped') {
     args.push('body: unknown');
     bodyExpr = 'body';
+  }
+  let stepUpExpr = null;
+  if (STEP_UP_BODY.has(canonical)) {
+    stepUpExpr = 'currentPassword !== undefined';
+  } else if (
+    op.request_body === 'schema' &&
+    op.sensitive_request_fields.includes(STEP_UP_MEMBER)
+  ) {
+    stepUpExpr = `body.${STEP_UP_MEMBER} !== undefined`;
   }
   if (PRECHECKS[canonical]) {
     prelude.unshift(`    checks.${PRECHECKS[canonical]}(body);`);
@@ -1385,6 +1432,7 @@ function emitOperation(namespace, opname, op, secrets) {
   lines.push(`      path: ${route.includes('${') ? `\`${route}\`` : q(route)},`);
   if (queryEntries.length) lines.push(`      query: { ${queryEntries.join(', ')} },`);
   if (bodyExpr !== 'undefined') lines.push(`      body: ${bodyExpr},`);
+  if (stepUpExpr) lines.push(`      stepUp: ${stepUpExpr},`);
   lines.push('    });');
 
   const itemSchema = resp.kind === 'none' ? null : op.response.schema.replace(/^\[\]/, '');
@@ -1664,6 +1712,8 @@ function callArguments(namespace, opname, op, secrets) {
     args.push(PRECHECK_TEST_BODIES[`${namespace}.${opname}`]);
   } else if (op.request_body === 'schema') {
     args.push(literalFor(op.request_schema, secrets.get(op.request_schema) ?? new Set()));
+  } else if (STEP_UP_BODY.has(`${namespace}.${opname}`)) {
+    // Optional step-up (§27.16 (d)); the with-password case is tested by hand.
   } else if (op.request_body === 'untyped') {
     args.push('{}');
   }

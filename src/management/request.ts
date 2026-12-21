@@ -13,6 +13,8 @@
 import type { AxiosResponse } from 'axios';
 
 import { AuthError, AxiamError, mapHttpStatusToError } from '../core/index.js';
+import type { Sensitive } from '../core/sensitive.js';
+import { noRefreshReplay } from '../rest/interceptors.js';
 import { withRetry } from '../rest/retry.js';
 import type { AxiamClient } from '../rest/client.js';
 import { ConflictError, NotFoundError, ValidationError, parseFieldErrors } from './errors.js';
@@ -38,6 +40,25 @@ export interface ManagementCall {
   query?: Record<string, string | undefined>;
   /** The request body, already converted to its wire shape. */
   body?: unknown;
+  /**
+   * The body carries the caller's `current_password` (§5.2 rule 4, contract
+   * 1.74). Such a request is not re-sent by the §9 refresh guard after its
+   * `401`: every wrong attempt counts against the tenant's lockout policy, and
+   * a refresh-and-replay would spend a second one on a password the server has
+   * just refused. A `401` surfaces as `AuthError` at once.
+   */
+  stepUp?: boolean;
+}
+
+/**
+ * The optional step-up body of `users.delete_mfa_method` / `users.reset_mfa`
+ * (§27.16 (d)): exactly `{ "current_password": … }` when a password is given,
+ * no body at all otherwise.
+ *
+ * @internal — reached through the generated namespace handles.
+ */
+export function stepUpBody(currentPassword: Sensitive<string> | undefined): unknown {
+  return currentPassword === undefined ? undefined : { current_password: currentPassword.expose() };
 }
 
 /**
@@ -74,7 +95,13 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
         // absent — byte-for-byte what every call here sent before contract
         // 1.51 — otherwise. §27.4 rule 3's {tenant_id} path default is a
         // separate mechanism and is unaffected by this.
-        headers: client.actingTenantHeaders(),
+        // A request without a body carries no `Content-Type` either (§27.16
+        // (d)): axios would otherwise label every bodiless POST/PUT/PATCH
+        // `application/x-www-form-urlencoded`. `false` tells it not to.
+        headers: call.body === undefined
+          ? { ...client.actingTenantHeaders(), 'Content-Type': false }
+          : client.actingTenantHeaders(),
+        ...(call.stepUp ? noRefreshReplay() : {}),
       });
       done(response.status, 'success');
       return response.data;

@@ -85,6 +85,18 @@ export type {
   PasswordResetContext,
   PasswordResetRequest,
 } from './accountLifecycle.js';
+// §38 provider linking (contract 1.74): the result types of the five
+// `AxiamClient` methods.
+export type {
+  LinkableProvider,
+  LinkedProvider,
+  MyProviderLinks,
+  ProviderKindName,
+  ProviderLinkResult,
+  ProviderLinkStart,
+  ProviderProtocol,
+  RawProviderNonce,
+} from './federationLinks.js';
 // §28.12 RFC 7592 client configuration (contract 1.53).
 export type { ClientRegistration } from './clientRegistration.js';
 export { clientRegistrationFromJson } from './clientRegistration.js';
