@@ -7,6 +7,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-21
+
+### Added
+
+- Contract 1.74 (§38): provider linking on `AxiamClient` — `listMyProviderLinks`, `startProviderLink`,
+  `completeProviderLink`, `unlinkProvider` (browser link) and `linkProviderIdToken` (native ID-token
+  link, browser/Node/React Native). Console sign-in only; start and complete through one cookie jar;
+  no retry; secrets accepted as `Sensitive<string>` and never logged.
+- Contract 1.74 (§27.1): `users.listLockReports` / `listLockReportsAll`, `users.getLockReport`,
+  `users.resolveLockReport` and `users.inviteProviderLink` (registry 202 → 206 operations), with the
+  `AccountLockReport`, `UnlockRequest`, `UnlockResponse`, `CreateFederationLinkInvitationRequest` and
+  `FederationLinkInvitationResponse` models.
+- Contract 1.74 (§5.2 rule 4): optional trailing `currentPassword` on `mfaConfirm` and
+  `webauthnRegisterFinish`; `current_password` (`Sensitive<string>`) on `UpdateUserRequest` and
+  `OidcAuthorizeRequest`.
+
+- Implement contract 1.74 — provider linking, lock reports, role sources, step-up
+
+- TLS 1.3 minimum on every SDK transport (contract 1.72 §6.3); Sonar fixes
+
+### Changed
+
+- **Source-breaking (contract 1.74, §27.16 (a)):** `users.listRoles` returns `UserRoleAssignment[]`
+  (a superset of `RoleAssignment` with `source`, `group_id`, `group_name`) instead of
+  `RoleAssignment[]`.
+- **Source-breaking (contract 1.74, §27.16 (d)):** `users.deleteMfaMethod(userId, methodId,
+  currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional
+  `Sensitive<string>`; the body is `{"current_password": …}` when given and absent otherwise.
+- **Behaviour-breaking for callers (server, contract 1.74):** changing one's own email, confirming a
+  second or later factor, removing one's own factor and resetting one's own MFA require the current
+  password (`400` without, `401` wrong); `users.update` / `users.unlock` answer `409` while a lock
+  report is open; a sign-in refused for the account's status reads as a wrong credential.
+- A request carrying `current_password` is no longer replayed by the §9 refresh guard after a `401`;
+  the `401` surfaces as `AuthError` at once.
+- `federation.oidcAuthorize`: `state` is optional (the server ignores it) and the response carries
+  the server's `state`; `federation.oidcCallback` answers `external_account`.
+- A bodiless management write no longer sends `Content-Type: application/x-www-form-urlencoded`.
+- `mfaConfirm`, the other §25 calls and `webauthnRegisterFinish` now surface the `AuthError` the
+  refresh guard produced instead of re-wrapping it as `NetworkError`.
+- Re-vendored `CONTRACT.md` (1.74), `openapi.json` and `management-registry.json`; `proto/` unchanged.
+
+- Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no
+  new operation.
+- Contract 1.73 (§6.3): TLS 1.3 minimum. Every TLS connection the SDK opens itself — REST (both
+  Node personas, every client, not only those with `customCa`), gRPC, AMQP, the JWKS fetch and the
+  revocation feed — sets `minVersion: 'TLSv1.3'` on its own agent, secure context or socket options;
+  a TLS 1.2-only server now fails the handshake. No option lowers it, and `tls.DEFAULT_MIN_VERSION`
+  is never touched. The JWKS fetch without `customCa` and the revocation feed now go through
+  `node:https` instead of the global `fetch`, which takes no TLS options. In the browser the
+  platform owns TLS (documented in the README). Re-vendored `CONTRACT.md`.
+- `buildAmqpConnectOptions` always returns socket options (it carries the floor), never `undefined`.
+- Examples: the Express apps disable the `X-Powered-By` header.
+- CI: `npm ci --ignore-scripts` everywhere; the publish job pins npm to an exact version.
+
+- Share SSO start request body between ssoStart and ssoStartOauth2
+
+- Leave generated code out of duplication detection
+
+- Import coverage into SonarQube analysis
+
+- re-vendor contract 1.73 (TLS 1.3 minimum renumbered from 1.72)
+
+- Bump vite from 8.3.5 to 8.4.4
+
+- Add SonarQube Cloud analysis with secretless (OIDC) authentication
+
+- re-sync CONTRACT.md to 1.72 (SB-05)
+
+### Fixed
+
+- Resolve origin/main unambiguously in the tag-on-main gate (SB-23, N9)
+
 ## [1.6.0] - 2026-12-16
 
 ### Changed

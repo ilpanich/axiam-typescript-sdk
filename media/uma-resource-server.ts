@@ -102,6 +102,7 @@ async function main(): Promise<void> {
   };
 
   const app = express();
+  app.disable('x-powered-by'); // do not advertise the framework and its version
   // The §10 middleware runs first and injects the verified identity; the §11
   // guard consumes it and never re-extracts the token (§11.2.1).
   app.use(axiamMiddleware(session));
