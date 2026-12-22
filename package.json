@@ -131,7 +131,7 @@
     "amqplib": "^2.4.0",
     "axios": "^1.21.0",
     "hash-wasm": "^4.12.0",
-    "http-cookie-agent": "^8.0.0",
+    "http-cookie-agent": "^9.0.0",
     "jose": "^6.2.18",
     "tough-cookie": "^6.0.2"
   },
