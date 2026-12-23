@@ -349,10 +349,9 @@ describe('amqp/consumer verifyAndDispatch NEW-4 replay protection (CONTRACT.md Â
     expect(channel.nackCalls).toHaveLength(0);
   });
 
-  it('a fresh nonceStore per call (the default) does NOT dedup across separate verifyAndDispatch invocations', async () => {
-    // Documents the default: callers wanting cross-message dedup must share
-    // one `nonceStore` (as `consume()` does internally) â€” omitting it is
-    // only safe for a single, isolated call.
+  it('with no nonceStore, the calls still share one default store: a replay is refused', async () => {
+    // H-117: a store built per call never sees the first delivery, so a caller
+    // driving `verifyAndDispatch` itself had no replay protection at all.
     const nonce = randomUUID();
     const channel = new RecordingChannel();
     const handler = vi.fn(async () => {});
@@ -362,8 +361,9 @@ describe('amqp/consumer verifyAndDispatch NEW-4 replay protection (CONTRACT.md Â
     await verifyAndDispatch(channel, makeMessage(first.data), SIGNING_KEY, handler, OPTS);
     await verifyAndDispatch(channel, makeMessage(second.data), SIGNING_KEY, handler, OPTS);
 
-    expect(handler).toHaveBeenCalledTimes(2);
-    expect(channel.nackCalls).toHaveLength(0);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(channel.acked).toHaveLength(1);
+    expect(channel.nackCalls).toMatchObject([{ allUpTo: false, requeue: false }]);
   });
 
   it('valid v2 body (key_version 2, fresh nonce, fresh issued_at): accepted and hmac_signature stripped', async () => {

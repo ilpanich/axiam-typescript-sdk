@@ -82,6 +82,12 @@ export class InMemoryNonceStore implements NonceStore {
   }
 }
 
+/**
+ * The store a {@link verifyAndDispatch} call without its own `nonceStore` uses:
+ * one for the whole process, so a replay across calls is still noticed.
+ */
+const defaultNonceStore = new InMemoryNonceStore();
+
 /** The two signed event types an event consumer can be configured for (CONTRACT.md §8 step 2c, D-9). */
 export type EventType = 'AuthzRequest' | 'AuditEventMessage';
 
@@ -237,11 +243,10 @@ export interface ConsumeOptions {
    */
   skewMs?: number;
   /**
-   * Nonce replay-dedup store (NEW-4). Defaults to a fresh
-   * `InMemoryNonceStore` per call when omitted — `consume()` creates and
-   * shares ONE store across every delivery on that connection by default;
-   * callers invoking `verifyAndDispatch` directly across multiple messages
-   * must pass the same store explicitly for dedup to take effect.
+   * Nonce replay-dedup store (NEW-4). `consume()` creates one store for every
+   * delivery on its connection. `verifyAndDispatch` calls that omit it share
+   * one process-wide `InMemoryNonceStore`; pass a durable store to keep dedup
+   * across restarts or processes.
    */
   nonceStore?: NonceStore;
   /**
@@ -460,7 +465,7 @@ export async function verifyAndDispatch(
   // replay — three ADDITIONAL gates over bytes already verified; the nonce is
   // recorded only when all of them pass.
   const skewMs = options.skewMs ?? DEFAULT_REPLAY_SKEW_MS;
-  const nonceStore = options.nonceStore ?? new InMemoryNonceStore();
+  const nonceStore = options.nonceStore ?? defaultNonceStore;
   const gate = checkReplayProtection(body, skewMs, nonceStore);
   if (gate !== undefined) {
     refuse(gate);
@@ -533,9 +538,7 @@ export async function consume(
   const channel: Channel = await connection.createChannel();
   await channel.assertQueue(queue, { durable: true });
 
-  // NEW-4: one nonce store shared across every delivery on this consumer —
-  // a fresh store per message (the per-call default in `verifyAndDispatch`)
-  // would defeat replay dedup entirely.
+  // NEW-4: one nonce store shared across every delivery on this consumer.
   const sharedOptions: ConsumeOptions = {
     ...options,
     nonceStore: options.nonceStore ?? new InMemoryNonceStore(),

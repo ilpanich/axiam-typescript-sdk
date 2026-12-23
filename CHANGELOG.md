@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `verifyAndDispatch` calls that pass no `nonceStore` now share one in-memory store, so a
+  replayed delivery is refused. Before, each call built its own store and never saw a replay.
+
 ## [1.7.1] - 2026-12-22
 
 ### Changed
