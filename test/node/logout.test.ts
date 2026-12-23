@@ -151,6 +151,27 @@ describe('verifyLogoutToken (§12.7.3)', () => {
     await expect(oidc.verifyLogoutToken(idToken)).rejects.toThrow(AuthError);
   });
 
+  // H-049: the configured skew is clamped to [0, 60] on this path too (§12.4
+  // rule 5), so a large value cannot switch the freshness checks off.
+  it('clamps an over-large clockSkewSec: future-dated and stale tokens are refused', async () => {
+    const key = await mountLogoutFixture();
+    const { oidc } = createClient({ clockSkewSec: 3600 });
+    const now = Math.floor(Date.now() / 1000);
+
+    const future = await signLogoutToken(key, { issuedAtSec: now + 600, expiresInSec: 1200 });
+    await expect(oidc.verifyLogoutToken(future)).rejects.toThrow(/issued in the future/);
+
+    const stale = await signLogoutToken(key, { issuedAtSec: now - 1000, expiresInSec: 1200 });
+    await expect(oidc.verifyLogoutToken(stale)).rejects.toThrow(/too old/);
+  });
+
+  it('clamps a negative clockSkewSec to zero instead of refusing a fresh token', async () => {
+    const key = await mountLogoutFixture();
+    const { oidc } = createClient({ clockSkewSec: -600 });
+
+    await expect(oidc.verifyLogoutToken(await signLogoutToken(key))).resolves.toBeDefined();
+  });
+
   it('rejects a token with no events member', async () => {
     const key = await mountLogoutFixture();
     const token = await signLogoutToken(key, { omitEvents: true });

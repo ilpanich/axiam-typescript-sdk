@@ -462,7 +462,7 @@ export interface OidcClientOptions {
    */
   discoveryTtlMs?: number;
   /**
-   * Permitted ID-token clock skew in seconds. Defaults to 60 and is clamped to
+   * Permitted ID-token and logout-token clock skew in seconds. Defaults to 60 and is clamped to
    * 60 — §12.4 rule 5 forbids configuring it higher.
    */
   clockSkewSec?: number;
@@ -2457,7 +2457,7 @@ export class OidcClient {
     }
 
     const nowSec = Math.floor(Date.now() / 1000);
-    const skew = this.#options.clockSkewSec ?? 0;
+    const skew = resolveClockSkewSec(this.#options.clockSkewSec);
     if (typeof claims.exp !== 'number' || claims.exp + skew < nowSec) {
       throw new AuthError('logout token has expired');
     }

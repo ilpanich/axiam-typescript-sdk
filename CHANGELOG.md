@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `verifyAndDispatch` calls that pass no `nonceStore` now share one in-memory store, so a
   replayed delivery is refused. Before, each call built its own store and never saw a replay.
+- `verifyLogoutToken` clamps `clockSkewSec` to 0 to 60 seconds, as the ID-token path does. A
+  larger value switched the issued-at and maximum-age checks off. When the option is unset, the
+  skew on this path is now 60 seconds (it was 0).
 
 ## [1.7.1] - 2026-12-22
 
