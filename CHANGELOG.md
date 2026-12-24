@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A throw inside an async handler of the Express adapter** (`axiamMiddleware`,
+  `requireAccess`, the login and callback handlers) goes to `next` instead of hanging the request
+  on Express 4.
 - **The default nonce store of `verifyAndDispatch` is per channel**, not one for the process: a
   second consumer of the same event no longer discards it as a replay. If several channels consume
   one queue through `verifyAndDispatch`, pass them one `nonceStore`.
