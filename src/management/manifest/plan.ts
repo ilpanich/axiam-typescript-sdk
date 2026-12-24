@@ -258,6 +258,13 @@ export function validate(manifest: ManagementManifest): void {
   duplicates('user', users.map((u) => u.key), problems);
   duplicates('service account', serviceAccounts.map((s) => s.key), problems);
 
+  // The server object is found by its natural name, so two specs sharing one would plan two
+  // writes for one subject or role (RS-1).
+  naturalDuplicates('role', roles.map((r) => [r.key, r.name]), problems);
+  naturalDuplicates('group', groups.map((g) => [g.key, g.name]), problems);
+  naturalDuplicates('user', users.map((u) => [u.key, u.username]), problems);
+  naturalDuplicates('service account', serviceAccounts.map((s) => [s.key, s.name]), problems);
+
   if (network !== undefined) validateNetwork(network, problems);
 
   for (const resource of resources) {
@@ -433,6 +440,19 @@ function duplicates(kind: string, keys: string[], problems: string[]): void {
   for (const key of keys) {
     if (seen.has(key)) problems.push(`${kind} key ${q(key)} is declared more than once`);
     seen.add(key);
+  }
+}
+
+function naturalDuplicates(
+  kind: string,
+  specs: Array<readonly [key: string, name: string]>,
+  problems: string[],
+): void {
+  const seen = new Map<string, string>();
+  for (const [key, name] of specs) {
+    const first = seen.get(name);
+    if (first === undefined) seen.set(name, key);
+    else problems.push(`${kind} specs ${q(first)} and ${q(key)} both name ${q(name)}`);
   }
 }
 
