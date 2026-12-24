@@ -69,6 +69,7 @@ export function stepUpBody(currentPassword: Sensitive<string> | undefined): unkn
 export async function sendManagement<T>(client: AxiamClient, call: ManagementCall): Promise<T> {
   // §18.1 rule 4: use-after-close is an error, never a silent reconnect.
   client.ensureOpen();
+  client.requirePinned();
 
   // §27.4 rule 1: no session, no wire call. Letting the request go out trades
   // a clear local error for a 401 that then enters the §9 refresh guard and

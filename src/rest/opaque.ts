@@ -10,7 +10,7 @@
 // shared implementation and performs no I/O; this module is the HTTP calls and
 // the policy around them.
 
-import { NetworkError, mapHttpStatusToError, sanitizeAxiosError } from '../core/index.js';
+import { AxiamError, NetworkError, mapHttpStatusToError, sanitizeAxiosError } from '../core/index.js';
 import {
   OpaqueUnavailableError,
   startLogin,
@@ -19,6 +19,7 @@ import {
 } from '../core/opaque.js';
 import { login, mfaSetupRequired } from './auth.js';
 import type { AxiamClient } from './client.js';
+import type { SignIn } from './session.js';
 import { recordPrincipalScope, userInfoFromWire } from './auth.js';
 import type { LoginResult, LoginSuccessResponseWire, MfaRequiredResponseWire } from './types.js';
 
@@ -150,6 +151,7 @@ export async function loginOpaque(
   client: AxiamClient,
   usernameOrEmail: string,
   password: string,
+  signIn: SignIn,
 ): Promise<LoginResult> {
   // §18.1 rule 4: use-after-close is an error, not a reconnect.
   client.ensureOpen();
@@ -216,7 +218,7 @@ export async function loginOpaque(
     // field), or a value this SDK does not recognise — fails closed: the
     // exchange is over, and no plaintext password goes on the wire.
     if (started.mode === 'optional') {
-      return await login(client, usernameOrEmail, password);
+      return await login(client, usernameOrEmail, password, signIn);
     }
     throw mapHttpStatusToError(401, 'invalid credentials', { cause: err });
   }
@@ -226,8 +228,10 @@ export async function loginOpaque(
     response = await client.session.axios.post<LoginSuccessResponseWire | MfaRequiredResponseWire>(
       OPAQUE_LOGIN_FINISH_PATH,
       { opaque_session: started.opaque_session, ke3 },
+      client.session.signInConfig(signIn, 'user'),
     );
   } catch (err) {
+    if (err instanceof AxiamError) throw err;
     // §25.2 rule 1 — this endpoint answers the same `403 mfa_setup_required`
     // as `POST /api/v1/auth/login`, and it is the same outcome here.
     const setup = mfaSetupRequired(err);
@@ -250,6 +254,7 @@ export async function loginOpaque(
   }
 
   const wire = response.data as LoginSuccessResponseWire;
+  client.session.requireLive(signIn);
   client.session.authenticated = true;
   client.session.adoptIdentity(wire.user);
   // CONTRACT 1.52 N4.4 (C-12): an OPAQUE login is one of the

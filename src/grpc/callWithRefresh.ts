@@ -40,7 +40,7 @@ function isGrpcServiceError(err: unknown): err is GrpcServiceErrorLike {
  */
 export async function callWithRefresh<T>(session: NodeSession, fn: () => Promise<T>): Promise<T> {
   // §9 rule 8: nothing is sent after a logout, and nothing is replayed under a later session.
-  if (session.signedOut) {
+  if (session.signedOut || session.closed) {
     throw new AuthError('logged out; call login() first');
   }
   const epoch = session.credentialEpoch;

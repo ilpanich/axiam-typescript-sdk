@@ -11,6 +11,7 @@ import type { AxiosRequestConfig } from 'axios';
 import { AxiamError, mapHttpStatusToError, NetworkError, Sensitive, sanitizeAxiosError } from '../core/index.js';
 import { noRefreshReplay } from './interceptors.js';
 import type { AxiamClient } from './client.js';
+import type { SignIn } from './session.js';
 import { recordPrincipalScope, userInfoFromWire } from './auth.js';
 import type { LoginResult, LoginSuccessResponseWire } from './types.js';
 
@@ -191,6 +192,7 @@ export async function mfaSetupConfirm(
   client: AxiamClient,
   setupToken: Sensitive<string> | string,
   totpCode: string,
+  signIn: SignIn,
 ): Promise<LoginResult> {
   client.ensureOpen();
   // §17.1 rule 9: the subject changes here, unlike on `mfaEnroll`.
@@ -201,8 +203,10 @@ export async function mfaSetupConfirm(
     MFA_SETUP_CONFIRM,
     { setup_token: expose(setupToken), totp_code: totpCode },
     'mfaSetupConfirm',
+    client.session.signInConfig(signIn, 'user'),
   );
 
+  client.session.requireLive(signIn);
   client.session.authenticated = true;
   client.session.adoptIdentity(wire.user);
   await client.session.onAuthenticated?.();

@@ -133,10 +133,14 @@ describe.each([200, 401])('a late refresh answering %i is discarded', (status) =
     const waiters = [settle(client.refresh()), settle(client.refresh())];
     await started.wait;
 
+    // A logout waits for the refresh on the wire and uses its result (§9 rule 9); the client
+    // holds nothing from the start.
+    let ending: Promise<unknown> = Promise.resolve();
     if (change === 'login') await client.login('b@example.test', 'pw');
-    else if (change === 'logout') await client.logout();
+    else if (change === 'logout') ending = settle(client.logout());
     else client.close();
     release.open();
+    await ending;
 
     for (const outcome of await Promise.all(waiters)) expect(outcome).toBeInstanceOf(AuthError);
     expect(count('/api/v1/auth/refresh')).toBe(1);

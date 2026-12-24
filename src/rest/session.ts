@@ -8,8 +8,8 @@
 // independent AxiamClient/NodeSession instances never cross-wire refreshes).
 // One login() drives all transports for a given session.
 
-import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios';
-import { AuthError } from '../core/errors.js';
+import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios';
+import { AuthError, NetworkError } from '../core/errors.js';
 import type { SessionRefreshGuard } from '../core/singleFlightRefresh.js';
 import type { AxiamClientOptions, ClientIdentity, RefreshGuard, Sensitive } from '../core/index.js';
 import {
@@ -25,6 +25,45 @@ import {
 import { nodeTlsAvailable, pqEcdhCurve, recordNegotiatedGroup, registerSdkAgent, sdkTlsOptions } from './pqKex.js';
 
 const PEM_MARKER = CERT_PEM_MARKER;
+
+const LOGOUT_PATH = '/api/v1/auth/logout';
+const REFRESH_PATH = '/api/v1/auth/refresh';
+
+/** One sign-in in progress (§9 rule 10): what it needs to be adopted, or refused. @internal */
+export interface SignIn {
+  /** How often the session had been ended (logout, close) when the sign-in began. */
+  readonly ended: number;
+}
+
+/** Request-config members by which the session marks its own requests. @internal */
+export interface SessionRequestMarks {
+  /** The sign-in this request completes; its answer is adopted whole, or not at all. */
+  axiamSignIn?: SignIn & { readonly needs: string };
+  /** A logout's own request: it carries the detached credentials and stores nothing. */
+  axiamDetached?: boolean;
+}
+
+/** What a logout took with it (§9 rule 9). Nothing here goes back into the session. */
+export interface Detached {
+  /** The refresh of this session that was on the wire, if one was. */
+  readonly inflight: Promise<string[]> | undefined;
+  /** Whether a logout can be sent with what is held. */
+  canSend(): boolean;
+  /** Whether a refresh of the detached session is possible. */
+  canRefresh(): boolean;
+  /** Take a private refresh's cookies, for this logout only. */
+  absorb(setCookie: string[]): void;
+  /** The one private refresh. */
+  refresh(): Promise<string[]>;
+  /** `POST /api/v1/auth/logout`. */
+  send(): Promise<void>;
+}
+
+/** Whether `err` is the server's `401`, mapped by the interceptor or not. */
+function isUnauthorized(err: unknown): boolean {
+  if (err instanceof AuthError) return true;
+  return (err as { response?: { status?: number } } | null)?.response?.status === 401;
+}
 
 /**
  * The single session object every AXIAM transport (REST here, gRPC/AMQP in
@@ -104,10 +143,16 @@ export class SharedSession {
   }
   /** Set by a logout, cleared by the next sign-in: authenticated calls are refused locally. @internal */
   signedOut = false;
-  // §9 rule 8: a refresh may write the session only if no login, logout or close has happened
-  // since it began. The epoch moves when such a change starts and when it ends.
+  // §9 rules 8 and 10: every request belongs to the session it was sent under. The epoch moves
+  // at each session change: a sign-in adopted, a logout, a close.
   #credentialEpoch = 0;
   #changing = 0;
+  /** How often the session was ended (logout, close): a sign-in begun before is refused. */
+  #ended = 0;
+  /** How many sign-ins were adopted. */
+  #signIns = 0;
+  /** The session refresh on the wire, for a logout to take its result. @internal */
+  protected inflightRefresh: Promise<string[]> | undefined;
   /**
    * §17 decision memo (contract 1.51: moved here from `AxiamClient` so every
    * handle sharing this session — the base client and any
@@ -305,7 +350,7 @@ export class SharedSession {
    * @internal
    */
   refreshShared(headers?: Record<string, string>): Promise<void> {
-    if (this.#changing > 0) {
+    if (this.#changing > 0 && this.refusesRefreshWhileSigningIn) {
       return Promise.reject(new AuthError('the session is changing; the refresh was not sent'));
     }
     if (this.signedOut) {
@@ -315,39 +360,74 @@ export class SharedSession {
   }
 
   /**
-   * The `POST /api/v1/auth/refresh` call itself. The browser stores the response's cookies on
-   * receipt and offers no way to intercept them, which is why {@link changeCredentials} waits
-   * for a refresh on the wire before it sends its own request. `NodeSession` overrides this.
+   * A browser's cookies are the platform's: a refresh sent beside a sign-in could overwrite it.
+   * `NodeSession` keeps a late answer out of its jar and need not refuse.
+   * @internal
+   */
+  protected get refusesRefreshWhileSigningIn(): boolean {
+    return true;
+  }
+
+  /** The bound on a whole sign-in, refresh or logout, body included (§9 rule 10). @internal */
+  deadlineConfig(): AxiosRequestConfig {
+    const timeout = this.axios.defaults.timeout;
+    return timeout && typeof AbortSignal.timeout === 'function'
+      ? { signal: AbortSignal.timeout(timeout) }
+      : {};
+  }
+
+  /** The config of a request that completes a sign-in; `needs` names a member its body has. @internal */
+  signInConfig(signIn: SignIn, needs: string): AxiosRequestConfig {
+    return { axiamSignIn: { ...signIn, needs }, ...this.deadlineConfig() } as AxiosRequestConfig;
+  }
+
+  /**
+   * The one `POST /api/v1/auth/refresh` behind {@link refreshShared}. `NodeSession` overrides it.
    * @internal
    */
   doRefresh = async (headers?: Record<string, string>): Promise<void> => {
     const epoch = this.credentialEpoch;
+    const wire = this.axios
+      .post(REFRESH_PATH, this.buildRefreshBody(), { headers, ...this.deadlineConfig() })
+      .then(() => [] as string[]);
     try {
-      await this.axios.post('/api/v1/auth/refresh', this.buildRefreshBody(), { headers });
+      await this.trackRefresh(wire);
     } catch (err) {
       this.requireCurrent(epoch);
       throw err;
     }
     this.requireCurrent(epoch);
+    // §17.1 rule 9: a successful refresh clears the memo too.
+    this.decisionMemo.clear();
     await this.onAuthenticated?.();
   };
 
+  /** Offer `wire` to a logout for as long as it is unanswered. @internal */
+  protected async trackRefresh(wire: Promise<string[]>): Promise<string[]> {
+    this.inflightRefresh = wire;
+    try {
+      return await wire;
+    } finally {
+      if (this.inflightRefresh === wire) this.inflightRefresh = undefined;
+    }
+  }
+
   /**
-   * Run an operation that replaces or ends the session (login of any kind, logout). A refresh in
-   * flight when it starts is discarded: its callers get `AuthError`.
+   * Run a sign-in. Its requests carry {@link signInConfig}; a logout or `close()` meanwhile
+   * refuses its answer.
    * @internal
    */
-  async changeCredentials<T>(run: () => Promise<T>): Promise<T> {
+  async changeCredentials<T>(run: (signIn: SignIn) => Promise<T>): Promise<T> {
+    const signIn: SignIn = { ended: this.#ended };
     const guard = this.refreshGuard as SessionRefreshGuard;
-    const onTheWire = guard.pending();
-    this.#credentialEpoch += 1;
     this.#changing += 1;
-    guard.__reset();
+    // A browser stores what a response sets whatever this object thinks of it, so there a
+    // sign-in overtakes what is in flight from its start.
+    if (this.refusesRefreshWhileSigningIn) this.#credentialEpoch += 1;
     try {
-      await this.settleRefresh(onTheWire);
-      return await run();
+      await this.settleRefresh(guard.pending());
+      return await run(signIn);
     } finally {
-      this.#credentialEpoch += 1;
       this.#changing -= 1;
     }
   }
@@ -359,6 +439,137 @@ export class SharedSession {
    */
   protected async settleRefresh(onTheWire: Promise<void> | null): Promise<void> {
     await onTheWire?.catch(() => undefined);
+  }
+
+  /** Raise if a logout or close happened since the sign-in began. @internal */
+  requireLive(signIn: SignIn): void {
+    if (this.closed || signIn.ended !== this.#ended) {
+      throw new AuthError('the session was ended while the sign-in was in flight');
+    }
+  }
+
+  /**
+   * Make a sign-in's answer the session, in one step (§9 rule 10). Everything that can fail is
+   * checked before anything changes, so an answer that yields no session leaves the previous one.
+   * @internal
+   */
+  adopt(signIn: SignIn & { readonly needs: string }, response: AxiosResponse): void {
+    this.requireLive(signIn);
+    const data: unknown = response.data;
+    if (typeof data !== 'object' || data === null || !(signIn.needs in data)) {
+      throw new NetworkError('the sign-in response could not be read');
+    }
+    this.adoptCookies(response);
+    this.sessionChanged();
+    this.#signIns += 1;
+    this.deviceAccessToken = undefined;
+    this.authenticated = true;
+  }
+
+  /** Note a change of credentials: nothing sent before it may write afterwards. @internal */
+  sessionChanged(): void {
+    this.#credentialEpoch += 1;
+    (this.refreshGuard as SessionRefreshGuard).__reset();
+    this.inflightRefresh = undefined;
+    this.decisionMemo.clear();
+  }
+
+  /** The platform stores a browser's cookies; `NodeSession` puts them in its jar here. @internal */
+  protected adoptCookies(response: AxiosResponse): void {
+    void response;
+    this.csrfToken = undefined;
+  }
+
+  /** Store the cookies of an ordinary answer, if it is of the current session. @internal */
+  storeResponseCookies(epoch: number, response: AxiosResponse): void {
+    void epoch;
+    void response;
+  }
+
+  /** End the session here: forget it, and hand back what a logout needs. @internal */
+  detach(actingHeaders: Record<string, string> | undefined): Detached {
+    const inflight = this.inflightRefresh;
+    this.#ended += 1;
+    const signIns = this.#signIns;
+    const detached = this.detachCredentials(inflight, actingHeaders, () => signIns !== this.#signIns);
+    this.sessionChanged();
+    this.authenticated = false;
+    this.principalScope = undefined;
+    this.forgetCredentials();
+    this.signedOut = true;
+    return detached;
+  }
+
+  /**
+   * Browser: the platform holds the cookies, so the requests carry whatever it holds; once
+   * another sign-in has replaced them, nothing more is sent.
+   * @internal
+   */
+  protected detachCredentials(
+    inflight: Promise<string[]> | undefined,
+    actingHeaders: Record<string, string> | undefined,
+    replaced: () => boolean,
+  ): Detached {
+    const body = this.buildRefreshBody();
+    const requireSameCookies = (): void => {
+      if (replaced()) {
+        throw new AuthError('another sign-in replaced the session before the logout could finish');
+      }
+    };
+    return {
+      inflight,
+      canSend: () => true,
+      canRefresh: () => !replaced(),
+      absorb: () => undefined,
+      refresh: async () => {
+        requireSameCookies();
+        await this.axios.post(REFRESH_PATH, body, { headers: actingHeaders, ...this.deadlineConfig() });
+        return [];
+      },
+      send: async () => {
+        requireSameCookies();
+        await this.axios.post(LOGOUT_PATH, {}, { headers: actingHeaders, ...this.deadlineConfig() });
+      },
+    };
+  }
+
+  /**
+   * `logout` (§9 rule 9): the client forgets the session first; an access token that is expired or
+   * refused is renewed once, privately, so that the session also ends at the server.
+   * @internal
+   */
+  async endSession(actingHeaders: Record<string, string> | undefined): Promise<void> {
+    const detached = this.detach(actingHeaders);
+    let refreshed = false;
+    let failure: unknown;
+    if (detached.inflight) {
+      // Its refresh token is spent: use what it returns rather than present the same one twice.
+      refreshed = true;
+      try {
+        detached.absorb(await detached.inflight);
+      } catch (err) {
+        if (isUnauthorized(err)) return;
+        failure = err;
+      }
+    }
+    if (detached.canSend() || (!refreshed && !detached.canRefresh())) {
+      try {
+        await detached.send();
+        return;
+      } catch (err) {
+        if (refreshed) throw failure ?? err;
+        if (!isUnauthorized(err) || !detached.canRefresh()) throw err;
+      }
+    } else if (refreshed) {
+      throw failure ?? new AuthError('the session could not be logged out: no access token was left');
+    }
+    try {
+      detached.absorb(await detached.refresh());
+    } catch (err) {
+      if (isUnauthorized(err)) return; // the session is already over at the server
+      throw err;
+    }
+    await detached.send();
   }
 
   /**
@@ -382,8 +593,8 @@ export class SharedSession {
 
   /** `close()`: discard a refresh in flight and drop the credentials. @internal */
   discardSession(): void {
-    this.#credentialEpoch += 1;
-    (this.refreshGuard as SessionRefreshGuard).__reset();
+    this.#ended += 1;
+    this.sessionChanged();
     this.forgetCredentials();
   }
 

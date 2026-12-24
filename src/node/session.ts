@@ -13,20 +13,44 @@
 // instance gets its own independent guard — refreshes never cross-wire
 // between sessions.
 
-import type { AxiosRequestConfig } from 'axios';
-import type { CookieJar } from 'tough-cookie';
+import type { AxiosRequestConfig, AxiosResponse } from 'axios';
+import { CookieJar } from 'tough-cookie';
 import type { AxiamClientOptions } from '../core/index.js';
 import {
   buildPlainNodeAgents,
   createSession,
   resolveNodeTlsOptions,
   SharedSession,
+  type Detached,
   type NodeTlsOptions,
 } from '../rest/session.js';
 import { AxiamClient } from '../rest/client.js';
-import { CSRF_COOKIE, createJar, extractCookieValue, wrapAxios } from './cookieJar.js';
+import { installResponseCommitInterceptor } from '../rest/interceptors.js';
+import {
+  ACCESS_COOKIE,
+  CSRF_COOKIE,
+  createJar,
+  extractCookieValue,
+  REFRESH_COOKIE,
+  wrapAxios,
+} from './cookieJar.js';
+import { AuthError } from '../core/errors.js';
 import { TokenManager } from './tokenManager.js';
 import { createVerifier, type Verifier } from './jwks.js';
+
+const LOGOUT_PATH = '/api/v1/auth/logout';
+const REFRESH_PATH = '/api/v1/auth/refresh';
+
+/** Whether an access token is held and, where it says when it expires, has not. */
+function isLive(token: string | undefined): boolean {
+  if (token === undefined) return false;
+  try {
+    const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as { exp?: unknown };
+    return typeof claims.exp !== 'number' || claims.exp * 1000 > Date.now();
+  } catch {
+    return true;
+  }
+}
 
 /** Node-only {@link SharedSession} adding a {@link TokenManager} and a JWKS {@link Verifier} for local (offline) access-token verification. */
 export class NodeSession extends SharedSession {
@@ -51,6 +75,9 @@ export class NodeSession extends SharedSession {
     this.jwksVerifier = jwksVerifier;
     this.#jar = jar;
     this.#tlsOptions = tlsOptions;
+    // Here and not only with the client's interceptors: an `OidcClient` may use the session alone,
+    // and its agents no longer store what a response sets.
+    installResponseCommitInterceptor(this.axios, this);
   }
 
   /**
@@ -82,30 +109,29 @@ export class NodeSession extends SharedSession {
 
   /**
    * The `POST /api/v1/auth/refresh` call of this session's one shared refresh. It goes out on the
-   * jar-free agents with the jar's cookies set by hand: the cookie agent stores `Set-Cookie` as
-   * soon as a response arrives, and this one may turn out to be late (§9 rule 8). Its cookies
-   * enter the jar only if no login, logout or close has happened since it was sent.
+   * jar-free agents with the jar's cookies set by hand, and its cookies enter the jar only if no
+   * login, logout or close has happened since it was sent (§9 rule 8).
    */
   override doRefresh = async (headers?: Record<string, string>): Promise<void> => {
     const epoch = this.credentialEpoch;
-    const url = new URL(`${this.baseUrl.replace(/\/+$/, '')}/api/v1/auth/refresh`).toString();
+    const url = this.#url(REFRESH_PATH);
     const cookie = await this.#jar.getCookieString(url);
     this.requireCurrent(epoch);
+    const wire = this.#postRefresh(this.buildRefreshBody(), {
+      ...headers,
+      ...(cookie ? { Cookie: cookie } : {}),
+    });
     let setCookie: string[];
     try {
-      const response = await this.axios.post('/api/v1/auth/refresh', this.buildRefreshBody(), {
-        ...this.noCredentialsConfig(),
-        headers: { ...headers, ...(cookie ? { Cookie: cookie } : {}) },
-      });
-      setCookie = response.headers['set-cookie'] ?? [];
+      setCookie = await this.trackRefresh(wire);
     } catch (err) {
       this.requireCurrent(epoch);
       throw err;
     }
     this.requireCurrent(epoch);
-    for (const header of setCookie) {
-      this.#jar.setCookieSync(header, url, { ignoreError: true });
-    }
+    this.#store(this.#jar, setCookie, url);
+    // §17.1 rule 9: a successful refresh clears the memo too.
+    this.decisionMemo.clear();
     await this.tokenManager.syncFromJar();
     // A rotated access token may carry a new tenant_id/org_id — keep the
     // resolved refresh identifiers current for the next refresh.
@@ -115,6 +141,117 @@ export class NodeSession extends SharedSession {
     // still forwards a valid X-CSRF-Token (CR-01).
     await this.#syncCsrfFromJar();
   };
+
+  async #postRefresh(
+    body: Record<string, string>,
+    headers: Record<string, string>,
+    marks: { axiamDetached?: true } = {},
+  ): Promise<string[]> {
+    const response = await this.axios.post(REFRESH_PATH, body, {
+      ...this.noCredentialsConfig(),
+      ...this.deadlineConfig(),
+      headers,
+      ...marks,
+    } as AxiosRequestConfig);
+    return response.headers['set-cookie'] ?? [];
+  }
+
+  #url(path: string): string {
+    return new URL(`${this.baseUrl.replace(/\/+$/, '')}${path}`).toString();
+  }
+
+  /** The URL a response's cookies are scoped by. */
+  #urlOf(response: AxiosResponse): string {
+    const url = response.config.url ?? '';
+    return /^https?:\/\//i.test(url) ? url : this.#url(url);
+  }
+
+  #store(jar: CookieJar, setCookie: string[], url: string): void {
+    for (const header of setCookie) {
+      jar.setCookieSync(header, url, { ignoreError: true });
+    }
+  }
+
+  protected override get refusesRefreshWhileSigningIn(): boolean {
+    return false;
+  }
+
+  override storeResponseCookies(epoch: number, response: AxiosResponse): void {
+    const setCookie = response.headers['set-cookie'];
+    if (!setCookie || epoch !== this.credentialEpoch || this.closed) return;
+    this.#store(this.#jar, setCookie, this.#urlOf(response));
+    const csrf = this.#cookie(this.#jar, this.baseUrl, CSRF_COOKIE);
+    if (csrf !== undefined) this.csrfToken = csrf;
+  }
+
+  protected override adoptCookies(response: AxiosResponse): void {
+    const url = this.#urlOf(response);
+    const setCookie = response.headers['set-cookie'] ?? [];
+    const received = createJar();
+    this.#store(received, setCookie, url);
+    const access = this.#cookie(received, this.baseUrl, ACCESS_COOKIE);
+    const signedIn = this.authenticated && this.#cookie(this.#jar, this.baseUrl, ACCESS_COOKIE) !== undefined;
+    if (access === undefined && signedIn) {
+      throw new AuthError('server response did not set the axiam_access cookie');
+    }
+    if (access !== undefined) {
+      // One session is replaced by another: nothing of the previous one's cookies stays.
+      for (const cookie of this.#jar.serializeSync()?.cookies ?? []) {
+        const name = cookie.key as string;
+        if (name === ACCESS_COOKIE || name === REFRESH_COOKIE || name === CSRF_COOKIE) {
+          this.#jar.store.removeCookie(cookie.domain as string, cookie.path as string, name, () => undefined);
+        }
+      }
+    }
+    this.#store(this.#jar, setCookie, url);
+    this.csrfToken = this.#cookie(this.#jar, this.baseUrl, CSRF_COOKIE);
+    this.tokenManager.setCached(access ?? this.#cookie(this.#jar, this.baseUrl, ACCESS_COOKIE));
+    this.#resolveIdentifiersFromToken();
+  }
+
+  #cookie(jar: CookieJar, url: string, name: string): string | undefined {
+    return jar.getCookiesSync(url).find((c) => c.key === name)?.value;
+  }
+
+  protected override detachCredentials(
+    inflight: Promise<string[]> | undefined,
+    actingHeaders: Record<string, string> | undefined,
+  ): Detached {
+    const jar = this.#jar.cloneSync();
+    if (!jar) throw new AuthError('the cookie jar could not be copied');
+    const logoutUrl = this.#url(LOGOUT_PATH);
+    const refreshUrl = this.#url(REFRESH_PATH);
+    const bearer = this.deviceAccessToken;
+    const body = this.buildRefreshBody();
+    let csrf = this.csrfToken;
+    const headersFor = (url: string): Record<string, string> => {
+      const cookie = bearer ? '' : jar.getCookieStringSync(url);
+      return {
+        ...actingHeaders,
+        ...(bearer ? { Authorization: `Bearer ${bearer.expose()}` } : {}),
+        Cookie: cookie,
+        ...(!bearer && csrf ? { 'X-CSRF-Token': csrf } : {}),
+      };
+    };
+    return {
+      inflight,
+      canSend: () => bearer !== undefined || isLive(this.#cookie(jar, this.baseUrl, ACCESS_COOKIE)),
+      canRefresh: () => this.#cookie(jar, refreshUrl, REFRESH_COOKIE) !== undefined,
+      absorb: (setCookie) => {
+        this.#store(jar, setCookie, refreshUrl);
+        csrf = this.#cookie(jar, this.baseUrl, CSRF_COOKIE) ?? csrf;
+      },
+      refresh: () => this.#postRefresh(body, headersFor(refreshUrl), { axiamDetached: true }),
+      send: async () => {
+        await this.axios.post(LOGOUT_PATH, {}, {
+          ...this.noCredentialsConfig(),
+          ...this.deadlineConfig(),
+          headers: headersFor(logoutUrl),
+          axiamDetached: true,
+        } as AxiosRequestConfig);
+      },
+    };
+  }
 
   protected override async settleRefresh(): Promise<void> {}
 
@@ -162,6 +299,15 @@ export class NodeSession extends SharedSession {
   }
 }
 
+/** `jar` for a cookie agent that must not store by itself. */
+function sendingOnly(jar: CookieJar): CookieJar {
+  return {
+    store: jar.store,
+    getCookiesSync: (url: string) => jar.getCookiesSync(url),
+    setCookieSync: () => undefined,
+  } as unknown as CookieJar;
+}
+
 /** Build the Node persona's session: REST SharedSession + cookie jar + TokenManager + JWKS verifier. */
 export function createNodeSession(options: AxiamClientOptions): NodeSession {
   const base = createSession(options);
@@ -171,7 +317,9 @@ export function createNodeSession(options: AxiamClientOptions): NodeSession {
   // `https.Agent` is unusable here — a cookie agent must own the socket — so
   // this is the ONLY place a customCa or client certificate reaches the wire
   // under the Node persona. See wrapAxios' doc comment.
-  wrapAxios(base.axios, jar, tlsOptions);
+  // The agents only send the jar's cookies. What a response sets is stored by the session, once it
+  // has decided that the response belongs to the current one (§9 rule 10).
+  wrapAxios(base.axios, sendingOnly(jar), tlsOptions);
 
   const tokenManager = new TokenManager(jar, options.baseUrl, base.tenantHeaderValue);
   const jwksVerifier = createVerifier(options.baseUrl, tlsOptions);

@@ -24,6 +24,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`logout()` and `close()` forget them**, and `refresh()` after a logout is `AuthError` without a
   request.
 - **A §16 retry is not sent under another session**: it ends with `AuthError` (CONTRACT §9 rule 8).
+- **A response takes effect only in the session it was sent under.** On Node, a late answer of an
+  earlier session stores no cookie and no CSRF token. A sign-in is adopted in one step, or not at
+  all: an answer that cannot be read, or that sets no access cookie over a live session, leaves the
+  previous session whole, and a sign-in still in flight at a `logout()` or `close()` fails and signs
+  nobody in.
+- **`logout()` clears first and then sends**, so it cannot end a session signed in meanwhile.
+- **`logout()` ends the session at the server once the access token has expired** (or is answered
+  `401`): one refresh, then one logout. A refresh refused with `401` is success; other failures are
+  thrown. It waits for a refresh already in flight and uses its result. In a browser, once another
+  sign-in has replaced the cookies nothing more is sent and the call is `AuthError`.
+- **Sign-in, refresh and logout have a total deadline** (`requestTimeoutMs`) that covers the
+  response body, so a server that trickles bytes no longer holds them open.
+- **`listAll` and manifest `plan`/`apply` stop** with `AuthError` before their next request when the
+  session changes; device and CIBA polling stop once the client is closed.
+- **The decision memo is cleared when a sign-in completes and after a successful refresh** (§17.1).
+- **After a logout**, `mfaEnroll`, `mfaConfirm` and WebAuthn registration are refused without a
+  request too, and gRPC calls after `close()` are not sent.
+- **Passkey sign-up (`webauthnSetupRegisterFinish`) keeps its session cookies on Node.** They were
+  not stored.
 
 ### Upgrade notes
 

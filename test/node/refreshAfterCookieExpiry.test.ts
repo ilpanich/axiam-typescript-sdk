@@ -98,7 +98,9 @@ describe('refresh after the access cookie expired', () => {
 
     expect(client.session.buildRefreshBody()).toEqual({});
     await expect(client.refresh()).rejects.toBeInstanceOf(AuthError);
-    expect(refreshBodies).toHaveLength(0);
+    // The one refresh is the logout's own: the access cookie had expired, so it was renewed
+    // privately to end the session at the server (§9 rule 9).
+    expect(refreshBodies).toHaveLength(1);
   });
 
   it('forgets the tenant and organization at close', async () => {

@@ -15,6 +15,7 @@ import type { AxiosRequestConfig } from 'axios';
 import { AxiamError, mapHttpStatusToError, NetworkError, Sensitive, sanitizeAxiosError } from '../core/index.js';
 import { noRefreshReplay } from './interceptors.js';
 import type { AxiamClient } from './client.js';
+import type { SignIn } from './session.js';
 import { recordPrincipalScope, userInfoFromWire } from './auth.js';
 import type { LoginResult, LoginSuccessResponseWire } from './types.js';
 import type {
@@ -247,6 +248,7 @@ export async function webauthnSetupRegisterFinish(
   stateToken: Sensitive<string> | string,
   credentialName: string,
   response: WebauthnRegistrationResponse | string,
+  signIn: SignIn,
 ): Promise<LoginResult> {
   client.ensureOpen();
   // §17.1 rule 9 / §24.3 rule 4: the subject changes here, exactly as it does
@@ -263,9 +265,10 @@ export async function webauthnSetupRegisterFinish(
       response: asResponse(response, 'webauthnSetupRegisterFinish'),
     },
     'webauthnSetupRegisterFinish',
-    client.session.noCredentialsConfig(),
+    { ...client.session.noCredentialsConfig(), ...client.session.signInConfig(signIn, 'user') },
   );
 
+  client.session.requireLive(signIn);
   client.session.authenticated = true;
   client.session.adoptIdentity(wire.user);
   // Mirrors mfaSetupConfirm/finishSignIn: syncs the Node persona's csrfToken
@@ -321,8 +324,9 @@ export async function webauthnAuthenticateFinish(
   client: AxiamClient,
   stateToken: Sensitive<string> | string,
   response: WebauthnAuthenticationResponse | string,
+  signIn: SignIn,
 ): Promise<WebauthnLoginResult> {
-  return finishSignIn(client, AUTH_FINISH, stateToken, response, 'webauthnAuthenticateFinish');
+  return finishSignIn(client, AUTH_FINISH, stateToken, response, 'webauthnAuthenticateFinish', signIn);
 }
 
 // ---------------------------------------------------------------------------
@@ -368,14 +372,14 @@ export async function webauthnDiscoverableFinish(
   client: AxiamClient,
   stateToken: Sensitive<string> | string,
   response: WebauthnAuthenticationResponse | string,
+  signIn: SignIn,
 ): Promise<WebauthnLoginResult> {
   return finishSignIn(
     client,
     DISCOVERABLE_FINISH,
     stateToken,
     response,
-    'webauthnDiscoverableFinish',
-  );
+    'webauthnDiscoverableFinish', signIn);
 }
 
 // ---------------------------------------------------------------------------
@@ -398,6 +402,7 @@ async function finishSignIn(
   stateToken: Sensitive<string> | string,
   response: WebauthnAuthenticationResponse | string,
   operation: string,
+  signIn: SignIn,
 ): Promise<WebauthnLoginResult> {
   client.ensureOpen();
   // §17.1 rule 9 / §24.3 rule 4: memo entries are keyed by subject, and this
@@ -409,8 +414,10 @@ async function finishSignIn(
     path,
     { state_token: expose(stateToken), response: asResponse(response, operation) },
     operation,
+    client.session.signInConfig(signIn, 'session_id'),
   );
 
+  client.session.requireLive(signIn);
   client.session.authenticated = true;
   client.session.adoptIdentity();
   // CONTRACT 1.52 N4.4 (C-12): a WebAuthn authentication is one of the

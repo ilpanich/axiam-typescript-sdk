@@ -103,6 +103,8 @@ export class AxiamClient {
    */
   readonly #actingTenantId: string | undefined;
 
+  #pinnedEpoch: number | undefined;
+
   /**
    * @param options client configuration (§5/§6).
    * @param session optional pre-built session to adopt instead of the default
@@ -294,6 +296,22 @@ export class AxiamClient {
    * very first `AxiamClient` built over this session) stops the constructor
    * from re-installing the CSRF/refresh interceptors a second time.
    */
+  /**
+   * A handle for one operation of several requests: each of them refuses to go out once the
+   * session differs from the one held now (§9 rule 10).
+   * @internal
+   */
+  pinned(): AxiamClient {
+    const handle = this.#cloneWithActingTenant(this.#actingTenantId);
+    handle.#pinnedEpoch = this.#pinnedEpoch ?? this.session.credentialEpoch;
+    return handle;
+  }
+
+  /** Raise if this is a {@link pinned} handle and the session has changed. @internal */
+  requirePinned(): void {
+    if (this.#pinnedEpoch !== undefined) this.session.requireCurrent(this.#pinnedEpoch);
+  }
+
   #cloneWithActingTenant(actingTenantId: string | undefined): AxiamClient {
     const options: AxiamClientOptions = {
       baseUrl: this.session.baseUrl,
@@ -379,7 +397,7 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/login` (§1, D-18). */
   login(email: string, password: string): Promise<LoginResult> {
-    return this.session.changeCredentials(() => authMethods.login(this, email, password));
+    return this.session.changeCredentials((signIn) => authMethods.login(this, email, password, signIn));
   }
 
   /**
@@ -401,7 +419,7 @@ export class AxiamClient {
    * `AuthError` without a refresh attempt.
    */
   authenticateDevice(): Promise<DeviceToken> {
-    return this.session.changeCredentials(() => authMethods.authenticateDevice(this));
+    return this.session.changeCredentials((signIn) => authMethods.authenticateDevice(this, signIn));
   }
 
   /**
@@ -417,7 +435,9 @@ export class AxiamClient {
    * that just failed to prove it holds the record.
    */
   loginOpaque(usernameOrEmail: string, password: string): Promise<LoginResult> {
-    return this.session.changeCredentials(() => opaqueMethods.loginOpaque(this, usernameOrEmail, password));
+    return this.session.changeCredentials((signIn) =>
+      opaqueMethods.loginOpaque(this, usernameOrEmail, password, signIn),
+    );
   }
 
   /**
@@ -468,7 +488,7 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/mfa/verify` (§1, D-18). Completes the two-phase flow started by login(). */
   verifyMfa(mfaToken: string, code: string): Promise<LoginResult> {
-    return this.session.changeCredentials(() => authMethods.verifyMfa(this, mfaToken, code));
+    return this.session.changeCredentials((signIn) => authMethods.verifyMfa(this, mfaToken, code, signIn));
   }
 
   /** `POST /api/v1/auth/refresh` (§1). Usually driven reactively by the response interceptor (D-07). */
@@ -478,7 +498,7 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/logout` (§1). Clears session csrf/auth state. */
   logout(): Promise<void> {
-    return this.session.changeCredentials(() => authMethods.logout(this));
+    return authMethods.logout(this);
   }
 
   /** `POST /api/v1/authz/check` (§1, FND-04). */
@@ -539,7 +559,9 @@ export class AxiamClient {
     stateToken: Sensitive<string> | string,
     response: WebauthnAuthenticationResponse | string,
   ): Promise<webauthnMethods.WebauthnLoginResult> {
-    return this.session.changeCredentials(() => webauthnMethods.webauthnAuthenticateFinish(this, stateToken, response));
+    return this.session.changeCredentials((signIn) =>
+      webauthnMethods.webauthnAuthenticateFinish(this, stateToken, response, signIn),
+    );
   }
 
   /** `POST .../authenticate/discoverable/start` (§24.1) — usernameless sign-in. */
@@ -554,7 +576,9 @@ export class AxiamClient {
     stateToken: Sensitive<string> | string,
     response: WebauthnAuthenticationResponse | string,
   ): Promise<webauthnMethods.WebauthnLoginResult> {
-    return this.session.changeCredentials(() => webauthnMethods.webauthnDiscoverableFinish(this, stateToken, response));
+    return this.session.changeCredentials((signIn) =>
+      webauthnMethods.webauthnDiscoverableFinish(this, stateToken, response, signIn),
+    );
   }
 
   /**
@@ -580,12 +604,13 @@ export class AxiamClient {
     credentialName: string,
     response: WebauthnRegistrationResponse | string,
   ): Promise<LoginResult> {
-    return this.session.changeCredentials(() => webauthnMethods.webauthnSetupRegisterFinish(
+    return this.session.changeCredentials((signIn) => webauthnMethods.webauthnSetupRegisterFinish(
       this,
       setupToken,
       stateToken,
       credentialName,
       response,
+      signIn,
     ));
   }
 
@@ -706,7 +731,9 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/mfa/setup/confirm` (§25.1) — finish it, completing the interrupted login. */
   mfaSetupConfirm(setupToken: Sensitive<string> | string, totpCode: string): Promise<LoginResult> {
-    return this.session.changeCredentials(() => accountMethods.mfaSetupConfirm(this, setupToken, totpCode));
+    return this.session.changeCredentials((signIn) =>
+      accountMethods.mfaSetupConfirm(this, setupToken, totpCode, signIn),
+    );
   }
 
   /** `POST /api/v1/auth/verify-email` (§25.1). */

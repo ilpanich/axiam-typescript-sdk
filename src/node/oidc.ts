@@ -1511,12 +1511,14 @@ export class OidcClient {
    * federation path.
    */
   async ssoComplete(params: SsoCompleteParams): Promise<SsoCompleteResult> {
-    return this.#session.changeCredentials(async () => {
+    return this.#session.changeCredentials(async (signIn) => {
       const response = await this.#postJson<SsoLoginSuccessResponseWire>(
         SSO_CALLBACK_PATH,
         { state: params.state, code: params.code },
         'ssoComplete request failed',
+        this.#session.signInConfig(signIn, 'session_id'),
       );
+      this.#session.requireLive(signIn);
 
       this.#session.authenticated = true;
       this.#session.adoptIdentity();
@@ -2002,6 +2004,7 @@ export class OidcClient {
       }
 
       await clock.sleep(waitSecs * 1000);
+      this.#requireOpen();
 
       try {
         return await this.#devicePoll(
@@ -2746,6 +2749,7 @@ export class OidcClient {
         );
       }
       await clock.sleep(waitMs);
+      this.#requireOpen();
       try {
         return await this.#cibaPoll(
           {
@@ -3107,6 +3111,8 @@ export class OidcClient {
    */
   #adoptCredential(accessToken: Sensitive<string>): void {
     this.#adoptedCredential = accessToken;
+    // §9 rule 10: a credential change, as a sign-in is.
+    this.#session.sessionChanged();
     // CONTRACT 1.52 N4.4 (C-12): client-credentials adoption is one of the
     // session-establishing calls that REPLACES a previously-adopted device
     // credential. Without this, a client that had called
@@ -3132,13 +3138,21 @@ export class OidcClient {
     this.#session.axios.interceptors.request.use((config) => {
       const adopted = this.#adoptedCredential;
       const url = config.url ?? '';
-      if (!adopted || this.#session.isForeignHost(url) || isOAuth2Endpoint(url, this.#session.baseUrl)) {
+      const marks = config as { axiamSignIn?: unknown; axiamDetached?: boolean };
+      if (!adopted || marks.axiamSignIn || marks.axiamDetached || this.#session.isForeignHost(url) || isOAuth2Endpoint(url, this.#session.baseUrl)) {
         return config;
       }
       config.headers = config.headers ?? {};
       config.headers['Authorization'] = `Bearer ${adopted.expose()}`;
       return config;
     });
+  }
+
+  /** Before each poll of a device or CIBA loop: a closed client sends no more. */
+  #requireOpen(): void {
+    if (this.#session.closed) {
+      throw new AuthError('the client was closed while polling');
+    }
   }
 
   /** GET through the session transport, mapping failures onto the §2 taxonomy. */
@@ -3221,8 +3235,14 @@ export class OidcClient {
     body: Record<string, string>,
     fallbackMessage: string,
   ): Promise<SsoCompleteResult> {
-    return this.#session.changeCredentials(async () => {
-      const response = await this.#postJson<SsoLoginSuccessResponseWire>(url, body, fallbackMessage);
+    return this.#session.changeCredentials(async (signIn) => {
+      const response = await this.#postJson<SsoLoginSuccessResponseWire>(
+        url,
+        body,
+        fallbackMessage,
+        this.#session.signInConfig(signIn, 'session_id'),
+      );
+      this.#session.requireLive(signIn);
 
       this.#session.authenticated = true;
       this.#session.adoptIdentity();
@@ -3243,9 +3263,10 @@ export class OidcClient {
     url: string,
     body: Record<string, string>,
     fallbackMessage: string,
+    config?: AxiosRequestConfig,
   ): Promise<AxiosResponse<T>> {
     try {
-      return await this.#session.axios.post<T>(url, body);
+      return await this.#session.axios.post<T>(url, body, config);
     } catch (err) {
       throw mapOidcError(err, url, fallbackMessage);
     }

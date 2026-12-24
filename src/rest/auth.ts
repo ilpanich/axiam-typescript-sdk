@@ -6,7 +6,9 @@
 // token field anywhere in the public API (T-17-07).
 
 import { AuthError, AxiamError, mapHttpStatusToError, NetworkError, Sensitive, sanitizeAxiosError } from '../core/index.js';
+import type { AxiosRequestConfig } from 'axios';
 import type { AxiamClient } from './client.js';
+import type { SignIn } from './session.js';
 import type {
   AxiamUserInfo,
   LoginResult,
@@ -19,7 +21,6 @@ import type {
 
 const LOGIN_PATH = '/api/v1/auth/login';
 const MFA_VERIFY_PATH = '/api/v1/auth/mfa/verify';
-const LOGOUT_PATH = '/api/v1/auth/logout';
 
 interface MfaVerifyRequestBody {
   challenge_token: string;
@@ -154,17 +155,18 @@ function extractErrorMessage(err: unknown): string {
  * discriminated union; on the MFA-required response (202) returns the
  * mfa_required branch (mfaToken sourced from the wire challenge_token).
  */
-export async function login(client: AxiamClient, email: string, password: string): Promise<LoginResult> {
+export async function login(
+  client: AxiamClient,
+  email: string,
+  password: string,
+  signIn: SignIn,
+): Promise<LoginResult> {
   // §18.1 rule 4: use-after-close is an error, not a reconnect.
   client.ensureOpen();
   // §17.1 rule 9: entries are keyed by subject, not session, so any credential
   // change must drop them — otherwise a re-authentication as a different
   // principal inherits the previous one's decisions.
   client.decisionMemo.clear();
-  // §6.1 rules 6-10 (contract 1.51): a password login fully replaces
-  // whatever credential this client held, including a device token adopted
-  // by an earlier authenticateDevice() call on the same client.
-  client.session.deviceAccessToken = undefined;
   // The server resolves the workspace from the login body (org + tenant), not
   // the X-Tenant-ID header, so tenant/org context must travel here (§5).
   const body = client.session.buildLoginBody(email, password);
@@ -175,10 +177,12 @@ export async function login(client: AxiamClient, email: string, password: string
     const response = await client.session.axios.post<LoginSuccessResponseWire | MfaRequiredResponseWire>(
       LOGIN_PATH,
       body,
+      client.session.signInConfig(signIn, 'user'),
     );
     if (response.status === 202) {
       return mfaRequiredToResult(response.data as MfaRequiredResponseWire);
     }
+    client.session.requireLive(signIn);
     client.session.authenticated = true;
     client.session.adoptIdentity((response.data as LoginSuccessResponseWire).user);
     // CR-01/D-05: sync the Node persona's csrfToken (and cached access token)
@@ -222,18 +226,27 @@ export async function login(client: AxiamClient, email: string, password: string
  * 'mfa_required', using the caller-supplied mfaToken (the challenge token
  * returned from that prior login() call).
  */
-export async function verifyMfa(client: AxiamClient, mfaToken: string, code: string): Promise<LoginResult> {
+export async function verifyMfa(
+  client: AxiamClient,
+  mfaToken: string,
+  code: string,
+  signIn: SignIn,
+): Promise<LoginResult> {
   // §18.1 rule 4: use-after-close is an error, not a reconnect.
   client.ensureOpen();
   // §17.1 rule 9: entries are keyed by subject, not session, so any credential
   // change must drop them — otherwise a re-authentication as a different
   // principal inherits the previous one's decisions.
   client.decisionMemo.clear();
-  client.session.deviceAccessToken = undefined;
   const body: MfaVerifyRequestBody = { challenge_token: mfaToken, totp_code: code };
 
   try {
-    const response = await client.session.axios.post<LoginSuccessResponseWire>(MFA_VERIFY_PATH, body);
+    const response = await client.session.axios.post<LoginSuccessResponseWire>(
+      MFA_VERIFY_PATH,
+      body,
+      client.session.signInConfig(signIn, 'user'),
+    );
+    client.session.requireLive(signIn);
     client.session.authenticated = true;
     client.session.adoptIdentity(response.data.user);
     // CR-01/D-05: same post-authentication sync as login()'s 200 branch.
@@ -305,10 +318,10 @@ export async function logout(client: AxiamClient): Promise<void> {
   // principal inherits the previous one's decisions.
   client.decisionMemo.clear();
   try {
-    await client.session.axios.post(LOGOUT_PATH, {}, { headers: client.actingTenantHeaders() });
+    // §9 rule 9: the client forgets the session first, then ends it at the server.
+    await client.session.endSession(client.actingTenantHeaders());
   } catch (err) {
-    // LOGOUT_PATH is a SKIP_REFRESH url — same pre-mapping as login/refresh.
-    // The `finally` below still clears session state either way.
+    // A `401` from a SKIP_REFRESH url is already an AuthError here.
     if (err instanceof AxiamError) throw err;
 
     const status = extractAxiosStatus(err);
@@ -318,16 +331,6 @@ export async function logout(client: AxiamClient): Promise<void> {
       });
     }
     throw new NetworkError('logout request failed', sanitizeAxiosError(err));
-  } finally {
-    client.session.authenticated = false;
-    client.session.csrfToken = undefined;
-    // §5.2 rule 1 (C-12): logout forgets what the previous session reported.
-    // A later re-login as a different principal must not have
-    // `actingTenant()` gate on the outgoing principal's reach.
-    client.session.principalScope = undefined;
-    // §9 rule 8, §6.1: nothing of the session stays, whatever the server cleared.
-    client.session.forgetCredentials();
-    client.session.signedOut = true;
   }
 }
 
@@ -384,7 +387,7 @@ export interface DeviceToken {
  * other transport failure. Never retried — this call is not routed through
  * §16's retry runner, the same way `login()` is not.
  */
-export async function authenticateDevice(client: AxiamClient): Promise<DeviceToken> {
+export async function authenticateDevice(client: AxiamClient, signIn: SignIn): Promise<DeviceToken> {
   // §18.1 rule 4: use-after-close is an error, not a reconnect.
   client.ensureOpen();
   // Rule 7: reachable only on a client configured with a certificate. Elsewhere
@@ -401,14 +404,8 @@ export async function authenticateDevice(client: AxiamClient): Promise<DeviceTok
   // protects the CREDENTIAL, not the memo.
   client.decisionMemo.clear();
   // CONTRACT 1.52 N4.2 (C-12): "A refused or malformed device login changes
-  // no client state. The previous credential ... [is] left as [it was]."
-  // Cleared only for the DURATION of this attempt — this client's PREVIOUS
-  // device token (if any) must not linger and be sent alongside THIS
-  // attempt (§6.1 rule 11 item 1), but a failure below restores it rather
-  // than leaving this client with no credential at all.
-  const previousDeviceToken = client.session.deviceAccessToken;
-  client.session.deviceAccessToken = undefined;
-
+  // no client state." Nothing is touched until the answer is adopted; the
+  // previous device token is not sent with this request (§6.1 rule 11 item 1).
   try {
     const response = await client.session.axios.post<DeviceLoginResponseWire>(
       DEVICE_LOGIN_PATH,
@@ -418,10 +415,16 @@ export async function authenticateDevice(client: AxiamClient): Promise<DeviceTok
       // server would read that cookie before deciding this is a device
       // login. noCredentialsConfig() keeps the mTLS client certificate on
       // the connection (it is TLS-configured, not TLS-disabled) while
-      // dropping the cookie jar.
-      client.session.noCredentialsConfig(),
+      // dropping the cookie jar. `signInConfig` keeps the old bearer off.
+      {
+        ...client.session.noCredentialsConfig(),
+        ...client.session.signInConfig(signIn, 'access_token'),
+        axiamDetached: true,
+      } as AxiosRequestConfig,
     );
+    client.session.requireLive(signIn);
     const accessToken = new Sensitive(response.data.access_token);
+    client.session.sessionChanged();
     client.session.forgetCredentials();
     client.session.deviceAccessToken = accessToken;
     client.session.authenticated = true;
@@ -445,7 +448,6 @@ export async function authenticateDevice(client: AxiamClient): Promise<DeviceTok
     // CONTRACT 1.52 N4.2 (C-12): this attempt failed, so it changes no
     // client state beyond the memo above — restore whatever credential this
     // client held before it, rather than leaving it with none.
-    client.session.deviceAccessToken = previousDeviceToken;
     if (err instanceof AxiamError) throw err;
     const status = extractAxiosStatus(err);
     if (status !== undefined) {

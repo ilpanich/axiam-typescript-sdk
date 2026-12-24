@@ -132,7 +132,10 @@ describe('setup/register/* carries no session credential (§24.8)', () => {
         cookie: req.headers.cookie,
         authorization: req.headers.authorization,
       });
-      res.writeHead(200, { 'content-type': 'application/json' });
+      res.writeHead(200, {
+        'content-type': 'application/json',
+        ...(req.url === FINISH_PATH ? { 'set-cookie': `${ACCESS_COOKIE}=finished; Path=/; HttpOnly` } : {}),
+      });
       if (req.url === START_PATH) {
         res.end(JSON.stringify({ challenge: { publicKey: {} }, state_token: 'srv-state' }));
       } else if (req.url === FINISH_PATH) {

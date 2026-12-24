@@ -6,7 +6,7 @@
 
 import type { AxiosError, AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import { AuthError, csrfHeaderForMethod, mapHttpStatusToError } from '../core/index.js';
-import type { SharedSession } from './session.js';
+import type { SessionRequestMarks, SharedSession } from './session.js';
 
 /**
  * Endpoints that must never trigger a silent refresh (§9.3, §12.3 rule 3).
@@ -73,7 +73,7 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
   /** The session this request was first sent under (§9 rule 8). */
   axiamEpoch?: number;
   [NO_REFRESH_REPLAY]?: boolean;
-};
+} & SessionRequestMarks;
 
 /**
  * Request interceptor: forwards the axiam_csrf cookie as X-CSRF-Token on
@@ -87,7 +87,7 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
 export function installCsrfInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
   axiosInstance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     // Host-isolation (3A): never echo the CSRF token to an off-origin host.
-    if (session.isForeignHost(config.url)) {
+    if (session.isForeignHost(config.url) || (config as RetryableRequestConfig).axiamDetached) {
       return config;
     }
     // CONTRACT.md §6.1 rule 11, §12.1 rule 3, §14.6 (contract 1.63): no
@@ -234,6 +234,11 @@ export function isOAuth2Endpoint(url: string | undefined, baseUrl: string): bool
  */
 export function installDeviceTokenInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
   axiosInstance.interceptors.request.use((config) => {
+    // A sign-in and a logout choose their own credentials.
+    const marks = config as RetryableRequestConfig;
+    if (marks.axiamSignIn || marks.axiamDetached) {
+      return config;
+    }
     const deviceToken = session.deviceAccessToken;
     const oauth2 = isOAuth2Endpoint(config.url, session.baseUrl);
     if (session.isForeignHost(config.url) || (deviceToken === undefined && !oauth2)) {
@@ -267,6 +272,51 @@ export function installDeviceTokenInterceptor(axiosInstance: AxiosInstance, sess
   });
 }
 
+/** The `/api/v1/auth/*` operations that act for the signed-in account. */
+const SIGNED_IN_AUTH = /\/api\/v1\/auth\/(mfa\/enroll|mfa\/confirm|webauthn\/register\/)/;
+
+/** The instances that already have the commit interceptor: a `NodeSession` installs its own. */
+const committing = new WeakSet<AxiosInstance>();
+
+/**
+ * Takes what a response sets into the session (§9 rule 10): a sign-in whole, an ordinary answer
+ * only if it was sent under the current session. Installed first, so that the handlers after it
+ * see the session as the response left it.
+ */
+export function installResponseCommitInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
+  if (committing.has(axiosInstance)) return;
+  committing.add(axiosInstance);
+  axiosInstance.interceptors.request.use((config) => {
+    (config as RetryableRequestConfig).axiamEpoch ??= session.credentialEpoch;
+    return config;
+  });
+  const ordinary = (config: RetryableRequestConfig): boolean =>
+    !config.axiamDetached &&
+    !config.axiamSignIn &&
+    // A refresh commits its own cookies, after its own session check.
+    !config.url?.endsWith('/api/v1/auth/refresh') &&
+    !session.isForeignHost(config.url) &&
+    !isOAuth2Endpoint(config.url, session.baseUrl);
+  axiosInstance.interceptors.response.use(
+    (response) => {
+      const config = response.config as RetryableRequestConfig;
+      if (config.axiamSignIn && !config.axiamDetached && response.status === 200) {
+        session.adopt(config.axiamSignIn, response);
+      } else if (ordinary(config)) {
+        session.storeResponseCookies(config.axiamEpoch ?? session.credentialEpoch, response);
+      }
+      return response;
+    },
+    (error: AxiosError) => {
+      const config = error.config as RetryableRequestConfig | undefined;
+      if (config && error.response && ordinary(config)) {
+        session.storeResponseCookies(config.axiamEpoch ?? session.credentialEpoch, error.response);
+      }
+      return Promise.reject(error);
+    },
+  );
+}
+
 /**
  * Records the session each request is sent under, and after a logout refuses an authenticated
  * call without sending it (§9 rule 8).
@@ -274,9 +324,17 @@ export function installDeviceTokenInterceptor(axiosInstance: AxiosInstance, sess
 export function installSessionEpochInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
   axiosInstance.interceptors.request.use((config) => {
     const request = config as RetryableRequestConfig;
+    if (request.axiamDetached) {
+      return config;
+    }
     request.axiamEpoch ??= session.credentialEpoch;
+    // Compared again as the last step before a replay goes out (§9 rule 8).
+    if (request.axiamEpoch !== session.credentialEpoch) {
+      throw new AuthError('the session changed while the request was in flight');
+    }
     const url = config.url ?? '';
-    if (session.signedOut && url.includes('/api/v1/') && !url.includes('/api/v1/auth/')) {
+    const needsSession = url.includes('/api/v1/') && (!url.includes('/api/v1/auth/') || SIGNED_IN_AUTH.test(url));
+    if (session.signedOut && needsSession) {
       throw new AuthError('logged out; call login() first');
     }
     return config;
@@ -286,6 +344,7 @@ export function installSessionEpochInterceptor(axiosInstance: AxiosInstance, ses
 /** Install the CSRF, reactive single-flight refresh, and §6.1 device-token interceptors. */
 export function installInterceptors(axiosInstance: AxiosInstance, session: SharedSession): void {
   installCsrfInterceptor(axiosInstance, session);
+  installResponseCommitInterceptor(axiosInstance, session);
   installRefreshInterceptor(axiosInstance, session);
   installDeviceTokenInterceptor(axiosInstance, session);
   installSessionEpochInterceptor(axiosInstance, session);

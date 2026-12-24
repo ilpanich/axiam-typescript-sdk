@@ -2942,6 +2942,18 @@ deliberately outlives the client object — that is what lets a process restart 
 so a `close()` that logged out would silently end every user's session on each deploy. Call
 `logout()` first if ending the session is what you want.
 
+**`logout()` ends the session at both ends.** The client holds nothing of it from the start of the
+call, whatever the server answers. If the access token has expired, or is refused, the SDK
+refreshes once, privately, and logs out with the result; a refused refresh means the session is
+already over and `logout()` succeeds. Any other failure is thrown, because the session may still
+be live at the server.
+
+**One client, one session at a time.** A sign-in, `logout()` or `close()` overtakes everything sent
+before it: late answers are not stored (on Node; a browser's cookies are the platform's), their
+requests are not repeated, waiting retries are abandoned, and `listAll` and manifest `plan`/`apply`
+stop before their next request. Sign-in, refresh and logout are bounded by `requestTimeoutMs` in
+all, response body included.
+
 ### Telemetry hooks (§19)
 
 Wire metrics without this package depending on any metrics library:
