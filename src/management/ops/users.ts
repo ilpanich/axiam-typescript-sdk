@@ -56,7 +56,7 @@ export class UsersApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.UserResponse[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /**
@@ -247,7 +247,7 @@ export class UsersApi {
    * rather than an unbounded loop.
    */
   listLockReportsAll(status?: string, start: PageRequest = {}): Promise<models.AccountLockReport[]> {
-    return collectPages(start, (p) => this.listLockReports(status, p));
+    return collectPages(start, (p) => this.listLockReports(status, p), this.#client.session);
   }
 
   /** `GET /api/v1/account-lock-reports/{report_id}` */

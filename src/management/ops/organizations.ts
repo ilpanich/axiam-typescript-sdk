@@ -67,7 +67,7 @@ export class OrganizationsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Organization[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /** `GET /api/v1/organizations/{org_id}` */

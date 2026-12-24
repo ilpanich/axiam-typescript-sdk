@@ -55,7 +55,7 @@ export class Oauth2ClientsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.OAuth2ClientResponse[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /**

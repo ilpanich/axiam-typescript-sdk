@@ -55,7 +55,7 @@ export class GroupsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Group[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /**
@@ -138,7 +138,7 @@ export class GroupsApi {
    * rather than an unbounded loop.
    */
   listMembersAll(groupId: string, start: PageRequest = {}): Promise<models.UserResponse[]> {
-    return collectPages(start, (p) => this.listMembers(groupId, p));
+    return collectPages(start, (p) => this.listMembers(groupId, p), this.#client.session);
   }
 
   /**
@@ -204,7 +204,7 @@ export class GroupsApi {
    * rather than an unbounded loop.
    */
   listServiceAccountsAll(groupId: string, start: PageRequest = {}): Promise<models.ServiceAccountResponse[]> {
-    return collectPages(start, (p) => this.listServiceAccounts(groupId, p));
+    return collectPages(start, (p) => this.listServiceAccounts(groupId, p), this.#client.session);
   }
 
   /**

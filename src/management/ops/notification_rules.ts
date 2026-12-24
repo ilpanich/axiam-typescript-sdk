@@ -53,7 +53,7 @@ export class NotificationRulesApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.NotificationRuleResponse[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /**

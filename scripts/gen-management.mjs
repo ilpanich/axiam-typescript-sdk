@@ -1489,7 +1489,7 @@ function emitOperation(namespace, opname, op, secrets) {
       `  ${method}All(${[...lead, 'start: PageRequest = {}'].join(', ')}): Promise<${inner}[]> {`,
     );
     lines.push(
-      `    return collectPages(start, (p) => this.${method}(${[...forward, 'p'].join(', ')}));`,
+      `    return collectPages(start, (p) => this.${method}(${[...forward, 'p'].join(', ')}), this.#client.session);`,
     );
     lines.push('  }');
     lines.push('');

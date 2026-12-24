@@ -66,7 +66,7 @@ export class CaCertificatesApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.CaCertificate[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /**
@@ -201,7 +201,7 @@ export class CaCertificatesApi {
    * rather than an unbounded loop.
    */
   listSigningCasAll(tenantId: string, start: PageRequest = {}): Promise<models.CaCertificate[]> {
-    return collectPages(start, (p) => this.listSigningCas(tenantId, p));
+    return collectPages(start, (p) => this.listSigningCas(tenantId, p), this.#client.session);
   }
 
   /**

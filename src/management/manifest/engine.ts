@@ -193,6 +193,10 @@ export class ManifestApi {
 
   /** What reconciling `manifest` would do. **Issues no writes.** */
   async plan(manifest: ManagementManifest): Promise<ManagementPlan> {
+    return new ManifestApi(this.#client.pinned()).#plan(manifest);
+  }
+
+  async #plan(manifest: ManagementManifest): Promise<ManagementPlan> {
     validate(manifest);
     const snapshot = await this.#read(manifest);
     return { actions: this.#compute(manifest, snapshot).map((s) => s.action) };
@@ -205,6 +209,10 @@ export class ManifestApi {
    * applying twice converges (§27.6 rule 6).
    */
   async apply(manifest: ManagementManifest): Promise<ApplyReport> {
+    return new ManifestApi(this.#client.pinned()).#apply(manifest);
+  }
+
+  async #apply(manifest: ManagementManifest): Promise<ApplyReport> {
     validate(manifest);
     const snapshot = await this.#read(manifest);
     const steps = this.#compute(manifest, snapshot);
