@@ -33,7 +33,7 @@
 // it is not optional.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { signPayload, verifyPayload } from '../hmac.js';
+import { assertSigningKey, assertSkew, signPayload, verifyPayload } from '../hmac.js';
 import { eventSpec, type ReactorEventSpec } from './registry.js';
 
 /** Topic exchange every reactor event is published to (§22.1). */
@@ -232,6 +232,8 @@ export function verifyEvent(
   nowMs: number = Date.now(),
   skewMs: number = REACTOR_FRESHNESS_SKEW_MS,
 ): VerifyEventResult {
+  assertSigningKey(signingKey, 'verifyEvent() signingKey');
+  assertSkew(skewMs, 'verifyEvent() skewMs');
   // 1. key_version, before anything else about the body is considered.
   const keyVersion = body.key_version;
   if (typeof keyVersion !== 'number' || !Number.isInteger(keyVersion)) {
@@ -416,6 +418,7 @@ export function canonicalReplyBytes(reply: ReactorReply): Buffer {
  * carrying the MAC. The input is not mutated.
  */
 export function signReactorReply(reply: ReactorReply, signingKey: Buffer): ReactorReply {
+  assertSigningKey(signingKey, 'signReactorReply() signingKey');
   const signature = signPayload(signingKey, canonicalReplyBytes(reply));
   return { ...reply, hmac_signature: signature };
 }
@@ -425,6 +428,7 @@ export function signReactorReply(reply: ReactorReply, signingKey: Buffer): React
  * SDK test (or a proxy) can run it locally.
  */
 export function reactorReplySignatureValid(reply: ReactorReply, signingKey: Buffer): boolean {
+  assertSigningKey(signingKey, 'reactorReplySignatureValid() signingKey');
   if (typeof reply.hmac_signature !== 'string') return false;
   return verifyPayload(signingKey, canonicalReplyBytes(reply), reply.hmac_signature);
 }

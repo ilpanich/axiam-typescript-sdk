@@ -21,6 +21,7 @@
 // to repeat that.
 
 import type { AccessDecision } from './authz.js';
+import { assertFiniteOption } from './guardPolicy.js';
 import type { TelemetryDispatcher } from './telemetry.js';
 
 /**
@@ -99,6 +100,7 @@ export class DecisionMemo {
     /** Injected so the TTL can be tested without waiting. */
     private readonly now: () => number = Date.now,
   ) {
+    assertFiniteOption('AxiamClient', 'decisionMemoTtlMs', ttlMs);
     this.ttlMs = Math.min(Math.max(ttlMs, 0), MAX_TTL_MS);
   }
 

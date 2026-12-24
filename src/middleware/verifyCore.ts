@@ -7,7 +7,7 @@
 // TTL").
 
 import { AuthError } from '../core/index.js';
-import { assertAudiencePolicy, assertPermissionToken, type AxiamPermission } from '../core/guardPolicy.js';
+import { assertAudiencePolicy, assertPermissionToken, assertSubject, type AxiamPermission } from '../core/guardPolicy.js';
 import {
   assertAccessTokenHeader,
   assertNoPurposeClaim,
@@ -221,9 +221,7 @@ export async function authenticateRequest(
     throw new AuthError(err instanceof Error ? err.message : 'invalid or expired token');
   }
 
-  if (!claims.sub) {
-    throw new AuthError('invalid sub claim');
-  }
+  assertSubject(claims);
   // CR-03 / §10.1 rule 4: JWKS is org-wide (node/jwks.ts), so signature
   // validity alone does NOT imply the token was minted for THIS resource
   // server's tenant. Re-asserted on the guard side (the verifier already did

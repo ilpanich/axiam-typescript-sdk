@@ -28,7 +28,7 @@
 import amqp from 'amqplib';
 import type { Channel, ConsumeMessage } from 'amqplib';
 import type { Sensitive } from '../core/index.js';
-import { decodeUtf8Strict, verifyPayload } from './hmac.js';
+import { assertSigningKey, assertSkew, decodeUtf8Strict, verifyPayload } from './hmac.js';
 import { buildAmqpConnectOptions, type AmqpTlsOptions } from './transport.js';
 
 /**
@@ -281,6 +281,7 @@ function matchesSignedLayout(names: readonly string[], layout: readonly string[]
  * its own tenant (D-8) and the one type it consumes (D-9).
  */
 function assertConsumeConfig(options: ConsumeOptions, where: string): void {
+  assertSkew(options?.skewMs, `${where}: options.skewMs`);
   if (typeof options?.tenantId !== 'string' || options.tenantId === '') {
     throw new TypeError(`${where}: options.tenantId (the consumer's own tenant) is required`);
   }
@@ -346,6 +347,7 @@ export async function verifyAndDispatch(
   options: ConsumeOptions,
 ): Promise<void> {
   assertConsumeConfig(options, 'verifyAndDispatch()');
+  assertSigningKey(signingKey, 'verifyAndDispatch() signingKey');
   const { logger } = options;
   const spec = EVENT_SPECS[options.eventType];
 
@@ -530,6 +532,7 @@ export async function consume(
   options: ConsumeOptions,
 ): Promise<void> {
   assertConsumeConfig(options, 'consume()');
+  assertSigningKey(signingKey?.expose(), 'consume() signingKey');
   // §8b: validated BEFORE dialling. A bad URL or half a client identity is a
   // configuration fault, and finding out at connect time turns it into a
   // network error message that says nothing about what to fix.

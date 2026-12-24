@@ -34,6 +34,7 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { importJWK, jwtVerify, type JWK } from 'jose';
+import { assertFiniteOption } from '../core/guardPolicy.js';
 import { AuthError } from '../core/index.js';
 
 /**
@@ -256,6 +257,7 @@ export async function verifyDpopProof(
     nowMs,
   } = options;
 
+  assertFiniteOption('verifyDpopProof', 'leewaySeconds', leewaySeconds);
   if (typeof proof !== 'string' || proof === '') {
     throw new AuthError('DPoP proof is missing or empty');
   }
@@ -338,7 +340,7 @@ export async function verifyDpopProof(
     throw new AuthError('DPoP proof iat must be a number');
   }
   const nowSec = (nowMs ?? Date.now()) / 1000;
-  if (Math.abs(nowSec - iat) > leewaySeconds) {
+  if (!(Math.abs(nowSec - iat) <= leewaySeconds)) {
     throw new AuthError(`DPoP proof iat is outside the ${leewaySeconds}s freshness window`);
   }
 

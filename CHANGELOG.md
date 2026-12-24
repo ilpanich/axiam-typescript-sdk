@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `acceptAnyTenantAudience: true`.
 - **UMA permission tokens are refused by the guards.** A UMA resource server sets
   `acceptPermissionTokens: true` and reads `identity.permissions`.
+- **Empty keys are refused.** `consume`, `verifyAndDispatch`, `reactorServe`, `signPayload`,
+  `verifyPayload`, `signReactorReply`, `reactorReplySignatureValid` and `verifyEvent` throw a
+  `TypeError` on a zero-length signing key, and `verifyWebhook` rejects every delivery when the
+  secret is empty. Configure the key.
+- **Non-finite numbers are refused** as configuration errors: `skewMs`, `tolerance`,
+  `leewaySeconds`, `pollIntervalMs`, `discoveryTtlMs`, `decisionMemoTtlMs`, `replayWindowMs`.
 - **The SSF receiver refuses old SETs.** A SET whose `iat` is older than the replay window, or
   more than 300 s ahead of the clock, is `invalid_request`: keep the host clock synchronized. A
   custom `ReplayStore` is now asked to keep a `jti` for the window plus 600 s.
@@ -34,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A guard with no expected audience admitted any access token of the tenant, whatever it was
   issued for (H-059).
 - A UMA permission token (RPT) was accepted as a sign-in.
+- An AMQP consumer, reactor, requester helper or webhook check with an empty signing key or secret
+  verified whatever anybody signed with the empty key.
+- An access token with no `sub`, or a non-string one, was accepted; so was an `exp` of `1e400`
+  (a permanent credential) in an access, ID or logout token.
+- A `skewMs`, webhook `tolerance` or DPoP `leewaySeconds` of NaN accepted anything.
 - A captured Security Event Token was accepted again once its replay window had passed (H-116).
 - The SSF receiver ignored the JWKS key's own `alg`: an Ed25519 key published with another
   algorithm, `""` or `null` verified a SET (CA-07). Access, ID and logout tokens already refused

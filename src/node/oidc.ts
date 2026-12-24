@@ -39,6 +39,7 @@ import {
   sanitizeAxiosError,
   Sensitive,
 } from '../core/index.js';
+import { assertFiniteOption } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import { retryAfterMs, retryableNetworkError, statusIsRetryable } from '../rest/bareTransport.js';
 import { isOAuth2Endpoint } from '../rest/interceptors.js';
@@ -1028,6 +1029,7 @@ export class OidcClient {
     }
     this.#session = session;
     this.#options = options;
+    assertFiniteOption('createOidcClient', 'discoveryTtlMs', options.discoveryTtlMs);
     this.#discoveryCache = new DiscoveryCache(options.discoveryTtlMs ?? MIN_DISCOVERY_TTL_MS);
   }
 

@@ -131,3 +131,33 @@ export function permissionsCover(
     (e) => unexpired(e) && e.resourceId.toLowerCase() === wanted && e.resourceScopes.includes(action),
   );
 }
+
+/**
+ * §10.1 rule 13: a token without a non-empty string `sub` identifies nobody.
+ *
+ * @throws AuthError
+ */
+export function assertSubject(payload: object): void {
+  const { sub } = payload as { sub?: unknown };
+  if (typeof sub !== 'string' || sub === '') {
+    throw new AuthError('invalid sub claim: a token needs a non-empty string sub (CONTRACT.md §10.1 rule 13)');
+  }
+}
+
+/** Whether each of `exp`, `iat` and `nbf` that is a number is a finite one (`1e400` decodes to Infinity). */
+export function hasFiniteTimeClaims(payload: object): boolean {
+  const claims = payload as Record<string, unknown>;
+  return ['exp', 'iat', 'nbf'].every((name) => typeof claims[name] !== 'number' || Number.isFinite(claims[name]));
+}
+
+/**
+ * §10.1 "A tolerance that is not finite": NaN or an infinity is never used.
+ *
+ * @throws ValidationError naming the option.
+ */
+export function assertFiniteOption(operation: string, name: string, value: number | undefined): void {
+  if (value !== undefined && !Number.isFinite(value)) {
+    const message = `${name}: must be a finite number`;
+    throw new ValidationError(operation, 400, message, [{ field: name, message }]);
+  }
+}

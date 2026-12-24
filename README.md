@@ -872,6 +872,7 @@ tokenClient.close();
 ```typescript
 import { consume, Sensitive } from 'axiam-sdk/amqp';
 
+// An unset variable gives an empty key, which consume() refuses before it connects.
 const signingKey = new Sensitive(Buffer.from(process.env.AXIAM_AMQP_SIGNING_KEY ?? '', 'hex'));
 
 await consume(
@@ -2401,6 +2402,9 @@ try {
   }
 }
 ```
+
+An empty secret rejects every delivery (anyone can compute an HMAC with an empty key), and a
+`tolerance` that is not finite is a `ValidationError`.
 
 **The raw body is load-bearing.** `verifyWebhook` MUST receive the *exact* bytes AXIAM sent —
 `Buffer`, `Uint8Array`, or the identical raw string — never a `JSON.stringify` of the parsed

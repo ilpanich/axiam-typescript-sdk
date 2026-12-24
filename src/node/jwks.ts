@@ -23,7 +23,13 @@
 // CJS entry that reaches this module) from throwing at import time.
 
 import { AuthError } from '../core/index.js';
-import { assertAudiencePolicy, assertPermissionToken, CLOCK_SKEW_LEEWAY_SEC } from '../core/guardPolicy.js';
+import {
+  assertAudiencePolicy,
+  assertPermissionToken,
+  assertSubject,
+  CLOCK_SKEW_LEEWAY_SEC,
+  hasFiniteTimeClaims,
+} from '../core/guardPolicy.js';
 import { sdkTlsOptions } from '../rest/pqKex.js';
 import {
   assertIdTokenAlg,
@@ -847,6 +853,10 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       // itself, not a claims model that might drop unknown members.
       assertNoPurposeClaim(payload);
 
+      // §10.1 rules 2 and 13.
+      assertFiniteTimeClaims(payload);
+      assertSubject(payload);
+
       // §10.1 rule 14: a permission token is not a sign-in.
       assertPermissionToken(payload, expectations.acceptPermissionTokens);
 
@@ -876,6 +886,7 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       // no `exp` at all is accepted, which is exactly why this entry point
       // must never guard a route.
       const { payload } = await jwtVerify(token, jwks, { algorithms: ['EdDSA'] });
+      assertFiniteTimeClaims(payload);
       return payload as unknown as AxiamClaims;
     },
 
@@ -917,10 +928,20 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       } catch (err) {
         throw mapJoseVerifyError(err);
       }
+      if (!hasFiniteTimeClaims(claims)) {
+        throw idTokenAuthError('token_expired', 'exp, iat or nbf is not finite');
+      }
 
       return checkIdTokenClaims(claims, { ...expectations, clockSkewSec: skew });
     },
   };
+}
+
+/** §10.1 rule 2: an `exp` of `1e400` would be a permanent credential. */
+function assertFiniteTimeClaims(payload: object): void {
+  if (!hasFiniteTimeClaims(payload)) {
+    throw new AuthError('token carries a time claim that is not finite (CONTRACT.md §10.1 rule 2)');
+  }
 }
 
 /**

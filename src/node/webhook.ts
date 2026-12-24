@@ -17,6 +17,7 @@
 // README for the worked receiver example.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { assertFiniteOption } from '../core/guardPolicy.js';
 import { Sensitive } from '../core/sensitive.js';
 
 /** Default freshness window, in seconds, for the `t=` timestamp (CONTRACT.md §13.2). */
@@ -171,6 +172,12 @@ export function verifyWebhook(
   body: Buffer | Uint8Array | string,
   options: VerifyWebhookOptions = {},
 ): VerifiedWebhookEvent {
+  assertFiniteOption('verifyWebhook', 'tolerance', options.tolerance);
+  // HMAC accepts an empty key, so a secret that was never configured would
+  // verify whatever anybody signed with `""`.
+  if (!secret?.expose()) {
+    fail('signature_mismatch', 'the webhook secret is empty');
+  }
   const { t, v1 } = parseSignatureHeader(signatureHeader);
 
   if (!STRICT_INTEGER_PATTERN.test(t)) {
@@ -215,10 +222,11 @@ export function verifyWebhook(
   const nowSec = options.now ?? Math.floor(Date.now() / 1000);
   const tolerance = options.tolerance ?? DEFAULT_WEBHOOK_TOLERANCE_SEC;
   const age = nowSec - timestamp;
-  if (age > tolerance) {
+  // Negated so that a `now` that is NaN is refused too.
+  if (!(age <= tolerance)) {
     fail('stale_timestamp', `timestamp is ${age}s old, outside the ${tolerance}s tolerance`);
   }
-  if (-age > tolerance) {
+  if (!(-age <= tolerance)) {
     fail('future_timestamp', `timestamp is ${-age}s in the future, outside the ${tolerance}s tolerance`);
   }
 
