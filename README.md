@@ -644,7 +644,8 @@ await device.management.serviceAccounts.list(); // adopted: carries Authorizatio
   send the device token too (not the cookie-jar-synced one) once it is adopted.
 - **Held until replaced.** `logout()` discards it and sends nothing (the token names no session at
   the server; the same holds for an adopted client-credentials token); `refresh()` does not clear
-  it. Any later
+  it. An application that holds a refresh token from CIBA or the device grant ends that grant
+  with `revoke`; `logout()` does not. Any later
   session-establishing call replaces it with its own session: `login()`, `verifyMfa()`,
   `loginOpaque()`, a WebAuthn authentication, an SSO/federation completion,
   `loginClientCredentials({ adoptAsCredential: true })`, or another `authenticateDevice()`
