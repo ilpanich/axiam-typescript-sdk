@@ -260,6 +260,16 @@ export function validate(manifest: ManagementManifest): void {
 
   // The server object is found by its natural name, so two specs sharing one would plan two
   // writes for one subject or role (RS-1).
+  // A resource is identified by its name within a parent (§27.6 rule 2).
+  const identities = new Map<string, string>();
+  for (const resource of resources) {
+    const identity = JSON.stringify([resource.name, resource.parent ?? null]);
+    const first = identities.get(identity);
+    if (first === undefined) identities.set(identity, resource.key);
+    else {
+      problems.push(`resource specs ${q(first)} and ${q(resource.key)} both name ${q(resource.name)} under the same parent`);
+    }
+  }
   naturalDuplicates('role', roles.map((r) => [r.key, r.name]), problems);
   naturalDuplicates('group', groups.map((g) => [g.key, g.name]), problems);
   naturalDuplicates('user', users.map((u) => [u.key, u.username]), problems);

@@ -648,3 +648,28 @@ describe('§27.6 rule 2 — a resource is identified by its name within a parent
     expect(wrote).toBe(false);
   });
 });
+
+describe('§27.6 rule 2 — two manifest entries for one resource', () => {
+  it('are refused with no request', async () => {
+    const server = mockServer();
+    let requests = 0;
+    server.use(
+      http.all(`${BASE_URL}/api/v1/*`, () => {
+        requests += 1;
+        return HttpResponse.json(EMPTY_PAGE);
+      }),
+    );
+    const manifest: ManagementManifest = {
+      resources: [
+        { key: 'a', name: 'site', resourceType: 'site' },
+        { key: 'door', name: 'door', resourceType: 'door', parent: 'a' },
+        { key: 'again', name: 'door', resourceType: 'gate', parent: 'a' },
+      ],
+    };
+    const client = managementClient();
+    const before = requests;
+    await expect(client.manifest.plan(manifest)).rejects.toThrow(/"door"/);
+    await expect(client.manifest.apply(manifest)).rejects.toThrow(/"door"/);
+    expect(requests).toBe(before);
+  });
+});
