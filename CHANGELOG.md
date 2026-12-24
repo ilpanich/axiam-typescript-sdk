@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **A refresh that a login, logout or `close()` overtakes is discarded** (CONTRACT §9 rule 8). The
+  callers waiting on it get `AuthError` and their requests are not sent again. On Node nothing of
+  the late response enters the cookie jar. In a browser the SDK cannot keep a response's cookies
+  out of the browser's jar, so a login or logout first waits for the refresh on the wire. A refresh
+  asked for while a login or logout is in progress fails with `AuthError` without a call.
+- **`refresh()` shares the single refresh** with the 401 path and gRPC (it used to send its own).
+- **After `logout()`, an authenticated call is `AuthError` without a request**, and `logout()` and
+  `close()` empty the cookie jar.
+
 - **A route guard now needs an expected audience.** Without one, `axiamMiddleware`,
   `requireAuth`, `axiamPlugin` and `requireAuthHook` throw `ValidationError` when they are built,
   and `verifyAccessToken` / `authenticateRequest` reject with it. Set `expectedAudience` to

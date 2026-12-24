@@ -9,6 +9,8 @@
 // One login() drives all transports for a given session.
 
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios';
+import { AuthError } from '../core/errors.js';
+import type { SessionRefreshGuard } from '../core/singleFlightRefresh.js';
 import type { AxiamClientOptions, ClientIdentity, RefreshGuard, Sensitive } from '../core/index.js';
 import {
   CERT_PEM_MARKER,
@@ -90,8 +92,22 @@ export class SharedSession {
   resolvedPrincipalTenantId: string | undefined;
   /** Mutable CSRF token store — populated by the request/response interceptors (D-05). */
   csrfToken: string | undefined;
+  #authenticated = false;
   /** Set true once a successful login/verifyMfa has completed. */
-  authenticated = false;
+  get authenticated(): boolean {
+    return this.#authenticated;
+  }
+  /** Signing in also ends the refusal a logout left behind. */
+  set authenticated(value: boolean) {
+    this.#authenticated = value;
+    if (value) this.signedOut = false;
+  }
+  /** Set by a logout, cleared by the next sign-in: authenticated calls are refused locally. @internal */
+  signedOut = false;
+  // §9 rule 8: a refresh may write the session only if no login, logout or close has happened
+  // since it began. The epoch moves when such a change starts and when it ends.
+  #credentialEpoch = 0;
+  #changing = 0;
   /**
    * §17 decision memo (contract 1.51: moved here from `AxiamClient` so every
    * handle sharing this session — the base client and any
@@ -270,6 +286,90 @@ export class SharedSession {
    * the cached access token.
    */
   onAuthenticated?(): Promise<void>;
+
+  /** Moves whenever the session is replaced or ended (§9 rule 8). @internal */
+  get credentialEpoch(): number {
+    return this.#credentialEpoch;
+  }
+
+  /** Throws `AuthError` if the session changed, or closed, since `epoch`. @internal */
+  requireCurrent(epoch: number): void {
+    if (epoch !== this.#credentialEpoch || this.closed) {
+      throw new AuthError('the session changed while the request was in flight');
+    }
+  }
+
+  /**
+   * The one refresh of this session, shared by `refresh()`, the REST 401 path and gRPC (§9).
+   * Rejects with `AuthError`, without a call, while a login or logout is in progress.
+   * @internal
+   */
+  refreshShared(headers?: Record<string, string>): Promise<void> {
+    if (this.#changing > 0) {
+      return Promise.reject(new AuthError('the session is changing; the refresh was not sent'));
+    }
+    return this.refreshGuard(() => this.doRefresh(headers));
+  }
+
+  /**
+   * The `POST /api/v1/auth/refresh` call itself. The browser stores the response's cookies on
+   * receipt and offers no way to intercept them, which is why {@link changeCredentials} waits
+   * for a refresh on the wire before it sends its own request. `NodeSession` overrides this.
+   * @internal
+   */
+  doRefresh = async (headers?: Record<string, string>): Promise<void> => {
+    const epoch = this.credentialEpoch;
+    try {
+      await this.axios.post('/api/v1/auth/refresh', this.buildRefreshBody(), { headers });
+    } catch (err) {
+      this.requireCurrent(epoch);
+      throw err;
+    }
+    this.requireCurrent(epoch);
+    await this.onAuthenticated?.();
+  };
+
+  /**
+   * Run an operation that replaces or ends the session (login of any kind, logout). A refresh in
+   * flight when it starts is discarded: its callers get `AuthError`.
+   * @internal
+   */
+  async changeCredentials<T>(run: () => Promise<T>): Promise<T> {
+    const guard = this.refreshGuard as SessionRefreshGuard;
+    const onTheWire = guard.pending();
+    this.#credentialEpoch += 1;
+    this.#changing += 1;
+    guard.__reset();
+    try {
+      await this.settleRefresh(onTheWire);
+      return await run();
+    } finally {
+      this.#credentialEpoch += 1;
+      this.#changing -= 1;
+    }
+  }
+
+  /**
+   * Browser: wait for the refresh on the wire, so that whatever cookies it sets are set before
+   * the new operation's. `NodeSession` keeps a late response out of its jar and does not wait.
+   * @internal
+   */
+  protected async settleRefresh(onTheWire: Promise<void> | null): Promise<void> {
+    await onTheWire?.catch(() => undefined);
+  }
+
+  /** Drop every session credential this object holds. `NodeSession` also empties its jar. @internal */
+  forgetCredentials(): void {
+    this.csrfToken = undefined;
+    this.deviceAccessToken = undefined;
+  }
+
+  /** `close()`: discard a refresh in flight and drop the credentials. @internal */
+  discardSession(): void {
+    this.#credentialEpoch += 1;
+    (this.refreshGuard as SessionRefreshGuard).__reset();
+    this.forgetCredentials();
+  }
 
   /**
    * Host-isolation guard (3A, defense in depth): returns `true` when `url`

@@ -5,7 +5,7 @@
 // (no window.location access anywhere in this module).
 
 import type { AxiosError, AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
-import { csrfHeaderForMethod, mapHttpStatusToError } from '../core/index.js';
+import { AuthError, csrfHeaderForMethod, mapHttpStatusToError } from '../core/index.js';
 import type { SharedSession } from './session.js';
 
 /**
@@ -70,6 +70,8 @@ export function noRefreshReplay(): AxiosRequestConfig {
 
 type RetryableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
+  /** The session this request was first sent under (§9 rule 8). */
+  axiamEpoch?: number;
   [NO_REFRESH_REPLAY]?: boolean;
 };
 
@@ -134,25 +136,27 @@ export function installRefreshInterceptor(axiosInstance: AxiosInstance, session:
       // calling authenticateDevice() again (one TLS handshake), not this.
       const isDeviceSession = session.deviceAccessToken !== undefined;
 
+      const epoch = originalRequest.axiamEpoch ?? session.credentialEpoch;
+      // §9 rule 8: a request of an earlier session is never replayed under the next one.
+      if (status === 401 && !isSkipRefresh && epoch !== session.credentialEpoch) {
+        return Promise.reject(mapHttpStatusToError(401, 'the session changed while the request was in flight', { cause: error }));
+      }
+
       if (status === 401 && !originalRequest._retry && !isSkipRefresh && session.authenticated && !isDeviceSession) {
         // CQ-F32: set _retry BEFORE the refresh call so a 401 on the replayed
         // request cannot trigger a second refresh cycle.
         originalRequest._retry = true;
 
         try {
-          await session.refreshGuard(async () => {
-            await session.axios.post('/api/v1/auth/refresh', session.buildRefreshBody());
-            // H8 fix: resync the Node persona's cached access token + CSRF
-            // token after a reactive refresh too — see the matching fix
-            // and comment on rest/auth.ts's explicit refresh(). Without
-            // this the replayed request below (and every request after it)
-            // echoes a stale X-CSRF-Token and 403s.
-            await session.onAuthenticated?.();
-          });
+          await session.refreshShared();
+          session.requireCurrent(epoch);
           return axiosInstance(originalRequest);
         } catch (refreshError) {
-          session.authenticated = false;
-          session.csrfToken = undefined;
+          // Only the session that failed to refresh is signed out; a newer one is left alone.
+          if (epoch === session.credentialEpoch) {
+            session.authenticated = false;
+            session.csrfToken = undefined;
+          }
           return Promise.reject(
             mapHttpStatusToError(401, 'session refresh failed; re-authentication required', {
               cause: refreshError,
@@ -263,9 +267,26 @@ export function installDeviceTokenInterceptor(axiosInstance: AxiosInstance, sess
   });
 }
 
+/**
+ * Records the session each request is sent under, and after a logout refuses an authenticated
+ * call without sending it (§9 rule 8).
+ */
+export function installSessionEpochInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
+  axiosInstance.interceptors.request.use((config) => {
+    const request = config as RetryableRequestConfig;
+    request.axiamEpoch ??= session.credentialEpoch;
+    const url = config.url ?? '';
+    if (session.signedOut && url.includes('/api/v1/') && !url.includes('/api/v1/auth/')) {
+      throw new AuthError('logged out; call login() first');
+    }
+    return config;
+  });
+}
+
 /** Install the CSRF, reactive single-flight refresh, and §6.1 device-token interceptors. */
 export function installInterceptors(axiosInstance: AxiosInstance, session: SharedSession): void {
   installCsrfInterceptor(axiosInstance, session);
   installRefreshInterceptor(axiosInstance, session);
   installDeviceTokenInterceptor(axiosInstance, session);
+  installSessionEpochInterceptor(axiosInstance, session);
 }

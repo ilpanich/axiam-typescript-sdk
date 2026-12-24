@@ -1511,25 +1511,27 @@ export class OidcClient {
    * federation path.
    */
   async ssoComplete(params: SsoCompleteParams): Promise<SsoCompleteResult> {
-    const response = await this.#postJson<SsoLoginSuccessResponseWire>(
-      SSO_CALLBACK_PATH,
-      { state: params.state, code: params.code },
-      'ssoComplete request failed',
-    );
+    return this.#session.changeCredentials(async () => {
+      const response = await this.#postJson<SsoLoginSuccessResponseWire>(
+        SSO_CALLBACK_PATH,
+        { state: params.state, code: params.code },
+        'ssoComplete request failed',
+      );
 
-    this.#session.authenticated = true;
-    this.#forgetPreviousPrincipal();
-    // Same post-login sync login()/verifyMfa() perform (CR-01/D-05): reads the
-    // freshly-set axiam_csrf/axiam_access cookies out of the jar. A no-op on
-    // the browser SharedSession, which has no jar.
-    await this.#session.onAuthenticated?.();
+      this.#session.authenticated = true;
+      this.#forgetPreviousPrincipal();
+      // Same post-login sync login()/verifyMfa() perform (CR-01/D-05): reads the
+      // freshly-set axiam_csrf/axiam_access cookies out of the jar. A no-op on
+      // the browser SharedSession, which has no jar.
+      await this.#session.onAuthenticated?.();
 
-    return {
-      userId: response.data.user_id,
-      sessionId: response.data.session_id,
-      expiresIn: response.data.expires_in,
-      redirectUri: response.data.redirect_uri,
-    };
+      return {
+        userId: response.data.user_id,
+        sessionId: response.data.session_id,
+        expiresIn: response.data.expires_in,
+        redirectUri: response.data.redirect_uri,
+      };
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -3218,18 +3220,20 @@ export class OidcClient {
     body: Record<string, string>,
     fallbackMessage: string,
   ): Promise<SsoCompleteResult> {
-    const response = await this.#postJson<SsoLoginSuccessResponseWire>(url, body, fallbackMessage);
+    return this.#session.changeCredentials(async () => {
+      const response = await this.#postJson<SsoLoginSuccessResponseWire>(url, body, fallbackMessage);
 
-    this.#session.authenticated = true;
-    this.#forgetPreviousPrincipal();
-    await this.#session.onAuthenticated?.();
+      this.#session.authenticated = true;
+      this.#forgetPreviousPrincipal();
+      await this.#session.onAuthenticated?.();
 
-    return {
-      userId: response.data.user_id,
-      sessionId: response.data.session_id,
-      expiresIn: response.data.expires_in,
-      redirectUri: response.data.redirect_uri,
-    };
+      return {
+        userId: response.data.user_id,
+        sessionId: response.data.session_id,
+        expiresIn: response.data.expires_in,
+        redirectUri: response.data.redirect_uri,
+      };
+    });
   }
 
   /** POST a JSON body (the federation endpoints) through the session transport. */

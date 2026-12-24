@@ -20,6 +20,14 @@ interface ResettableRefreshGuard {
   __reset(): void;
 }
 
+/** A guard that can also name its refresh in progress and stop offering it. @internal */
+export interface SessionRefreshGuard extends RefreshGuard {
+  /** The refresh in progress, if any. */
+  pending(): Promise<void> | null;
+  /** Let no further caller join the refresh in progress (§9 rule 8). */
+  __reset(): void;
+}
+
 /**
  * Build a fresh, independent single-flight refresh guard. Each call returns
  * its own closure with a private `refreshPromise` — instantiate one per
@@ -31,9 +39,11 @@ export function createRefreshGuard(): RefreshGuard {
 
   const guard = ((doRefresh: () => Promise<void>): Promise<void> => {
     if (!refreshPromise) {
-      refreshPromise = doRefresh().finally(() => {
-        refreshPromise = null;
+      const flight: Promise<void> = doRefresh().finally(() => {
+        // A detached refresh must not clear its successor's slot (rule 6c).
+        if (refreshPromise === flight) refreshPromise = null;
       });
+      refreshPromise = flight;
     }
     return refreshPromise;
   }) as ResettableRefreshGuard;
@@ -41,6 +51,7 @@ export function createRefreshGuard(): RefreshGuard {
   guard.__reset = () => {
     refreshPromise = null;
   };
+  Object.assign(guard, { pending: () => refreshPromise });
 
   return guard;
 }

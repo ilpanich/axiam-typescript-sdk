@@ -19,7 +19,6 @@ import type {
 
 const LOGIN_PATH = '/api/v1/auth/login';
 const MFA_VERIFY_PATH = '/api/v1/auth/mfa/verify';
-const REFRESH_PATH = '/api/v1/auth/refresh';
 const LOGOUT_PATH = '/api/v1/auth/logout';
 
 interface MfaVerifyRequestBody {
@@ -270,22 +269,9 @@ export async function refresh(client: AxiamClient): Promise<void> {
   // principal inherits the previous one's decisions.
   client.decisionMemo.clear();
   try {
-    await client.session.axios.post<RefreshSuccessResponseWire>(REFRESH_PATH, client.session.buildRefreshBody(), {
-      headers: client.actingTenantHeaders(),
-    });
-    // H8 fix (SDK bench harness validation): a successful refresh rotates
-    // the `axiam_csrf` cookie (new random token, CONTRACT.md §3) the same
-    // way login does, but — unlike login/verifyMfa just below, which both
-    // call `onAuthenticated?.()` — this path never resynced the Node
-    // persona's in-memory `session.csrfToken` (only NodeSession.doRefresh
-    // did that, and doRefresh is wired to gRPC's callWithRefresh only, never
-    // to this REST path). Every REST call after the FIRST refresh() then
-    // echoed a now-stale X-CSRF-Token and failed with 403 "CSRF validation
-    // failed" — refresh() effectively broke the session after one use.
-    // `onAuthenticated` is exactly the right hook to reuse: same
-    // access/csrf resync as login, it's a no-op on the browser persona
-    // (undefined there), and Node's implementation is idempotent.
-    await client.session.onAuthenticated?.();
+    // The same single flight the 401 path and gRPC use (§9); `doRefresh` resyncs the token
+    // cache and CSRF token on success.
+    await client.session.refreshShared(client.actingTenantHeaders());
   } catch (err) {
     // REFRESH_PATH is a SKIP_REFRESH url, so a 401 here is already an
     // AuthError by the time this catch runs. §9.3 wants exactly that error
@@ -337,8 +323,9 @@ export async function logout(client: AxiamClient): Promise<void> {
     // A later re-login as a different principal must not have
     // `actingTenant()` gate on the outgoing principal's reach.
     client.session.principalScope = undefined;
-    // §6.1 rules 6-10 (contract 1.51): forget an adopted device token too.
-    client.session.deviceAccessToken = undefined;
+    // §9 rule 8, §6.1: nothing of the session stays, whatever the server cleared.
+    client.session.forgetCredentials();
+    client.session.signedOut = true;
   }
 }
 
@@ -433,6 +420,7 @@ export async function authenticateDevice(client: AxiamClient): Promise<DeviceTok
       client.session.noCredentialsConfig(),
     );
     const accessToken = new Sensitive(response.data.access_token);
+    client.session.forgetCredentials();
     client.session.deviceAccessToken = accessToken;
     client.session.authenticated = true;
     // §6.1: a device token carries no LoginUserInfo. actingTenant() has

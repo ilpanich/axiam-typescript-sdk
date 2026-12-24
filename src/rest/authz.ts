@@ -7,7 +7,7 @@
 // interceptor on every call). No client-side cache (D-08) — plain stateless
 // async functions.
 
-import { mapHttpStatusToError, NetworkError, sanitizeAxiosError } from '../core/index.js';
+import { AxiamError, mapHttpStatusToError, NetworkError, sanitizeAxiosError } from '../core/index.js';
 import { memoKey } from '../core/decisionMemo.js';
 import { withRetry } from './retry.js';
 import type { AxiamClient } from './client.js';
@@ -131,6 +131,9 @@ function statusOf(err: unknown): number | undefined {
 }
 
 function mapAuthzError(err: unknown, action?: string, resourceId?: string): Error {
+  // Already in the §2 taxonomy (an interceptor's refusal, a failed refresh): not a transport
+  // failure, and not to be retried as one.
+  if (err instanceof AxiamError) return err;
   if (err && typeof err === 'object' && 'response' in err) {
     const response = (err as { response?: { status?: number; data?: { message?: string } } }).response;
     if (response?.status !== undefined) {

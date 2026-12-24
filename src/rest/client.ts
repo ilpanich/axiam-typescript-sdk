@@ -347,6 +347,8 @@ export class AxiamClient {
     // `clearActingTenant()` clone of it — closes together, exactly as the
     // Rust reference's `Arc<AxiamClientInner>` closes every handle over it.
     this.session.closed = true;
+    // §9 rule 8, §18.1 rule 3: a late refresh is discarded and no credential stays.
+    this.session.discardSession();
     this.decisionMemo.clear();
   }
 
@@ -377,7 +379,7 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/login` (§1, D-18). */
   login(email: string, password: string): Promise<LoginResult> {
-    return authMethods.login(this, email, password);
+    return this.session.changeCredentials(() => authMethods.login(this, email, password));
   }
 
   /**
@@ -399,7 +401,7 @@ export class AxiamClient {
    * `AuthError` without a refresh attempt.
    */
   authenticateDevice(): Promise<DeviceToken> {
-    return authMethods.authenticateDevice(this);
+    return this.session.changeCredentials(() => authMethods.authenticateDevice(this));
   }
 
   /**
@@ -415,7 +417,7 @@ export class AxiamClient {
    * that just failed to prove it holds the record.
    */
   loginOpaque(usernameOrEmail: string, password: string): Promise<LoginResult> {
-    return opaqueMethods.loginOpaque(this, usernameOrEmail, password);
+    return this.session.changeCredentials(() => opaqueMethods.loginOpaque(this, usernameOrEmail, password));
   }
 
   /**
@@ -466,7 +468,7 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/mfa/verify` (§1, D-18). Completes the two-phase flow started by login(). */
   verifyMfa(mfaToken: string, code: string): Promise<LoginResult> {
-    return authMethods.verifyMfa(this, mfaToken, code);
+    return this.session.changeCredentials(() => authMethods.verifyMfa(this, mfaToken, code));
   }
 
   /** `POST /api/v1/auth/refresh` (§1). Usually driven reactively by the response interceptor (D-07). */
@@ -476,7 +478,7 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/logout` (§1). Clears session csrf/auth state. */
   logout(): Promise<void> {
-    return authMethods.logout(this);
+    return this.session.changeCredentials(() => authMethods.logout(this));
   }
 
   /** `POST /api/v1/authz/check` (§1, FND-04). */
@@ -537,7 +539,7 @@ export class AxiamClient {
     stateToken: Sensitive<string> | string,
     response: WebauthnAuthenticationResponse | string,
   ): Promise<webauthnMethods.WebauthnLoginResult> {
-    return webauthnMethods.webauthnAuthenticateFinish(this, stateToken, response);
+    return this.session.changeCredentials(() => webauthnMethods.webauthnAuthenticateFinish(this, stateToken, response));
   }
 
   /** `POST .../authenticate/discoverable/start` (§24.1) — usernameless sign-in. */
@@ -552,7 +554,7 @@ export class AxiamClient {
     stateToken: Sensitive<string> | string,
     response: WebauthnAuthenticationResponse | string,
   ): Promise<webauthnMethods.WebauthnLoginResult> {
-    return webauthnMethods.webauthnDiscoverableFinish(this, stateToken, response);
+    return this.session.changeCredentials(() => webauthnMethods.webauthnDiscoverableFinish(this, stateToken, response));
   }
 
   /**
@@ -578,13 +580,13 @@ export class AxiamClient {
     credentialName: string,
     response: WebauthnRegistrationResponse | string,
   ): Promise<LoginResult> {
-    return webauthnMethods.webauthnSetupRegisterFinish(
+    return this.session.changeCredentials(() => webauthnMethods.webauthnSetupRegisterFinish(
       this,
       setupToken,
       stateToken,
       credentialName,
       response,
-    );
+    ));
   }
 
   // -------------------------------------------------------------------------
@@ -704,7 +706,7 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/mfa/setup/confirm` (§25.1) — finish it, completing the interrupted login. */
   mfaSetupConfirm(setupToken: Sensitive<string> | string, totpCode: string): Promise<LoginResult> {
-    return accountMethods.mfaSetupConfirm(this, setupToken, totpCode);
+    return this.session.changeCredentials(() => accountMethods.mfaSetupConfirm(this, setupToken, totpCode));
   }
 
   /** `POST /api/v1/auth/verify-email` (§25.1). */

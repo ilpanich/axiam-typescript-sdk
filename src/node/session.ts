@@ -81,16 +81,31 @@ export class NodeSession extends SharedSession {
   }
 
   /**
-   * Drives the actual `POST /api/v1/auth/refresh` HTTP call. Passed to this
-   * session's per-instance `refreshGuard` (inherited from SharedSession) by
-   * both REST's reactive interceptor (rest/interceptors.ts) and gRPC's
-   * callWithRefresh — since `refreshGuard` is scoped to THIS session
-   * instance (CR-02, D-13), both transports share exactly one in-flight
-   * refresh for this session regardless of which one triggers it, while
-   * remaining fully independent from any other session's guard.
+   * The `POST /api/v1/auth/refresh` call of this session's one shared refresh. It goes out on the
+   * jar-free agents with the jar's cookies set by hand: the cookie agent stores `Set-Cookie` as
+   * soon as a response arrives, and this one may turn out to be late (§9 rule 8). Its cookies
+   * enter the jar only if no login, logout or close has happened since it was sent.
    */
-  doRefresh = async (): Promise<void> => {
-    await this.axios.post('/api/v1/auth/refresh', this.buildRefreshBody());
+  override doRefresh = async (headers?: Record<string, string>): Promise<void> => {
+    const epoch = this.credentialEpoch;
+    const url = new URL(`${this.baseUrl.replace(/\/+$/, '')}/api/v1/auth/refresh`).toString();
+    const cookie = await this.#jar.getCookieString(url);
+    this.requireCurrent(epoch);
+    let setCookie: string[];
+    try {
+      const response = await this.axios.post('/api/v1/auth/refresh', this.buildRefreshBody(), {
+        ...this.noCredentialsConfig(),
+        headers: { ...headers, ...(cookie ? { Cookie: cookie } : {}) },
+      });
+      setCookie = response.headers['set-cookie'] ?? [];
+    } catch (err) {
+      this.requireCurrent(epoch);
+      throw err;
+    }
+    this.requireCurrent(epoch);
+    for (const header of setCookie) {
+      this.#jar.setCookieSync(header, url, { ignoreError: true });
+    }
     await this.tokenManager.syncFromJar();
     // A rotated access token may carry a new tenant_id/org_id — keep the
     // resolved refresh identifiers current for the next refresh.
@@ -100,6 +115,14 @@ export class NodeSession extends SharedSession {
     // still forwards a valid X-CSRF-Token (CR-01).
     await this.#syncCsrfFromJar();
   };
+
+  protected override async settleRefresh(): Promise<void> {}
+
+  override forgetCredentials(): void {
+    super.forgetCredentials();
+    this.#jar.removeAllCookiesSync();
+    this.tokenManager.clear();
+  }
 
   /**
    * Session-level hook (CR-01, D-05) invoked by rest/auth.ts after a
