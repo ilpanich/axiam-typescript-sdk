@@ -220,21 +220,18 @@ export class NodeSession extends SharedSession {
     if (!jar) throw new AuthError('the cookie jar could not be copied');
     const logoutUrl = this.#url(LOGOUT_PATH);
     const refreshUrl = this.#url(REFRESH_PATH);
-    const bearer = this.deviceAccessToken;
     const body = this.buildRefreshBody();
     let csrf = this.csrfToken;
     const headersFor = (url: string): Record<string, string> => {
-      const cookie = bearer ? '' : jar.getCookieStringSync(url);
       return {
         ...actingHeaders,
-        ...(bearer ? { Authorization: `Bearer ${bearer.expose()}` } : {}),
-        Cookie: cookie,
-        ...(!bearer && csrf ? { 'X-CSRF-Token': csrf } : {}),
+        Cookie: jar.getCookieStringSync(url),
+        ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
       };
     };
     return {
       inflight,
-      canSend: () => bearer !== undefined || isLive(this.#cookie(jar, this.baseUrl, ACCESS_COOKIE)),
+      canSend: () => isLive(this.#cookie(jar, this.baseUrl, ACCESS_COOKIE)),
       canRefresh: () => this.#cookie(jar, refreshUrl, REFRESH_COOKIE) !== undefined,
       absorb: (setCookie) => {
         this.#store(jar, setCookie, refreshUrl);

@@ -642,7 +642,9 @@ await device.management.serviceAccounts.list(); // adopted: carries Authorizatio
   `authenticateDevice()` again — one TLS handshake. A later `401` on the adopted token
   surfaces as `AuthError` without a refresh attempt, on REST and gRPC alike — gRPC calls
   send the device token too (not the cookie-jar-synced one) once it is adopted.
-- **Held until replaced.** `logout()` clears it; `refresh()` does not. Any later
+- **Held until replaced.** `logout()` discards it and sends nothing (the token names no session at
+  the server; the same holds for an adopted client-credentials token); `refresh()` does not clear
+  it. Any later
   session-establishing call replaces it with its own session: `login()`, `verifyMfa()`,
   `loginOpaque()`, a WebAuthn authentication, an SSO/federation completion,
   `loginClientCredentials({ adoptAsCredential: true })`, or another `authenticateDevice()`

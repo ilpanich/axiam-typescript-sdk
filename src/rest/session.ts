@@ -587,7 +587,11 @@ export class SharedSession {
    * @internal
    */
   async endSession(actingHeaders: Record<string, string> | undefined): Promise<void> {
+    // A device-certificate or client-credentials token names no session at the server: logout
+    // discards it and sends nothing (§6.1 rule 11).
+    const sessionless = this.bearerToken !== undefined;
     const detached = this.detach(actingHeaders);
+    if (sessionless) return;
     let refreshed = false;
     let failure: unknown;
     if (detached.inflight) {
