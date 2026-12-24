@@ -20,7 +20,11 @@ const tenantSlug = process.env.AXIAM_TENANT_SLUG ?? 'default';
 const orgSlug = process.env.AXIAM_ORG_SLUG ?? 'acme';
 
 async function main(): Promise<void> {
-  const session = createNodeSession({ baseUrl, tenantSlug, orgSlug });
+  // `preferStrongestKex` (CONTRACT.md §6.2) offers SecP384r1MLKEM1024 first; the
+  // gRPC channel built from this session inherits it. Off by default: it costs a
+  // larger first flight or one more round trip.
+  const preferStrongestKex = process.env.AXIAM_PREFER_STRONGEST_KEX === 'true';
+  const session = createNodeSession({ baseUrl, tenantSlug, orgSlug, preferStrongestKex });
 
   // A real caller authenticates first (e.g. session.axios.post('/api/v1/auth/login', ...))
   // so the cookie jar carries a valid axiam_access/axiam_refresh pair before
