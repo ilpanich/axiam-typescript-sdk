@@ -1222,8 +1222,10 @@ additionally needs an authz-capable client on the session (`authzClient`, satisf
 `AxiamClient.checkAccess`):
 
 ```typescript
+import express from 'express';
 import { AxiamClient } from 'axiam-sdk/rest';
 import { createNodeSession } from 'axiam-sdk/grpc';
+import { createOidcClient } from 'axiam-sdk/node';
 import {
   axiamMiddleware,
   fromParam,
@@ -1238,11 +1240,19 @@ const session = createNodeSession({
   tenantId: '…-uuid-…',
   expectedAudience: 'axiam:user',
 });
+// The decisions are asked by a signed-in client of its own: a SERVICE ACCOUNT with a role
+// granting `authz:check_as`. A client that never signed in fails every check closed.
+const serviceSession = createNodeSession({ baseUrl: 'https://iam.example.com', tenantId: '…-uuid-…' });
 const authzSession: AuthzVerifiableSession = {
   ...session,
-  // Adopts the SAME session, so the cookie jar/refresh guard is shared with axiamMiddleware.
-  authzClient: new AxiamClient({ baseUrl: 'https://iam.example.com', tenantId: '…-uuid-…' }, session),
+  authzClient: new AxiamClient({ baseUrl: 'https://iam.example.com', tenantId: '…-uuid-…' }, serviceSession),
 };
+// The grant issues no refresh token: sign in again before `expiresIn` runs out, as
+// examples/service-account.ts does.
+await createOidcClient(serviceSession, {
+  clientId: process.env.AXIAM_SA_CLIENT_ID!,
+  clientSecret: process.env.AXIAM_SA_CLIENT_SECRET!,
+}).loginClientCredentials({ adoptAsCredential: true });
 
 const app = express();
 app.use(axiamMiddleware(session));
@@ -1258,6 +1268,9 @@ app.get('/admin', requireRole(session, 'admin'), (_req, res) => res.json({ ok: t
 
 // OAuth2 scope check — what the client was granted, not what the user holds.
 app.get('/reports', requireScope(session, 'reports:read'), (_req, res) => res.json({ ok: true }));
+
+// Listen only now: a failed sign-in above stops the process first.
+app.listen(8080);
 ```
 
 **`requireRole` needs the `roles` scope (contract 1.68, §11.2 rule 11).** It reads the verified
