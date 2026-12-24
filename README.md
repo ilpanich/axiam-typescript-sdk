@@ -2739,6 +2739,7 @@ const receiver = new SsfReceiver(client, {
   accessTokenProvider: async () =>
     (await oidc.loginClientCredentials({ scope: 'ssf.manage' })).accessToken,
   // replayWindowMs defaults to (and may not go below) seven days; replayStore is pluggable.
+  // A SET older than that window, or dated more than 300 s ahead, is refused: sync the clock.
 });
 
 // Push (RFC 8935): verify, then answer 202 — or 400 {"err": …} on a refusal.
@@ -2749,6 +2750,9 @@ try {
   if (e instanceof SetRefusedError) res.status(400).json(setErrFromReason(e.reason));
   else throw e; // a NetworkError: the JWKS could not be fetched — not a verdict on the SET
 }
+
+// The default replay store is in memory: it forgets on restart and is per instance, so use a
+// persistent, shared one if you act on `session-revoked` or `credential-change`.
 
 // Poll (RFC 8936): acknowledge what you processed, refuse what failed, on the NEXT call.
 let ack: string[] = [];

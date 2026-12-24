@@ -29,6 +29,9 @@ const receiver = new SsfReceiver(client, {
   issuer: `${baseUrl}/t/${tenantId}`,
   audience: process.env.AXIAM_SSF_AUDIENCE ?? 'https://rp.example.com',
   jwksUri: `${baseUrl}/oauth2/jwks`,
+  // A SET older than the replay window (seven days) or dated more than 300 s
+  // ahead is refused, so keep this host's clock synchronized. The default replay
+  // store is in memory; pass `replayStore` to persist and share it.
   // A client-credentials token carrying ssf.manage, fetched per poll.
   accessTokenProvider: async () => (await oidc.loginClientCredentials({ scope: 'ssf.manage' })).accessToken,
 });

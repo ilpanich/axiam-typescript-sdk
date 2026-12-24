@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `acceptAnyTenantAudience: true`.
 - **UMA permission tokens are refused by the guards.** A UMA resource server sets
   `acceptPermissionTokens: true` and reads `identity.permissions`.
+- **The SSF receiver refuses old SETs.** A SET whose `iat` is older than the replay window, or
+  more than 300 s ahead of the clock, is `invalid_request`: keep the host clock synchronized. A
+  custom `ReplayStore` is now asked to keep a `jti` for the window plus 600 s.
 - **Types.** `expectedAudience` is `string | readonly string[]` on `AxiamClientOptions`,
   `VerifiableSession`, `AccessTokenExpectations` and `SharedSession`; code that *reads* it as a
   `string` needs a change.
@@ -31,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A guard with no expected audience admitted any access token of the tenant, whatever it was
   issued for (H-059).
 - A UMA permission token (RPT) was accepted as a sign-in.
+- A captured Security Event Token was accepted again once its replay window had passed (H-116).
 - The SSF receiver ignored the JWKS key's own `alg`: an Ed25519 key published with another
   algorithm, `""` or `null` verified a SET (CA-07). Access, ID and logout tokens already refused
   such a key.

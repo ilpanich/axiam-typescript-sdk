@@ -30,6 +30,8 @@ const BASE_URL = 'https://axiam-ssf.test';
 const ISSUER = 'https://iam.example.test/t/22222222-2222-4222-8222-222222222222';
 const AUDIENCE = 'https://rp.example.test';
 const JWKS_URI = `${BASE_URL}/oauth2/jwks`;
+/** A recent `iat`: a SET older than the replay window is refused (H-116). */
+const IAT = Math.floor(Date.now() / 1000) - 60;
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -63,11 +65,11 @@ function claims(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     iss: ISSUER,
     aud: AUDIENCE,
-    iat: 1_791_500_000,
+    iat: IAT,
     jti: randomUUID().replace(/-/g, ''),
     txn: 't-1',
     sub_id: { format: 'iss_sub', iss: ISSUER, sub: randomUUID() },
-    events: { [SSF_EVENT_TYPES.SESSION_REVOKED]: { event_timestamp: 1_791_500_000 } },
+    events: { [SSF_EVENT_TYPES.SESSION_REVOKED]: { event_timestamp: IAT } },
     ...extra,
   };
 }
@@ -120,12 +122,12 @@ describe('§32.8 receiver (1) — a SET signed by the JWKS key verifies into its
     const event = await receiver().verifySet(signSet(key, c));
     expect(event).toEqual({
       jti: c.jti,
-      iat: 1_791_500_000,
+      iat: IAT,
       iss: ISSUER,
       aud: AUDIENCE,
       txn: 't-1',
       eventType: SSF_EVENT_TYPES.SESSION_REVOKED,
-      event: { event_timestamp: 1_791_500_000 },
+      event: { event_timestamp: IAT },
       subId: c.sub_id,
     });
 
@@ -322,7 +324,7 @@ describe('§32.8 receiver (7) — an unknown kid costs one refetch, a second one
   it('1 fetch to prime, 2 after the first unknown kid, still 2 after the second; again after a minute', async () => {
     const key = generateKey();
     const counter = serveJwks([key.jwk]);
-    let now = 1_000_000;
+    let now = IAT * 1000;
     const r = receiver({}, () => now);
     await r.verifySet(signSet(key, claims()));
     expect(counter.hits).toBe(1);
@@ -347,7 +349,7 @@ describe('§32.8 receiver (7) — an unknown kid costs one refetch, a second one
         return up ? HttpResponse.json({ keys: [key.jwk] }) : new HttpResponse(null, { status: 503 });
       }),
     );
-    let now = 5_000_000;
+    let now = IAT * 1000;
     const r = receiver({}, () => now);
     const first = await r.verifySet(signSet(key, claims())).catch((e: unknown) => e);
     expect(first).toBeInstanceOf(NetworkError);
@@ -407,7 +409,7 @@ describe('§32.8 receiver (7) — an unknown kid costs one refetch, a second one
         return HttpResponse.json({ keys: served });
       }),
     );
-    let now = 20_000_000;
+    let now = IAT * 1000;
     const r = receiver({}, () => now);
     await r.verifySet(signSet(oldKey, claims()));
     expect(hits).toBe(1);
@@ -759,5 +761,72 @@ describe('discovery and push codes', () => {
       expect(setErrFromReason(reason)).toEqual({ err: code });
     }
     expect(setErrFromReason('invalid_key', 'why')).toEqual({ err: 'invalid_key', description: 'why' });
+  });
+});
+
+// ── contract 1.75, H-116 ── a SET has no `exp`, so its `iat` bounds its age.
+describe('§32.7 steps 8 and 9 — the age of a SET (H-116)', () => {
+  const T = 1_800_000_000; // the pinned wall clock, seconds
+  const WINDOW = MIN_REPLAY_WINDOW_MS / 1000;
+
+  function pinned(overrides: Partial<SsfReceiverConfig> = {}) {
+    const clock = { sec: T };
+    const now = () => clock.sec * 1000;
+    const r = receiver({ replayStore: new MemoryReplayStore(now), ...overrides }, now);
+    const key = generateKey();
+    serveJwks([key.jwk]);
+    return { r, clock, key };
+  }
+
+  it.each([
+    ['exactly one window old', T - WINDOW],
+    ['300 s ahead', T + 300],
+  ])('accepts an iat %s', async (_l, iat) => {
+    const { r, key } = pinned();
+    await expect(r.verifySet(signSet(key, claims({ iat })))).resolves.toMatchObject({ iat });
+  });
+
+  it.each([
+    ['one second older than the window', T - WINDOW - 1],
+    ['301 s ahead', T + 301],
+    ['of 1e300', 1e300],
+  ])('refuses an iat %s and records nothing', async (_l, iat) => {
+    const { r, key, clock } = pinned();
+    const jti = 'j-out-of-range';
+    expect(await reasonOf(r, signSet(key, claims({ iat, jti })))).toBe('invalid_request');
+    await expect(r.verifySet(signSet(key, claims({ iat: clock.sec, jti })))).resolves.toBeDefined();
+  });
+
+  it('refuses an iat of 1e400 without an error of another kind', async () => {
+    const { r, key } = pinned();
+    const body = JSON.stringify(claims({ iat: 0 })).replace('"iat":0', '"iat":1e400');
+    const input = `${b64({ alg: 'EdDSA', typ: 'secevent+jwt', kid: key.kid })}.${Buffer.from(body).toString('base64url')}`;
+    const set = `${input}.${sign(null, Buffer.from(input), key.privateKey).toString('base64url')}`;
+    expect(await reasonOf(r, set)).toBe('invalid_request');
+  });
+
+  it('a captured SET is never accepted again, whenever it is presented', async () => {
+    const { r, key, clock } = pinned();
+    const set = signSet(key, claims({ iat: T + 300 }));
+    await expect(r.verifySet(set)).resolves.toBeDefined();
+    for (const later of [1, WINDOW, WINDOW + 300]) {
+      clock.sec = T + later;
+      expect(await reasonOf(r, set)).toBe('replayed');
+    }
+    clock.sec = T + WINDOW + 301;
+    expect(await reasonOf(r, set)).toBe('invalid_request');
+  });
+
+  it('asks the store to keep the jti for the window plus 600 s', async () => {
+    const kept: number[] = [];
+    const { r, key } = pinned({
+      replayStore: { checkAndRecord: (_jti, ms) => (kept.push(ms), true) },
+    });
+    await r.verifySet(signSet(key, claims({ iat: T })));
+    expect(kept).toEqual([MIN_REPLAY_WINDOW_MS + 600_000]);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])('refuses a replay window of %s', (replayWindowMs) => {
+    expect(() => receiver({ replayWindowMs })).toThrow(ValidationError);
   });
 });
