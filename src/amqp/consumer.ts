@@ -53,8 +53,9 @@ export interface NonceStore {
 
 /**
  * Default in-memory nonce dedup store (NEW-4). Naturally bounded: each
- * entry expires after `ttlMs` (the caller passes 2x the freshness skew, so
- * a nonce can never still be "fresh" once its dedup entry has lapsed) and
+ * entry expires after `ttlMs` (the caller passes 2x the freshness skew plus
+ * a second, the window being closed at both ends, so a nonce can never still
+ * be "fresh" once its dedup entry has lapsed) and
  * expired entries are pruned opportunistically on each check — no
  * background timer and no unbounded growth under sustained traffic.
  *
@@ -207,7 +208,7 @@ function checkReplayProtection(
 ): 'key_version' | 'stale' | 'replay' | undefined {
   if ((body.key_version as number) < 2) return 'key_version';
   if (Math.abs(Date.now() - Date.parse(body.issued_at as string)) > skewMs) return 'stale';
-  if (nonceStore.checkAndRecord(body.nonce as string, skewMs * 2)) return 'replay';
+  if (nonceStore.checkAndRecord(body.nonce as string, skewMs * 2 + 1000)) return 'replay';
   return undefined;
 }
 

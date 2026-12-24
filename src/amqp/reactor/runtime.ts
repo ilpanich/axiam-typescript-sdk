@@ -224,7 +224,7 @@ export async function dispatchReactorDelivery(
   const event = verified.event;
 
   // The fourth §22.3 check: the nonce seen-set.
-  if (ctx.nonceStore.checkAndRecord(event.nonce, ctx.skewMs * 2)) {
+  if (ctx.nonceStore.checkAndRecord(event.nonce, ctx.skewMs * 2 + 1000)) {
     reject(channel, msg, ctx, 'replayed_nonce', 'reactor event nonce was already seen');
     return;
   }

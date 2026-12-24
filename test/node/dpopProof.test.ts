@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthError } from '../../src/core/index.js';
 import {
   accessTokenHash,
@@ -366,6 +366,23 @@ describe('§21.7.2 DPoP proof verification', () => {
   it('refuses malformed proofs without throwing something other than AuthError', async () => {
     for (const junk of ['', 'not-a-jwt', 'a.b', 'a.b.c.d', '!!!.###.$$$']) {
       await expect(verifyDpopProof(junk, base())).rejects.toThrow(AuthError);
+    }
+  });
+});
+
+describe('§21.7.2 DPoP jti retention', () => {
+  it('still refuses a proof presented again at the last accepted instant', async () => {
+    const { priv, jwk } = await ed25519();
+    const iat = 1_800_000_000;
+    const proof = await makeProof(priv, jwk, { claims: { iat } });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(iat * 1000);
+      await verifyDpopProof(proof, base());
+      vi.setSystemTime((iat + DPOP_IAT_LEEWAY_SEC) * 1000);
+      await expect(verifyDpopProof(proof, base())).rejects.toBeInstanceOf(AuthError);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

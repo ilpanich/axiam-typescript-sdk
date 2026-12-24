@@ -371,7 +371,8 @@ export async function verifyDpopProof(
   if (typeof jti !== 'string' || jti === '') {
     throw new AuthError('DPoP proof is missing a non-empty jti');
   }
-  if (!(await jtiStore.claim(jti, (iat + leewaySeconds) * 1000))) {
+  // One second past the window, which includes its far end.
+  if (!(await jtiStore.claim(jti, (iat + leewaySeconds + 1) * 1000))) {
     throw new AuthError('DPoP proof jti has already been used (replay)');
   }
 

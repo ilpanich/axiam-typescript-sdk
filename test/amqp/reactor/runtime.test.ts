@@ -7,7 +7,7 @@
 
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ConsumeMessage } from 'amqplib';
 import { signPayload } from '../../../src/amqp/hmac.js';
 import { InMemoryNonceStore } from '../../../src/amqp/consumer.js';
@@ -532,5 +532,25 @@ describe('§19 — telemetry labels come from the registry, not the wire', () =>
     );
 
     expect(events[0]!.pathTemplate).toBe('unknown_event');
+  });
+});
+
+describe('reactor nonce retention', () => {
+  it('still holds a nonce at the last instant its event would be accepted', async () => {
+    const issued = new Date('2026-01-01T12:00:00Z');
+    const channel = new RecordingChannel();
+    const { data } = signedEvent({ issuedAt: issued });
+    const { handler, calls } = counting(allow());
+    const ctx = context();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (const now of [issued.getTime() - ctx.skewMs, issued.getTime() + ctx.skewMs]) {
+        vi.setSystemTime(now);
+        await dispatchReactorDelivery(channel, makeMessage(data), ctx, handler);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(calls()).toBe(1);
   });
 });

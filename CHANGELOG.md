@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: replay stores
+
+- **AMQP and reactor nonces and DPoP `jti`s are kept one second longer**, so none is forgotten at
+  the last instant its message is still accepted. A caller's store is handed the later time.
+
 ### Fixed: sessions
 
 - **A §16 retry is not sent under another session**: it ends with `AuthError` (CONTRACT §9 rule 8).

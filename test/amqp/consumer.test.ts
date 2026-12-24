@@ -411,3 +411,24 @@ describe('amqp/consumer.ts source guards', () => {
     expect(requeueCommentCount).toBeGreaterThan(0);
   });
 });
+
+describe('amqp/consumer nonce retention', () => {
+  it('still holds a nonce at the last instant its message would be accepted', async () => {
+    const skewMs = 60_000;
+    const issued = Date.parse('2026-01-01T12:00:00Z');
+    const channel = new RecordingChannel();
+    const handler = vi.fn(async () => {});
+    const nonceStore = new InMemoryNonceStore();
+    const { data } = makeSignedBody({ issued_at: new Date(issued).toISOString() });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (const now of [issued - skewMs, issued + skewMs]) {
+        vi.setSystemTime(now);
+        await verifyAndDispatch(channel, makeMessage(data), SIGNING_KEY, handler, { ...OPTS, skewMs, nonceStore });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+});
