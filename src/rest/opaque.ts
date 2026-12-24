@@ -251,6 +251,7 @@ export async function loginOpaque(
 
   const wire = response.data as LoginSuccessResponseWire;
   client.session.authenticated = true;
+  client.session.adoptIdentity(wire.user);
   // CONTRACT 1.52 N4.4 (C-12): an OPAQUE login is one of the
   // session-establishing calls that REPLACES a previously-adopted device
   // credential. Without this, a client that had called authenticateDevice()

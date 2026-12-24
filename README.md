@@ -793,6 +793,12 @@ Tokens arrive exclusively via `httpOnly` `Set-Cookie` — no raw session token i
 exposed to application code. CSRF forwarding (cookie double-submit, CONTRACT.md §3) and
 single-flight refresh (CONTRACT.md §9) are handled automatically.
 
+In a browser the platform owns those cookies, their expiry included: the SDK neither reads nor
+keeps them, and sends the refresh cookie the browser still holds. The tenant and organization UUIDs a
+refresh needs come from the sign-in response (password, MFA, OPAQUE, passkey setup) and live as long
+as the client object. After a page reload, or after a passkey or federation sign-in, configure
+`tenantId` and `orgId`, or sign in again.
+
 ### Node — gRPC authz (`axiam-sdk/grpc`)
 
 ```typescript

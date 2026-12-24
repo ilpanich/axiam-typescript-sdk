@@ -204,6 +204,7 @@ export async function mfaSetupConfirm(
   );
 
   client.session.authenticated = true;
+  client.session.adoptIdentity(wire.user);
   await client.session.onAuthenticated?.();
 
   const user = userInfoFromWire(wire.user);

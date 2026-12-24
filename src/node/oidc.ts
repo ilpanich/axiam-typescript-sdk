@@ -1519,6 +1519,7 @@ export class OidcClient {
       );
 
       this.#session.authenticated = true;
+      this.#session.adoptIdentity();
       this.#forgetPreviousPrincipal();
       // Same post-login sync login()/verifyMfa() perform (CR-01/D-05): reads the
       // freshly-set axiam_csrf/axiam_access cookies out of the jar. A no-op on
@@ -3224,6 +3225,7 @@ export class OidcClient {
       const response = await this.#postJson<SsoLoginSuccessResponseWire>(url, body, fallbackMessage);
 
       this.#session.authenticated = true;
+      this.#session.adoptIdentity();
       this.#forgetPreviousPrincipal();
       await this.#session.onAuthenticated?.();
 

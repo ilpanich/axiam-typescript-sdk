@@ -267,6 +267,7 @@ export async function webauthnSetupRegisterFinish(
   );
 
   client.session.authenticated = true;
+  client.session.adoptIdentity(wire.user);
   // Mirrors mfaSetupConfirm/finishSignIn: syncs the Node persona's csrfToken
   // (and cached access token) out of the jar, so the first state-changing
   // call after this completion carries a valid X-CSRF-Token.
@@ -411,6 +412,7 @@ async function finishSignIn(
   );
 
   client.session.authenticated = true;
+  client.session.adoptIdentity();
   // CONTRACT 1.52 N4.4 (C-12): a WebAuthn authentication is one of the
   // session-establishing calls that REPLACES a previously-adopted device
   // credential. Without this, a client that had called authenticateDevice()

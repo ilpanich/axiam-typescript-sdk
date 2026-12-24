@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed: sessions
 
+- **Refresh in the browser persona works with a tenant or organization slug.** The refresh request
+  needs both UUIDs, and script cannot read the `httpOnly` access token, so a client configured with
+  slugs sent neither and `refresh` (asked for, or after a `401`) failed. They are now taken from the
+  sign-in response where it has them: password, MFA, MFA setup, OPAQUE and passkey setup.
+  A passkey or federation sign-in response names neither, and a page reload forgets them; configure
+  `tenantId` and `orgId` for those. On Node they still come from the access token and stay after its
+  cookie has expired.
+- **`logout()` and `close()` forget them**, and `refresh()` after a logout is `AuthError` without a
+  request.
 - **A §16 retry is not sent under another session**: it ends with `AuthError` (CONTRACT §9 rule 8).
 
 ### Upgrade notes

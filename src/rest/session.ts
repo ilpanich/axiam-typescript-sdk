@@ -308,6 +308,9 @@ export class SharedSession {
     if (this.#changing > 0) {
       return Promise.reject(new AuthError('the session is changing; the refresh was not sent'));
     }
+    if (this.signedOut) {
+      return Promise.reject(new AuthError('logged out; call login() first'));
+    }
     return this.refreshGuard(() => this.doRefresh(headers));
   }
 
@@ -358,8 +361,21 @@ export class SharedSession {
     await onTheWire?.catch(() => undefined);
   }
 
+  /**
+   * The tenant and organization `refresh` sends are the session's: taken from a sign-in's `user`
+   * object where the response has one (the only source in a browser, where script cannot read the
+   * `httpOnly` access token), else the configured UUIDs. `NodeSession` then fills in what the
+   * access token names. Called with nothing, it forgets the previous session's.
+   * @internal
+   */
+  adoptIdentity(user?: { tenant_id?: string; org_id?: string | null }): void {
+    this.resolvedTenantId = user?.tenant_id ?? this.tenantId;
+    this.resolvedOrgId = user?.org_id ?? this.orgId;
+  }
+
   /** Drop every session credential this object holds. `NodeSession` also empties its jar. @internal */
   forgetCredentials(): void {
+    this.adoptIdentity();
     this.csrfToken = undefined;
     this.deviceAccessToken = undefined;
   }
