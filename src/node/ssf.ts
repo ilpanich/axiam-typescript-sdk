@@ -600,6 +600,12 @@ export class SsfReceiver {
     if (!jwk) {
       throw new SetRefusedError('invalid_key', 'no key for the kid in the JWKS');
     }
+    // §12.4 rule 1 c (contract 1.75): the key decides the algorithm. Only an
+    // Ed25519 key with `alg` `EdDSA`, or no `alg` member, is usable; `""` and
+    // `null` are present and are not "no member".
+    if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || (jwk.alg !== undefined && jwk.alg !== 'EdDSA')) {
+      throw new SetRefusedError('invalid_key', 'the JWKS key is not an EdDSA key');
+    }
     // 5.
     let key: KeyObject;
     try {
@@ -610,7 +616,6 @@ export class SsfReceiver {
     let valid = false;
     try {
       valid =
-        key.asymmetricKeyType === 'ed25519' &&
         verifySignature(null, Buffer.from(`${parts[0]}.${parts[1]}`, 'ascii'), key, Buffer.from(parts[2]!, 'base64url'));
     } catch {
       valid = false;

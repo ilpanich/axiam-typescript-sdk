@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A guard with no expected audience admitted any access token of the tenant, whatever it was
   issued for (H-059).
 - A UMA permission token (RPT) was accepted as a sign-in.
+- The SSF receiver ignored the JWKS key's own `alg`: an Ed25519 key published with another
+  algorithm, `""` or `null` verified a SET (CA-07). Access, ID and logout tokens already refused
+  such a key.
 - `verifyAndDispatch` calls that pass no `nonceStore` now share one in-memory store, so a
   replayed delivery is refused. Before, each call built its own store and never saw a replay.
 - `verifyLogoutToken` clamps `clockSkewSec` to 0 to 60 seconds, as the ID-token path does. A
