@@ -11,7 +11,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { CookieJar } from 'tough-cookie';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthError } from '../../src/core/index.js';
+import { AuthError, Sensitive } from '../../src/core/index.js';
 import { __resetOpaqueModuleForTests, __setOpaqueModuleForTests } from '../../src/core/opaque.js';
 import { createOidcClient } from '../../src/node/oidc.js';
 import { createNodeClient, type NodeSession } from '../../src/node/session.js';
@@ -823,13 +823,67 @@ describe('row 18: polling loops', () => {
       kind === 'device'
         ? provider.deviceLogin({ configuration: document as never, tenantId: UUID, onUserCode: () => undefined, clock })
         : provider.cibaAwait(
-            { authReqId: 'r', expiresIn: 60, interval: 1, receivedAt: 0 } as never,
+            { authReqId: new Sensitive('r'), expiresIn: 60, interval: 1, receivedAt: 0 } as never,
             { configuration: document as never, tenantId: UUID, clock },
           );
 
     await expect(run).rejects.toBeInstanceOf(AuthError);
     expect(count('/oauth2/token')).toBe(0);
   });
+});
+
+describe.each(['device', 'ciba'])('row 18: a %s poll acts for the session it began under', (kind) => {
+  const run = async (when: 'waiting' | 'answered', change: 'login' | 'logout' | 'close') => {
+    const c = await signedIn();
+    const provider = createOidcClient(c.session as NodeSession, { clientId: 'app', clientSecret: 's' } as never);
+    let done = false;
+    let waits = 0;
+    const once = async () => {
+      if (done) return;
+      done = true;
+      if (change === 'login') await c.login('b@example.test', 'pw');
+      else if (change === 'logout') await c.logout();
+      else c.close();
+    };
+    const clock = {
+      now: () => 0,
+      sleep: async () => {
+        waits += 1;
+        if (waits > 4) throw new Error('the poll goes on');
+        if (when === 'waiting') await once();
+      },
+    };
+    const document = {
+      issuer: 'https://issuer.example.test',
+      token_endpoint: `${base}/oauth2/token`,
+      device_authorization_endpoint: `${base}/oauth2/device_authorization`,
+    };
+    script('/oauth2/device_authorization', (res) =>
+      send(res, 200, { device_code: 'd', user_code: 'u', verification_uri: 'https://v', expires_in: 60, interval: 1 }),
+    );
+    if (when === 'answered') script('/oauth2/token', 'hold');
+    else script('/oauth2/token', (res) => send(res, 400, { error: 'authorization_pending' }));
+    const outcome = settle(
+      kind === 'device'
+        ? provider.deviceLogin({ configuration: document as never, tenantId: UUID, onUserCode: () => undefined, clock })
+        : provider.cibaAwait({ authReqId: new Sensitive('r'), expiresIn: 60, interval: 1, receivedAt: 0 } as never, {
+            configuration: document as never,
+            tenantId: UUID,
+            clock,
+          }),
+    );
+    if (when === 'answered') {
+      const answer = await arrived('/oauth2/token');
+      await once();
+      answer((res) => send(res, 200, { access_token: 'late', token_type: 'Bearer', expires_in: 900 }));
+    }
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    expect(count('/oauth2/token')).toBe(when === 'waiting' ? 0 : 1);
+  };
+
+  it.each(['login', 'logout', 'close'] as const)('%s while it waits', (change) => run('waiting', change));
+  it.each(['login', 'logout', 'close'] as const)('%s before its answer', (change) => run('answered', change));
 });
 
 // -- gRPC and the browser persona ----------------------------------------------------------------

@@ -37,7 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sign-in, refresh and logout have a total deadline** (`requestTimeoutMs`) that covers the
   response body, so a server that trickles bytes no longer holds them open.
 - **`listAll` and manifest `plan`/`apply` stop** with `AuthError` before their next request when the
-  session changes; device and CIBA polling stop once the client is closed.
+  session changes. `deviceLogin` and `cibaAwait` are abandoned with `AuthError` at a login, logout
+  or `close()`; a client that signs in or out while it polls for something unrelated should poll on a
+  client of its own.
 - **The decision memo is cleared when a sign-in completes and after a successful refresh** (§17.1).
 - **After a logout**, `mfaEnroll`, `mfaConfirm` and WebAuthn registration are refused without a
   request too, and gRPC calls after `close()` are not sent.

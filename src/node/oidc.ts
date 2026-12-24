@@ -1972,7 +1972,7 @@ export class OidcClient {
    */
   async deviceLogin(params: DeviceLoginParams): Promise<OidcTokenSet> {
     const configuration = params.configuration ?? (await this.oidcDiscover());
-    const clock = params.clock ?? SYSTEM_CIBA_CLOCK;
+    const clock = this.#sessionClock(params.clock ?? SYSTEM_CIBA_CLOCK);
     const authorization = await this.deviceAuthorize({
       ...(params.scope !== undefined ? { scope: params.scope } : {}),
       ...(params.tenantId !== undefined ? { tenantId: params.tenantId } : {}),
@@ -2004,10 +2004,9 @@ export class OidcClient {
       }
 
       await clock.sleep(waitSecs * 1000);
-      this.#requireOpen();
 
       try {
-        return await this.#devicePoll(
+        const tokens = await this.#devicePoll(
           {
             deviceCode: authorization.deviceCode,
             ...(params.tenantId !== undefined ? { tenantId: params.tenantId } : {}),
@@ -2015,6 +2014,8 @@ export class OidcClient {
           },
           { deadline, clock },
         );
+        clock.check();
+        return tokens;
       } catch (err) {
         if (err instanceof OAuthProtocolError) {
           if (err.error === 'authorization_pending') {
@@ -2736,7 +2737,7 @@ export class OidcClient {
    * least once, never exactly once, and may not arrive at all (§33.7 rule 6).
    */
   async cibaAwait(initiated: CibaInitiateResponse, params: CibaAwaitParams = {}): Promise<OidcTokenSet> {
-    const clock = params.clock ?? SYSTEM_CIBA_CLOCK;
+    const clock = this.#sessionClock(params.clock ?? SYSTEM_CIBA_CLOCK);
     const configuration = params.configuration ?? (await this.oidcDiscover());
     const deadline = initiated.receivedAt + initiated.expiresIn * 1000;
     let interval = initiated.interval > 0 ? initiated.interval : DEFAULT_CIBA_INTERVAL_SECS;
@@ -2749,9 +2750,8 @@ export class OidcClient {
         );
       }
       await clock.sleep(waitMs);
-      this.#requireOpen();
       try {
-        return await this.#cibaPoll(
+        const tokens = await this.#cibaPoll(
           {
             authReqId: initiated.authReqId,
             configuration,
@@ -2759,6 +2759,8 @@ export class OidcClient {
           },
           { deadline, clock },
         );
+        clock.check();
+        return tokens;
       } catch (err) {
         if (err instanceof OAuthProtocolError) {
           if (err.error === 'authorization_pending' || err.error === 'rate_limit_exceeded') continue;
@@ -3149,10 +3151,28 @@ export class OidcClient {
   }
 
   /** Before each poll of a device or CIBA loop: a closed client sends no more. */
-  #requireOpen(): void {
-    if (this.#session.closed) {
-      throw new AuthError('the client was closed while polling');
-    }
+  /**
+   * `clock` for one device or CIBA loop, which acts for the session it began under: once that
+   * session changes, or the client is closed, every wait ends with `AuthError`, and so does the
+   * loop's result (§9 rule 10). The waits of a poll's own §16 retry go through it too.
+   */
+  #sessionClock<C extends { now(): number; sleep(ms: number): Promise<void> }>(
+    clock: C,
+  ): { now(): number; sleep(ms: number): Promise<void>; check(): void } {
+    const epoch = this.#session.credentialEpoch;
+    const check = (): void => {
+      if (this.#session.closed || this.#session.credentialEpoch !== epoch) {
+        throw new AuthError('the session changed, or the client was closed, while polling');
+      }
+    };
+    return {
+      now: () => clock.now(),
+      sleep: async (ms) => {
+        await clock.sleep(ms);
+        check();
+      },
+      check,
+    };
   }
 
   /** GET through the session transport, mapping failures onto the §2 taxonomy. */
