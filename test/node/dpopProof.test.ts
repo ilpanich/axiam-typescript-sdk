@@ -77,6 +77,24 @@ function spliceHeader(proof: string, header: Record<string, unknown>): string {
 const base = () => ({ httpMethod: METHOD, httpUri: URI, accessToken: TOKEN, jtiStore: store });
 
 describe('§21.7.2 DPoP proof verification', () => {
+  // §10.1 "Time claims" (contract 1.75) covers a proof too.
+  it.each([
+    ['nbf', -1],
+    ['exp', 253_402_300_800],
+    ['exp', 1e300],
+  ])('refuses a proof whose %s is %s', async (claim, value) => {
+    const { priv, jwk } = await ed25519();
+    await expect(verifyDpopProof(await makeProof(priv, jwk, { claims: { [claim]: value } }), base())).rejects.toBeInstanceOf(
+      AuthError,
+    );
+  });
+
+  it('accepts a fractional iat', async () => {
+    const { priv, jwk } = await ed25519();
+    const proof = await makeProof(priv, jwk, { claims: { iat: Math.floor(Date.now() / 1000) - 0.5 } });
+    await expect(verifyDpopProof(proof, base())).resolves.toBeTypeOf('string');
+  });
+
   // -------------------------------------------------------------------------
   // The happy path
   // -------------------------------------------------------------------------

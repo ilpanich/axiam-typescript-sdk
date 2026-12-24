@@ -2427,6 +2427,14 @@ export class OidcClient {
       if (typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ERR_JWKS_NO_MATCHING_KEY') {
         throw new AuthError('no JWKS key matches the logout token kid (unknown_kid)', 'unknown_kid');
       }
+      // Every other refusal of `jose` leaves as the typed failure; a time claim is `token_expired`.
+      const code = String((err as { code?: unknown } | null)?.code ?? '');
+      if (code === 'ERR_JWT_EXPIRED' || code === 'ERR_JWT_CLAIM_VALIDATION_FAILED') {
+        throw new AuthError('logout token has a time claim that does not hold (token_expired)', 'token_expired');
+      }
+      if (code.startsWith('ERR_J')) {
+        throw new AuthError('logout token signature verification failed');
+      }
       throw err;
     }
 
@@ -2460,11 +2468,11 @@ export class OidcClient {
 
     const nowSec = Math.floor(Date.now() / 1000);
     const skew = resolveClockSkewSec(this.#options.clockSkewSec);
-    if (typeof claims.exp !== 'number' || claims.exp + skew < nowSec) {
-      throw new AuthError('logout token has expired');
+    if (typeof claims.exp !== 'number' || Math.floor(claims.exp) + skew < nowSec) {
+      throw new AuthError('logout token has expired', 'token_expired');
     }
-    if (typeof claims.iat !== 'number' || claims.iat - skew > nowSec) {
-      throw new AuthError('logout token was issued in the future');
+    if (typeof claims.iat !== 'number' || Math.ceil(claims.iat) - skew > nowSec) {
+      throw new AuthError('logout token was issued in the future', 'token_expired');
     }
     if (nowSec - claims.iat > MAX_LOGOUT_TOKEN_AGE_SECS + skew) {
       throw new AuthError('logout token is too old to be a live delivery');

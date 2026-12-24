@@ -71,6 +71,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   larger value switched the issued-at and maximum-age checks off. When the option is unset, the
   skew on this path is now 60 seconds (it was 0).
 
+### Security
+
+- **Time claims are range-checked on every path** (access, ID and logout tokens, SETs, DPoP
+  proofs, permission entries): `exp`, `nbf` and `iat` are finite JSON numbers from 0 to
+  253402300799. A fraction is accepted and rounded so that the token never lives longer. A
+  refused logout token now raises `AuthError` (reason `token_expired` for a time claim), not the
+  `jose` error.
+
 ## [1.7.1] - 2026-12-22
 
 ### Changed

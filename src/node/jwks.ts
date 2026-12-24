@@ -28,7 +28,7 @@ import {
   assertPermissionToken,
   assertSubject,
   CLOCK_SKEW_LEEWAY_SEC,
-  hasFiniteTimeClaims,
+  hasValidTimeClaims,
 } from '../core/guardPolicy.js';
 import { sdkTlsOptions } from '../rest/pqKex.js';
 import {
@@ -856,7 +856,7 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       assertNoPurposeClaim(payload);
 
       // §10.1 rules 2 and 13.
-      assertFiniteTimeClaims(payload);
+      assertTimeClaims(payload);
       assertSubject(payload);
 
       // §10.1 rule 14: a permission token is not a sign-in.
@@ -888,7 +888,7 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       // no `exp` at all is accepted, which is exactly why this entry point
       // must never guard a route.
       const { payload } = await jwtVerify(token, jwks, { algorithms: ['EdDSA'] });
-      assertFiniteTimeClaims(payload);
+      assertTimeClaims(payload);
       return payload as unknown as AxiamClaims;
     },
 
@@ -930,19 +930,26 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       } catch (err) {
         throw mapJoseVerifyError(err);
       }
-      if (!hasFiniteTimeClaims(claims)) {
-        throw idTokenAuthError('token_expired', 'exp, iat or nbf is not finite');
-      }
-
       return checkIdTokenClaims(claims, { ...expectations, clockSkewSec: skew });
     },
   };
 }
 
-/** §10.1 rule 2: an `exp` of `1e400` would be a permanent credential. */
-function assertFiniteTimeClaims(payload: object): void {
-  if (!hasFiniteTimeClaims(payload)) {
-    throw new AuthError('token carries a time claim that is not finite (CONTRACT.md §10.1 rule 2)');
+/**
+ * §10.1 "Time claims": an `exp` of `1e300` would be a permanent credential. `jose` compares with
+ * the current whole second, so a fractional `exp` is rounded down and `nbf` up here.
+ */
+function assertTimeClaims(payload: object, clockSkewSec = CLOCK_SKEW_LEEWAY_SEC): void {
+  if (!hasValidTimeClaims(payload)) {
+    throw new AuthError('token carries an exp, nbf or iat that is not a valid time (CONTRACT.md §10.1)', 'token_expired');
+  }
+  const { exp, nbf } = payload as { exp?: number; nbf?: number };
+  const now = Math.floor(Date.now() / 1000);
+  if (exp !== undefined && Math.floor(exp) + clockSkewSec <= now) {
+    throw new AuthError('token has expired', 'token_expired');
+  }
+  if (nbf !== undefined && Math.ceil(nbf) - clockSkewSec > now) {
+    throw new AuthError('token is not yet valid', 'token_expired');
   }
 }
 

@@ -34,7 +34,7 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { importJWK, jwtVerify, type JWK } from 'jose';
-import { assertFiniteOption } from '../core/guardPolicy.js';
+import { assertFiniteOption, hasValidTimeClaims } from '../core/guardPolicy.js';
 import { AuthError } from '../core/index.js';
 
 /**
@@ -314,6 +314,11 @@ export async function verifyDpopProof(
     claims = result.payload as Record<string, unknown>;
   } catch (err) {
     throw new AuthError(`DPoP proof signature or claims are invalid: ${String(err)}`);
+  }
+
+  // §10.1 "Time claims", before anything compares a time.
+  if (!hasValidTimeClaims(claims)) {
+    throw new AuthError('DPoP proof carries an exp, nbf or iat that is not a valid time');
   }
 
   // Check 5 — htm.

@@ -797,6 +797,16 @@ describe('§32.7 steps 8 and 9 — the age of a SET (H-116)', () => {
     await expect(r.verifySet(signSet(key, claims({ iat: clock.sec, jti })))).resolves.toBeDefined();
   });
 
+  it.each([-1, 253_402_300_800, '1700000000', null])('refuses a SET whose nbf is %s', async (nbf) => {
+    const { r, key } = pinned();
+    expect(await reasonOf(r, signSet(key, claims({ iat: T, nbf })))).toBe('invalid_request');
+  });
+
+  it('accepts a fractional iat', async () => {
+    const { r, key } = pinned();
+    await expect(r.verifySet(signSet(key, claims({ iat: T - 0.5 })))).resolves.toMatchObject({ iat: T - 0.5 });
+  });
+
   it('refuses an iat of 1e400 without an error of another kind', async () => {
     const { r, key } = pinned();
     const body = JSON.stringify(claims({ iat: 0 })).replace('"iat":0', '"iat":1e400');

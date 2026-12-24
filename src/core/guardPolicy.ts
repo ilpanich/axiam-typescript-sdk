@@ -84,11 +84,12 @@ function parsePermission(value: unknown): AxiamPermission | undefined {
     !UUID.test(resource_id) ||
     !Array.isArray(resource_scopes) ||
     !resource_scopes.every((s): s is string => typeof s === 'string') ||
-    !Number.isInteger(exp)
+    !isNumericDate(exp)
   ) {
     return undefined;
   }
-  return { resourceId: resource_id, resourceScopes: [...resource_scopes], exp: exp as number };
+  // Whole seconds, rounded so that the entry never lives longer than it says.
+  return { resourceId: resource_id, resourceScopes: [...resource_scopes], exp: Math.floor(exp) };
 }
 
 /** Whether `entry` is still in force, with rule 7's leeway. */
@@ -144,10 +145,23 @@ export function assertSubject(payload: object): void {
   }
 }
 
-/** Whether each of `exp`, `iat` and `nbf` that is a number is a finite one (`1e400` decodes to Infinity). */
-export function hasFiniteTimeClaims(payload: object): boolean {
+/** The last second of the year 9999: the largest time claim read. */
+export const MAX_TIME_CLAIM = 253_402_300_799;
+
+/**
+ * §10.1 "Time claims": a finite JSON number from 0 to {@link MAX_TIME_CLAIM}. RFC 7519 allows a
+ * fraction. NaN and the infinities fail both comparisons (`1e400` decodes to Infinity).
+ */
+export function isNumericDate(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && value <= MAX_TIME_CLAIM;
+}
+
+/** Whether each of `exp`, `nbf` and `iat` that is present is a {@link isNumericDate}. */
+export function hasValidTimeClaims(payload: object): boolean {
   const claims = payload as Record<string, unknown>;
-  return ['exp', 'iat', 'nbf'].every((name) => typeof claims[name] !== 'number' || Number.isFinite(claims[name]));
+  return ['exp', 'nbf', 'iat'].every(
+    (name) => !Object.prototype.hasOwnProperty.call(claims, name) || isNumericDate(claims[name]),
+  );
 }
 
 /**

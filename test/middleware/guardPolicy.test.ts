@@ -185,7 +185,9 @@ const MALFORMED: Array<[string, unknown]> = [
   ['a non-UUID id', [{ ...entry, resource_id: 'x' }]],
   ['non-string scopes', [{ ...entry, resource_scopes: [1] }]],
   ['no exp', [{ resource_id: RESOURCE, resource_scopes: [] }]],
-  ['a fractional exp', [{ ...entry, exp: 1.5 }]],
+  ['a negative exp', [{ ...entry, exp: -1 }]],
+  ['an exp past the year 9999', [{ ...entry, exp: 253_402_300_800 }]],
+  ['a string exp', [{ ...entry, exp: '1700000000' }]],
   ['a null entry', [null]],
 ];
 
@@ -205,6 +207,12 @@ describe('rule 14: a permission token is not a sign-in', () => {
   });
 
   const optIn = () => session({ expectedAudience: 'axiam:user', acceptPermissionTokens: true });
+
+  it('accepts a fractional entry exp and rounds it down (RFC 7519)', async () => {
+    const exp = now() + 600;
+    const identity = await authenticateRequest(optIn(), await sign({ permissions: [{ ...entry, exp: exp + 0.5 }] }));
+    expect(identity.permissions).toEqual([{ resourceId: RESOURCE, resourceScopes: ['read'], exp }]);
+  });
 
   it('with the opt-in admits a well-formed list and shows it on the identity', async () => {
     const identity = await authenticateRequest(optIn(), await sign({ permissions: [entry], roles: ['admin'], scope: 'admin' }));

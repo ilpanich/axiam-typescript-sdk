@@ -22,6 +22,7 @@
 
 import { createPublicKey, verify as verifySignature, type KeyObject } from 'node:crypto';
 import type { AxiosResponse } from 'axios';
+import { hasValidTimeClaims } from '../core/guardPolicy.js';
 import { AuthError, AxiamError, mapHttpStatusToError, NetworkError } from '../core/index.js';
 import type { SsfUnjudgedCategory } from '../core/telemetry.js';
 import type { Sensitive } from '../core/index.js';
@@ -656,8 +657,9 @@ export class SsfReceiver {
     if (typeof jti !== 'string' || jti === '') {
       throw new SetRefusedError('invalid_request', 'no jti');
     }
-    if (typeof claims.iat !== 'number' || !Number.isFinite(claims.iat)) {
-      throw new SetRefusedError('invalid_request', 'no numeric iat');
+    // §10.1 "Time claims": also an `nbf`, though a SET has none of its own.
+    if (typeof claims.iat !== 'number' || !hasValidTimeClaims(claims)) {
+      throw new SetRefusedError('invalid_request', 'no numeric iat, or a time claim out of range');
     }
     // H-116: a SET has no `exp`, so without this a captured one is accepted
     // again once its `jti` is forgotten.

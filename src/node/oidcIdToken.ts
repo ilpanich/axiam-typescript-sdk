@@ -16,6 +16,7 @@
 
 import { timingSafeEqual } from 'node:crypto';
 import { AuthError, type IdTokenFailureReason } from '../core/index.js';
+import { hasValidTimeClaims } from '../core/guardPolicy.js';
 
 /**
  * The decoded, **already-validated** ID-token claim set carried by
@@ -187,6 +188,11 @@ export function checkIdTokenClaims(
     );
   }
 
+  // §10.1 "Time claims": the range is checked before anything compares a time.
+  if (!hasValidTimeClaims(claims)) {
+    throw idTokenAuthError('token_expired', 'exp, iat or nbf is not a valid time');
+  }
+
   // Rule 5 — exp must be in the future, iat must not be in the future, nbf is
   // honored when present; all within `skew` seconds. `exp` is treated as
   // REQUIRED: a token with no expiry could never satisfy "exp must be in the
@@ -194,16 +200,16 @@ export function checkIdTokenClaims(
   if (typeof claims.exp !== 'number') {
     throw idTokenAuthError('token_expired', 'exp claim is missing or not a number');
   }
-  if (claims.exp + skew <= nowSec) {
+  if (Math.floor(claims.exp) + skew <= nowSec) {
     throw idTokenAuthError('token_expired', 'exp is in the past');
   }
   if (typeof claims.iat !== 'number') {
     throw idTokenAuthError('token_expired', 'iat claim is missing or not a number');
   }
-  if (claims.iat - skew > nowSec) {
+  if (Math.ceil(claims.iat) - skew > nowSec) {
     throw idTokenAuthError('token_expired', 'iat is in the future');
   }
-  if (typeof claims.nbf === 'number' && claims.nbf - skew > nowSec) {
+  if (typeof claims.nbf === 'number' && Math.ceil(claims.nbf) - skew > nowSec) {
     throw idTokenAuthError('token_expired', 'nbf is in the future');
   }
 
