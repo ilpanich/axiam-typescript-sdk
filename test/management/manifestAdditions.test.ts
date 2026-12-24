@@ -574,3 +574,77 @@ describe('§27.6.1 — apply(m) then plan(m) converges with every addition (rule
     expect(isConverged(plan)).toBe(true);
   });
 });
+
+describe('§27.6 rule 2 — a resource is identified by its name within a parent', () => {
+  const PARENT_A = '10000000-0000-4000-8000-00000000000a';
+  const PARENT_B = '10000000-0000-4000-8000-00000000000b';
+  const DOOR_A = '20000000-0000-4000-8000-00000000000a';
+  const DOOR_B = '20000000-0000-4000-8000-00000000000b';
+  const site = (key: string) => ({ key, name: `site-${key}`, resourceType: 'site' });
+
+  it('matches the child of the declared parent', async () => {
+    const server = mockServer();
+    mountReads(server, {
+      resources: [
+        resourceJson(PARENT_A, 'site-a', null),
+        resourceJson(PARENT_B, 'site-b', null),
+        resourceJson(DOOR_A, 'door', PARENT_A),
+        resourceJson(DOOR_B, 'door', PARENT_B),
+      ],
+    });
+    const updated: string[] = [];
+    server.use(
+      http.put(`${BASE_URL}/api/v1/resources/:id`, ({ params }) => {
+        updated.push(String(params.id));
+        return HttpResponse.json(resourceJson(DOOR_B, 'door', PARENT_B));
+      }),
+    );
+    const report = await managementClient().manifest.apply({
+      resources: [site('a'), site('b'), { key: 'door', name: 'door', resourceType: 'gate', parent: 'b' }],
+    });
+    expect(isComplete(report)).toBe(true);
+    expect(updated).toEqual([DOOR_B]);
+  });
+
+  it('creates a root, and the child of a new parent, whose name is held elsewhere', async () => {
+    const server = mockServer();
+    mountReads(server, { resources: [resourceJson(DOOR_A, 'door', PARENT_A)] });
+    const plan = await managementClient().manifest.plan({
+      resources: [
+        { key: 'root', name: 'door', resourceType: 'site' },
+        site('n'),
+        { key: 'child', name: 'door', resourceType: 'site', parent: 'n' },
+      ],
+    });
+    expect(Object.fromEntries(plan.actions.map((a) => [a.key, a.change]))).toEqual({
+      root: 'create',
+      n: 'create',
+      child: 'create',
+    });
+  });
+
+  it('refuses two server resources with one name under one parent, before any write', async () => {
+    const server = mockServer();
+    mountReads(server, {
+      resources: [
+        resourceJson(PARENT_A, 'site-a', null),
+        resourceJson(DOOR_A, 'door', PARENT_A),
+        resourceJson(DOOR_B, 'door', PARENT_A),
+      ],
+    });
+    let wrote = false;
+    server.use(
+      http.all(`${BASE_URL}/api/v1/*`, ({ request }) => {
+        if (request.method === 'GET') return undefined;
+        wrote = true;
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    const manifest: ManagementManifest = {
+      resources: [site('a'), { key: 'door', name: 'door', resourceType: 'gate', parent: 'a' }],
+    };
+    await expect(managementClient().manifest.plan(manifest)).rejects.toThrow(/matches 2 existing resources/);
+    await expect(managementClient().manifest.apply(manifest)).rejects.toThrow(/matches 2 existing resources/);
+    expect(wrote).toBe(false);
+  });
+});

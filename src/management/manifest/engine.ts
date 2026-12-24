@@ -357,11 +357,20 @@ export class ManifestApi {
       const parentId = spec.parent ? resolved.resources.get(spec.parent) : undefined;
       // A child whose parent is itself pending cannot already exist, so
       // matching it against a root of the same name would be wrong.
-      const existing = parentPending
-        ? undefined
-        : snapshot.resources.find(
+      const sameName = parentPending
+        ? []
+        : snapshot.resources.filter(
             (r) => r.name === spec.name && (r.parent_id ?? undefined) === parentId,
           );
+      // §27.6 rule 2: the identity is a name within a parent, and the server does
+      // not enforce it. Picking one would reconcile an arbitrary resource.
+      if (sameName.length > 1) {
+        throw new NetworkError(
+          `resource ${JSON.stringify(spec.name)} (manifest key ${JSON.stringify(spec.key)}) matches ` +
+            `${sameName.length} existing resources under the same parent`,
+        );
+      }
+      const existing = sameName[0];
       const summary = `resource ${JSON.stringify(spec.name)} (${spec.resourceType})`;
       if (existing) {
         resolved.resources.set(spec.key, existing.id);
