@@ -67,7 +67,8 @@ export type IdTokenFailureReason =
   | 'invalid_issuer'
   | 'invalid_audience'
   | 'token_expired'
-  | 'nonce_mismatch';
+  | 'nonce_mismatch'
+  | 'id_token_missing';
 
 /**
  * An RFC 6749 protocol error returned by an `/oauth2/*` endpoint as an

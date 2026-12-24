@@ -1590,7 +1590,8 @@ contain the `client_id` (with `azp` required when there are multiple audiences);
 `nbf` must hold within at most 60 s of clock skew; and the `nonce` claim must match the
 `oidcBegin` nonce (constant-time). Any failure raises `AuthError` with a stable
 `reason` code — `invalid_alg`, `unknown_kid`, `invalid_signature`, `invalid_issuer`,
-`invalid_audience`, `token_expired`, `nonce_mismatch` — and **discards the entire token set**;
+`invalid_audience`, `token_expired`, `nonce_mismatch`, `id_token_missing` (a code exchange
+answered without an `id_token`) — and **discards the entire token set**;
 the access and refresh tokens from that response never reach the caller. There is no option
 to disable or skip this.
 

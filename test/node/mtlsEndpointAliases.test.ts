@@ -51,6 +51,13 @@ const NONCE = 'the-request-nonce';
 const CODE = 'authorization-code-value';
 
 const server = createServer();
+// A code exchange answered without an id_token is refused (§12), so the recorder's answer has one.
+let exchangeKey: Awaited<ReturnType<typeof generateSigningKey>>;
+let exchangeIdToken: string;
+beforeAll(async () => {
+  exchangeKey = await generateSigningKey('rp-kid-recorder');
+  exchangeIdToken = await signIdToken(exchangeKey, { nonce: NONCE });
+});
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
@@ -79,7 +86,7 @@ function recorder(): { hits: string[]; handlers: ReturnType<typeof http.post>[] 
     if (path === '/oauth2/par') return { request_uri: 'urn:ietf:params:oauth:request_uri:x', expires_in: 60 };
     if (path === '/oauth2/introspect') return { active: true };
     if (path === '/oauth2/revoke') return {};
-    return tokenResponse();
+    return tokenResponse({ id_token: exchangeIdToken });
   };
   const handlers = paths.flatMap((path) =>
     [BASE_URL, MTLS_BASE_URL].map((origin) =>
@@ -94,7 +101,7 @@ function recorder(): { hits: string[]; handlers: ReturnType<typeof http.post>[] 
 
 function setup(state: OidcMockState, document = withAliases()) {
   const { hits, handlers } = recorder();
-  server.use(discoveryHandler(state, document), ...handlers);
+  server.use(discoveryHandler(state, document), jwksHandler(state, [exchangeKey.jwk]), ...handlers);
   return hits;
 }
 

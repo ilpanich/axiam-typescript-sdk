@@ -1145,6 +1145,11 @@ export class OidcClient {
     this.#appendClientSecret(form);
 
     const wire = await this.#postToken(configuration, form, params.tenantId);
+    // This exchange asked for openid: an answer without an id_token would skip the signature,
+    // audience and nonce checks (§12.4), so none of it is used.
+    if (!wire.id_token) {
+      throw idTokenAuthError('id_token_missing', 'the code exchange returned no id_token');
+    }
     return this.#toTokenSet(wire, configuration, params.nonce);
   }
 
