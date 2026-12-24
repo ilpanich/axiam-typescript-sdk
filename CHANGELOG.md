@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security: a password or single-use proof is sent once, and writes follow no redirect
+
+- **A request with `current_password`, a TOTP code, a WebAuthn or setup state token, a provider-link
+  `state` or a reset or verification token is not replayed after a `401`** and starts no refresh. In
+  Node, an access token known to be expired is refreshed before it is sent.
+  Upgrade note: the `401` from these calls now reaches the caller.
+- **No redirect is followed for any request other than `GET` or `HEAD`** (Node), whatever the host.
+  A `307`/`308` used to send the request, body included, again.
+  Upgrade note: give the client the final base URL.
+- **`logout()` with an adopted device-certificate or client-credentials token discards it, sends
+  nothing and succeeds.**
+
 ### Security: a bearer credential is adopted as a login
 
 - **`loginClientCredentials({ adoptAsCredential: true })` and `authenticateDevice()` replace the session

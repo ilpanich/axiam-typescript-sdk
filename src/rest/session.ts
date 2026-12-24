@@ -534,6 +534,11 @@ export class SharedSession {
     void response;
   }
 
+  /** Whether the access token is known to be gone without a request. A browser cannot tell. @internal */
+  accessGone(): boolean {
+    return false;
+  }
+
   /** End the session here: forget it, and hand back what a logout needs. @internal */
   detach(actingHeaders: Record<string, string> | undefined): Detached {
     const inflight = this.inflightRefresh;

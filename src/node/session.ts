@@ -212,6 +212,11 @@ export class NodeSession extends SharedSession {
     return jar.getCookiesSync(url).find((c) => c.key === name)?.value;
   }
 
+  /** @internal */
+  override accessGone(): boolean {
+    return !isLive(this.#cookie(this.#jar, this.baseUrl, ACCESS_COOKIE));
+  }
+
   protected override detachCredentials(
     inflight: Promise<string[]> | undefined,
     actingHeaders: Record<string, string> | undefined,

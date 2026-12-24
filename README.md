@@ -48,7 +48,7 @@ namespaces) and regenerated the §27 layer.
 
 | Clause | What it does here |
 |---|---|
-| (a) own-account step-up (§5.2 rule 4) | `users.update` carries `current_password` as a `Sensitive<string>` (required by the server when you change your **own** email). `users.deleteMfaMethod(userId, methodId, currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional `Sensitive<string>`: given, the body is exactly `{"current_password": …}`; not given, no body and no `Content-Type`. `mfaConfirm(totpCode, currentPassword?)` and `webauthnRegisterFinish(…, currentPassword?)` gain an optional trailing argument, omitted from the body when not given. A request carrying a password is **not replayed by the §9 refresh guard** after its `401` (every wrong attempt counts against the lockout policy): the `401` is an `AuthError` at once — refresh and call again yourself if it was the session. |
+| (a) own-account step-up (§5.2 rule 4) | `users.update` carries `current_password` as a `Sensitive<string>` (required by the server when you change your **own** email). `users.deleteMfaMethod(userId, methodId, currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional `Sensitive<string>`: given, the body is exactly `{"current_password": …}`; not given, no body and no `Content-Type`. `mfaConfirm(totpCode, currentPassword?)` and `webauthnRegisterFinish(…, currentPassword?)` gain an optional trailing argument, omitted from the body when not given. A request carrying a password or a single-use proof (a TOTP code, a WebAuthn or setup state token, a link `state`, a reset token) is **not replayed by the §9 refresh guard** after its `401` (every wrong attempt counts against the lockout policy): the `401` is an `AuthError` at once — refresh and call again yourself if it was the session. In Node an access token known to be expired is refreshed before such a request is sent. No redirect is followed for any request other than `GET` or `HEAD` (Node; a browser follows redirects itself). |
 | (b) account-lock reports | `users.listLockReports(status?, page)` / `listLockReportsAll`, `users.getLockReport(id)`, `users.resolveLockReport(id, { outcome, resolution_note? })`; `AccountLockReport`, `UnlockRequest`, `UnlockResponse`, and the open enums `AccountLockReportStatus`, `UnlockOutcome`. `users.update` / `users.unlock` answer `409` (`ConflictError`) while a report is open. |
 | (c) provider linking (§38) | see "Linking a sign-in provider" below; `users.inviteProviderLink(userId, { federation_config_id })` is generated. |
 | (d) role sources | `users.listRoles` answers `UserRoleAssignment[]` — every `RoleAssignment` member plus `source` (open enum `"direct"` \| `"group"`), `group_id?`, `group_name?`. **Source-breaking** for code that named `RoleAssignment[]` as this call's type. |
@@ -94,8 +94,8 @@ show(`Linked ${result.link.externalAccount}`); // alreadyLinked: true is a succe
   the `{ raw, hashed }` pair `nativeNonce()` (`axiam-sdk/node`) returns, or a raw nonce you made
   with the platform's CSPRNG (React Native). Sign in with Apple is linkable only this way
   (`linkableInBrowser: false`).
-- **No retry** on any status (rule 12); the three requests that carry `currentPassword` are not
-  replayed by the §9 guard either. Errors: `400` `ValidationError` (a `NetworkError`), `401`
+- **No retry** on any status (rule 12), and `start`, `complete`, `unlink` and the native link are
+  not replayed by the §9 guard either; only `listMyProviderLinks` is. Errors: `400` `ValidationError` (a `NetworkError`), `401`
   `AuthError`, `403` `AuthzError`, `404` `NotFoundError`, `409` `ConflictError` (an `AuthzError`:
   linked to another account, or the last way in), `429` `NetworkError`.
 - `currentPassword`, `invitationToken`, `idToken`, `nonce` and `code` accept `Sensitive<string>`
@@ -1396,7 +1396,7 @@ const oidc = createOidcClient(session, {
 | `oidcRefresh({ refreshToken, scope?, tenantId?, configuration? })` | `POST /oauth2/token?tenant_id=…` | `grant_type=refresh_token`, under the §9 single-flight guard. **Distinct from `AxiamClient.refresh()`**, which drives the cookie-session path |
 | `loginClientCredentials({ scope?, tenantId?, adoptAsCredential?, configuration? })` | `POST /oauth2/token?tenant_id=…` | Service-account M2M login; no `openid` scope, no ID token. `adoptAsCredential: true` uses the token as the session's bearer credential |
 | `introspect({ token, tokenTypeHint?, tenantId?, configuration? })` | `POST /oauth2/introspect?tenant_id=…` | RFC 7662; requires a `clientSecret` |
-| `revoke({ token, tokenTypeHint?, tenantId?, configuration? })` | `POST /oauth2/revoke?tenant_id=…` | RFC 7009; returns `void` and is **idempotent** — a `200` for an unknown token is success |
+| `revoke({ token, tokenTypeHint?, tenantId?, configuration? })` | `POST /oauth2/revoke?tenant_id=…` | RFC 7009; returns `void` and is **idempotent** — a `200` for an unknown token is success. |
 | `ssoStart({ federationConfigId, redirectUri, tenantId?/tenantSlug?, orgId?/orgSlug? })` | `POST /api/v1/auth/federation/oidc/start` | Upstream-IdP SSO step 1; returns `{ authorizeUrl, state, expiresInSecs }` |
 | `ssoComplete({ state, code })` | `POST /api/v1/auth/federation/oidc/callback` | Step 2; the session arrives as `Set-Cookie`, so it needs the cookie-jar-backed Node session |
 | `ssoProviders({ orgId?/orgSlug?, tenantId?/tenantSlug? })` | `GET /api/v1/auth/federation/providers` | Which "Sign in with X" buttons to render. Identifiers go in the **query string**, not a body. An **empty list is a success** — see below |

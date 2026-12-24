@@ -63,6 +63,26 @@ export const SKIP_REFRESH = [
  */
 export const NO_REFRESH_REPLAY = 'axiamNoRefreshReplay';
 
+/** The body members that are the current password or a single-use proof. */
+const SENT_ONCE_MEMBERS = ['current_password', 'totp_code', 'state_token', 'setup_token', 'state', 'token'];
+
+/**
+ * Whether a request body carries the current password or a single-use proof (contract 1.74,
+ * §38.1 rule 12): such a request is sent once, and its `401` starts no refresh. `data` is the
+ * object before serialization or the JSON string after it.
+ */
+export function isSentOnce(data: unknown): boolean {
+  let body = data;
+  if (typeof body === 'string') {
+    try {
+      body = JSON.parse(body) as unknown;
+    } catch {
+      return false; // a form body: the /oauth2 endpoints are never refreshed
+    }
+  }
+  return typeof body === 'object' && body !== null && SENT_ONCE_MEMBERS.some((member) => member in body);
+}
+
 /** A request config carrying {@link NO_REFRESH_REPLAY}, to spread into a call's own config. */
 export function noRefreshReplay(): AxiosRequestConfig {
   return { [NO_REFRESH_REPLAY]: true } as AxiosRequestConfig;
@@ -131,7 +151,9 @@ export function installRefreshInterceptor(axiosInstance: AxiosInstance, session:
       const status = error.response.status;
       const url = originalRequest.url ?? '';
       const isSkipRefresh =
-        SKIP_REFRESH.some((skipUrl) => url.includes(skipUrl)) || originalRequest[NO_REFRESH_REPLAY] === true;
+        SKIP_REFRESH.some((skipUrl) => url.includes(skipUrl)) ||
+        originalRequest[NO_REFRESH_REPLAY] === true ||
+        isSentOnce(originalRequest.data);
       // §6.1 rule 6 (contract 1.51): a device token has no refresh token
       // behind it. A later 401 on it is AuthError, never a refresh attempt —
       // there is nothing the §9 guard could spend, and the recovery path is
@@ -351,8 +373,29 @@ export function installSessionEpochInterceptor(axiosInstance: AxiosInstance, ses
   });
 }
 
+/**
+ * No redirect is followed for a request other than `GET` or `HEAD`, whatever the host: a `307` or
+ * `308` would send the body, a password included, again. (Node; a browser follows by itself.)
+ *
+ * A request that is {@link isSentOnce} and whose access token is known to be gone is preceded by
+ * the refresh, since it cannot be replayed after one.
+ */
+function installWriteInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
+  axiosInstance.interceptors.request.use(async (config) => {
+    const method = (config.method ?? 'get').toLowerCase();
+    if (method !== 'get' && method !== 'head') config.maxRedirects = 0;
+    if (session.authenticated && session.bearerToken === undefined && isSentOnce(config.data) && session.accessGone()) {
+      // A failed refresh is left to the request's own answer.
+      await session.refreshShared().catch(() => undefined);
+    }
+    return config;
+  });
+}
+
 /** Install the CSRF, reactive single-flight refresh, and §6.1 device-token interceptors. */
 export function installInterceptors(axiosInstance: AxiosInstance, session: SharedSession): void {
+  // Registered first, so run last: request interceptors run in reverse order.
+  installWriteInterceptor(axiosInstance, session);
   installCsrfInterceptor(axiosInstance, session);
   installResponseCommitInterceptor(axiosInstance, session);
   installRefreshInterceptor(axiosInstance, session);

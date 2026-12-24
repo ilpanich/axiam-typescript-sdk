@@ -70,10 +70,11 @@ describe('mfaConfirm — current_password (§5.2 rule 4)', () => {
     assertNoFragment(exhaustiveErrorRenderings(err), password, 'mfaConfirm error');
   });
 
-  it('a 401 without it still enters the §9 guard', async () => {
+  it('a 401 without it is not replayed either: the TOTP code is single-use', async () => {
     mount(MFA_CONFIRM, 401, { message: 'expired' });
     await expect(client().mfaConfirm('123456')).rejects.toBeInstanceOf(AuthError);
-    expect(refreshes).toBe(1);
+    expect(refreshes).toBe(0);
+    expect(bodies).toHaveLength(1);
   });
 });
 

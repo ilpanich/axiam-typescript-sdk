@@ -319,9 +319,9 @@ describe('§38.5 test 4 — link_errors_mapped_once', () => {
         if (row.also) expect(err, `${op.name} ${row.status}`).toBeInstanceOf(row.also);
         // No §16 retry on any status.
         expect(seen.filter((s) => s.path === op.path), `${op.name} ${row.status}`).toHaveLength(1);
-        // The requests carrying current_password are exempt from the §9
-        // guard: no refresh at all. The others may try one (refused here).
-        if (row.status === 401) expect(refreshes, op.name).toBe(op.stepUp ? 0 : 1);
+        // Only the list enters the §9 guard (refused here): the others carry a
+        // password or the single-use link state, or are sent once (rule 12).
+        if (row.status === 401) expect(refreshes, op.name).toBe(op.method === 'get' ? 1 : 0);
         else expect(refreshes, op.name).toBe(0);
         server.resetHandlers();
         seen = [];
@@ -330,7 +330,7 @@ describe('§38.5 test 4 — link_errors_mapped_once', () => {
     });
   }
 
-  it('a 401 on complete or list enters the §9 guard (no password rides on them)', async () => {
+  it('a 401 on complete is the answer: the link state is single-use, so no refresh and no replay', async () => {
     let calls = 0;
     server.use(
       http.post(`${BASE_URL}${LINKS}/complete`, () => {
@@ -344,10 +344,9 @@ describe('§38.5 test 4 — link_errors_mapped_once', () => {
         return HttpResponse.json({});
       }),
     );
-    const result = await client().completeProviderLink('s1', freshSecret());
-    expect(result.alreadyLinked).toBe(false);
-    expect(refreshes).toBe(1);
-    expect(calls).toBe(2);
+    await expect(client().completeProviderLink('s1', freshSecret())).rejects.toBeInstanceOf(AuthError);
+    expect(refreshes).toBe(0);
+    expect(calls).toBe(1);
   });
 
   it('a transport failure is a NetworkError, sent once', async () => {
