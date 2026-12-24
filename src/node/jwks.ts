@@ -590,7 +590,11 @@ class JwksCache {
     }
     // Entries are taken one by one: a JWK object with a string `kty` counts even if jose cannot
     // use it (it is skipped at lookup); anything else is dropped rather than refusing the set.
-    const usable = (doc.keys as unknown[]).filter(isJwk);
+    // §12.4 rule 1: a key whose `alg` is present and is not a string is dropped here, so that
+    // nothing rests on how `jose` reads it.
+    const usable = (doc.keys as unknown[])
+      .filter(isJwk)
+      .filter((k) => !Object.prototype.hasOwnProperty.call(k, 'alg') || typeof (k as { alg: unknown }).alg === 'string');
     const resolver = this.jose.createLocalJWKSet({ keys: usable } as Parameters<JoseModule['createLocalJWKSet']>[0]);
     this.#resolver = resolver;
     const etag = res.headers.get('etag');

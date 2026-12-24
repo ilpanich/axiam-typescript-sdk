@@ -79,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **A JWKS key whose `alg` is present and not a string** is dropped before `jose` sees the set.
 - **A manifest with two roles, groups, users or service accounts of one natural name** is refused
   before any request, naming both keys.
 - **An ID token needs a non-empty string `sub`** (reason `invalid_signature`), and a logout
