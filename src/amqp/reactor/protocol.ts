@@ -33,7 +33,8 @@
 // it is not optional.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { assertSigningKey, assertSkew, signPayload, verifyPayload } from '../hmac.js';
+import { assertSigningKey, assertSkew } from '../guards.js';
+import { signPayload, verifyPayload } from '../hmac.js';
 import { eventSpec, type ReactorEventSpec } from './registry.js';
 
 /** Topic exchange every reactor event is published to (§22.1). */

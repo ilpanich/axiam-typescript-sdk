@@ -37,7 +37,7 @@ import {
   verifyEvent,
   type ReactorEvent,
 } from './protocol.js';
-import { assertSigningKey, assertSkew } from '../hmac.js';
+import { assertSigningKey, assertSkew } from '../guards.js';
 import { REACTOR_EVENTS, eventSpec, type ReactorMode } from './registry.js';
 
 /** Telemetry operation name for one reactor dispatch (§19.1). */

@@ -28,7 +28,8 @@
 import amqp from 'amqplib';
 import type { Channel, ConsumeMessage } from 'amqplib';
 import type { Sensitive } from '../core/index.js';
-import { assertSigningKey, assertSkew, decodeUtf8Strict, verifyPayload } from './hmac.js';
+import { assertSigningKey, assertSkew } from './guards.js';
+import { decodeUtf8Strict, verifyPayload } from './hmac.js';
 import { buildAmqpConnectOptions, type AmqpTlsOptions } from './transport.js';
 
 /**
