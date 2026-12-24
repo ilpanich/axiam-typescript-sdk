@@ -107,6 +107,10 @@ export interface RoleSpec {
  * - an **object** — `role` (a role key), and optionally `resource` (a
  *   resource key) and `inherit` (defaulting to `true`).
  *
+ * One subject may bind one role several times, once per resource and once
+ * tenant-wide. For a role a subject's `roles` names, the listed scopes are the
+ * complete list: `apply` unassigns it from any other (contract 1.75).
+ *
  * Both forms are manifest-local keys, resolved to server UUIDs by `plan`
  * exactly like every other cross-reference. A plain string is not sugar for
  * `{ role }` in the sense of being converted to it — it IS one, for every

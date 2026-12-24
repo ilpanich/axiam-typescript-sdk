@@ -224,7 +224,7 @@ describe('§27.6.1 item 2 — the two-shape role binding', () => {
     expect(sentBody).toMatchObject({ group_id: GROUP_ID, resource_id: SITE1_ID });
   });
 
-  it('a changed binding is unassign then assign, and keeps tenant_scope', async () => {
+  it('a changed inherit is unassign then assign, and keeps tenant_scope', async () => {
     const server = mockServer();
     const scopeTenant = 'aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa';
     mountReads(server, {
@@ -258,7 +258,7 @@ describe('§27.6.1 item 2 — the two-shape role binding', () => {
           key: 'ann',
           username: 'ann',
           email: 'ann@example.com',
-          roles: [{ role: 'concierge', resource: 's2' }],
+          roles: [{ role: 'concierge', resource: 's1', inherit: false }],
         },
       ],
     };
@@ -274,7 +274,8 @@ describe('§27.6.1 item 2 — the two-shape role binding', () => {
     expect(writeLog[0]!.method).toBe('DELETE');
     expect(writeLog[0]!.url).toContain(SITE1_ID);
     expect(writeLog[1]!.method).toBe('POST');
-    expect((writeLog[1]!.body as { resource_id: string; tenant_scope: string[] }).resource_id).toBe(SITE2_ID);
+    expect((writeLog[1]!.body as { resource_id: string; inherit: boolean }).resource_id).toBe(SITE1_ID);
+    expect((writeLog[1]!.body as { inherit: boolean }).inherit).toBe(false);
     expect((writeLog[1]!.body as { tenant_scope: string[] }).tenant_scope).toEqual([scopeTenant]);
   });
 
@@ -292,7 +293,7 @@ describe('§27.6.1 item 2 — the two-shape role binding', () => {
       http.post(`${BASE_URL}/api/v1/roles/:id/users`, async ({ request }) => {
         const body = (await request.json()) as { resource_id?: string };
         posts.push(body);
-        if (body.resource_id === SITE2_ID) {
+        if (posts.length === 1) {
           return HttpResponse.json({ error: 'conflict' }, { status: 409 });
         }
         return new HttpResponse(null, { status: 204 });
@@ -310,7 +311,7 @@ describe('§27.6.1 item 2 — the two-shape role binding', () => {
           key: 'ann',
           username: 'ann',
           email: 'ann@example.com',
-          roles: [{ role: 'concierge', resource: 's2' }],
+          roles: [{ role: 'concierge', resource: 's1' }],
         },
       ],
     };
@@ -321,14 +322,14 @@ describe('§27.6.1 item 2 — the two-shape role binding', () => {
     expect(f).toBeDefined();
     expect(f!.action.target).toBe('user-role');
 
-    // Two POSTs: the failed one at s2, then the restore at s1.
+    // Two POSTs: the failed one, then the restore of the previous binding.
     expect(posts).toHaveLength(2);
-    expect((posts[0] as { resource_id: string }).resource_id).toBe(SITE2_ID);
+    expect(posts[0]).not.toHaveProperty('inherit');
     expect((posts[1] as { resource_id: string }).resource_id).toBe(SITE1_ID);
     expect((posts[1] as { inherit: boolean }).inherit).toBe(false);
   });
 
-  it('one role bound twice to one subject is refused with no wire call (plain + scoped)', async () => {
+  it('one role bound twice to one subject is refused with no wire call on one scope (tenant-wide twice)', async () => {
     const server = mockServer();
     let reached = 0;
     server.use(http.all(`${BASE_URL}/*`, () => {
@@ -345,7 +346,7 @@ describe('§27.6.1 item 2 — the two-shape role binding', () => {
             key: 'ann',
             username: 'ann',
             email: 'ann@example.com',
-            roles: ['concierge', { role: 'concierge', resource: 's1' }],
+            roles: ['concierge', 'concierge'],
           },
         ],
       }),
@@ -427,7 +428,7 @@ describe('§27.6.1 item 2 — the two-shape role binding', () => {
     expect(plan.actions.find((a) => a.target === 'user-role')?.change).toBe('create');
   });
 
-  it('a plain binding over an existing resource-scoped assignment is an Update', async () => {
+  it('a plain binding over an existing resource-scoped assignment is a Create and a Remove', async () => {
     const server = mockServer();
     mountReads(server, {
       roles: [roleJson()],
@@ -441,8 +442,8 @@ describe('§27.6.1 item 2 — the two-shape role binding', () => {
         { key: 'ann', username: 'ann', email: 'ann@example.com', roles: ['concierge'] },
       ],
     });
-    const binding = plan.actions.find((a) => a.target === 'user-role')!;
-    expect(binding.change).toBe('update');
+    const changes = plan.actions.filter((a) => a.target === 'user-role').map((a) => a.change);
+    expect(changes).toEqual(['create', 'remove']);
   });
 });
 

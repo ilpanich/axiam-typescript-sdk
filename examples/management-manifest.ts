@@ -71,6 +71,13 @@ const desired = defineManifest({
       email: 'alice@example.com',
       initialPassword: new Sensitive('correct horse battery staple'),
       groups: ['staff'],
+      // One role on several scopes (contract 1.75, needs a 1.75 server). The
+      // listed scopes are the complete list for this user and role: apply
+      // removes an assignment of `contractor` on any other scope.
+      roles: [
+        { role: 'contractor', resource: 'workspace', inherit: false },
+        { role: 'contractor', resource: 'documents' },
+      ],
     },
   ],
 });
@@ -132,9 +139,10 @@ actions that would reconcile it.
 
 Four things worth knowing before you point this at a real tenant:
 
- 1. Nothing is ever deleted. A manifest is usually a SUBSET of a tenant's
-    truth; pruning would turn "make sure these roles exist" into "delete the
-    other forty". There is no prune option, on purpose.
+ 1. No subject, role or resource is ever deleted, and there is no prune
+    option. The one thing apply takes away is a role assignment: for a user and
+    role the manifest names, one on a scope it does not list. Read the plan's
+    \`remove\` actions before applying.
 
  2. A field the manifest does not state is never a difference, so this is safe
     against a tenant that also holds hand-made state.

@@ -3127,9 +3127,10 @@ time, rather than on the first `plan` against production.
 `username`, a role's `name`, a scope's `name` within its resource — and returns the ordered
 actions that would reconcile the tenant.
 
-- **Nothing is ever deleted.** A manifest is usually a *subset* of a tenant's truth, and a
-  prune would turn "make sure these three roles exist" into "delete the other forty". There
-  is no prune option, deliberately.
+- **No subject, role or resource is ever deleted.** A manifest is usually a *subset* of a
+  tenant's truth, and a prune would turn "make sure these three roles exist" into "delete the
+  other forty". There is no prune option, deliberately. The one thing `apply` takes away is a
+  role assignment: see "One role on several scopes" below.
 - **A field the manifest does not state is never a difference**, so `apply` is safe against
   a tenant that also holds hand-made state.
 - **Applying twice converges**: the second plan is all `no-change`. That is what makes
@@ -3173,13 +3174,28 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
 - **`resources[].metadata`** drifts by JSON equality of the whole object, independent of
   key order, never a key-by-key merge; an unstated `metadata` is silent, and a stated
   `{}` matches what the server holds for none.
-- **A role binding takes either shape** — a plain key (as before 1.51) or
-  `{ role, resource?, inherit? }`. `inherit` reaches the wire only as `false`. Changing a
-  binding's resource or `inherit` is `unassign` then `assign` (there is no update
-  endpoint); the server's existing `tenant_scope` carries across unchanged, and a failed
-  re-assign restores the previous binding, reporting both outcomes as a `'rebind-failed'`
-  step. One role bound twice to one subject — plain and scoped combined — is refused
-  before any request; so is a global role bound here with `inherit: false`.
+- **A role binding takes either shape** — a plain key (tenant-wide) or
+  `{ role, resource?, inherit? }`. `inherit` reaches the wire only as `false`. A global role bound
+  here with `inherit: false` is refused before any request.
+- **One role on several scopes** (contract 1.75). The same role may be listed for one subject at
+  several resources, tenant-wide included: `roles: ['concierge', { role: 'concierge', resource:
+  'site1' }]`. Only the same resource (or tenant-wide) twice is refused. **For a subject and role
+  the manifest names, the listed scopes are the complete list: `apply` removes (unassigns) an
+  assignment of that role on a scope the manifest does not list.** Run `plan` first and read the
+  `remove` actions. A role the subject holds and `roles[]` does not name is left alone, and so is a
+  subject with no `roles`.
+  - Moving a role is a `create` and a `remove`, and the new assignment is made first, so nothing
+    both states give is lost in between. If the unassign fails, both remain and the message says
+    which; run `apply` again.
+  - A changed `inherit` on one scope is `unassign` then `assign`; a failed re-assign restores the
+    previous binding and reports both outcomes as a `'rebind-failed'` step.
+  - A new assignment carries the `tenant_scope` the subject's other assignments of that role share.
+    When they differ, `plan` throws `ValidationError`: make that one with `roles.assignTo*`. A role
+    the subject does not hold yet is assigned without one, which in an organization's scope reaches
+    every tenant of the organization.
+  - **Moving a role or giving it a second scope needs an AXIAM server that implements contract
+    1.75.** An older server answers `409` to the `create`; `apply` stops there, unassigns nothing,
+    and the subject keeps what it had.
 - **`serviceAccounts`** reconciles by `name`, which the server does not enforce as unique —
   `plan()` fails client-side, before any write, if more than one existing account matches.
   Only `description` is reconciled by `Update`.

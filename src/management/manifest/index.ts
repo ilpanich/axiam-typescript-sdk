@@ -38,11 +38,13 @@
  * **A field the manifest does not state is never a difference.** That is what
  * makes `apply` safe against a tenant that also holds hand-made state.
  *
- * **Nothing is ever deleted.** §27.6 rule 4 forbids deleting without an
- * explicit per-namespace opt-in; this SDK offers no such opt-in at all, so a
- * manifest that omits an existing role leaves it alone. A manifest is usually
- * a *subset* of a tenant's truth, and a prune would turn "make sure these
- * three roles exist" into "delete the other forty".
+ * **No subject, role or resource is ever deleted.** §27.6 rule 4 forbids
+ * deleting without an explicit per-namespace opt-in; this SDK offers no such
+ * opt-in at all, so a manifest that omits an existing role leaves it alone. A
+ * manifest is usually a *subset* of a tenant's truth, and a prune would turn
+ * "make sure these three roles exist" into "delete the other forty". The one
+ * exception (contract 1.75): for a subject and role the manifest names, the
+ * listed scopes are the complete list, and `apply` unassigns any other.
  *
  * **There is no transaction.** See {@link ApplyReport}.
  */

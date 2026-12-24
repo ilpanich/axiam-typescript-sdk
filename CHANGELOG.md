@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The SSF receiver refuses old SETs.** A SET whose `iat` is older than the replay window, or
   more than 300 s ahead of the clock, is `invalid_request`: keep the host clock synchronized. A
   custom `ReplayStore` is now asked to keep a `jti` for the window plus 600 s.
+- **`apply` removes role assignments.** For a subject and role a manifest names, the listed scopes
+  are the complete list: an assignment of that role on any other resource (or tenant-wide) is
+  unassigned. Run `plan` first and read the `remove` actions. Roles a subject's `roles` does not
+  name are untouched.
+- **Manifest moves need an AXIAM server that implements contract 1.75.** Against an older one, the
+  `create` of a second scope answers `409`, `apply` stops and nothing is unassigned. Do not take
+  this SDK version before the server is upgraded if a manifest moves a role.
+- **Types (manifest).** `Change` gains `'remove'` and `StepOutcome` gains `{ status: 'removed' }`;
+  exhaustive matches need a branch.
 - **Types.** `expectedAudience` is `string | readonly string[]` on `AxiamClientOptions`,
   `VerifiableSession`, `AccessTokenExpectations` and `SharedSession`; code that *reads* it as a
   `string` needs a change.
@@ -34,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `acceptAnyTenantAudience`, `acceptPermissionTokens`, several values for `expectedAudience`,
   `AxiamIdentity.permissions` and the type `AxiamPermission`.
+- Contract 1.75 §27.6.1: a manifest binds one role to one subject on several resources and
+  tenant-wide; `plan` reads every assignment, creates before it removes, and carries `tenant_scope`.
 - Contract 1.75 §6.2 rule 7: `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` are offered after
   `X25519MLKEM768`, on Node with OpenSSL 3.5 or newer. `negotiatedKeyExchangeGroup()` now answers
   `undefined` for a hybrid connection, because Node cannot say which of the three it used.

@@ -13,8 +13,12 @@ import {
   type RoleBinding,
 } from './spec.js';
 
-/** What reconciling one spec would do. */
-export type Change = 'create' | 'update' | 'no-change';
+/**
+ * What reconciling one spec would do. `remove` exists for role bindings only:
+ * an assignment of a role the manifest names, on a scope it does not list
+ * (§27.6.1, contract 1.75).
+ */
+export type Change = 'create' | 'update' | 'remove' | 'no-change';
 
 /** Which part of the manifest an action came from. */
 export type Target =
@@ -103,6 +107,10 @@ export type StepOutcome =
   | {
       /** The step ran and the thing was updated. */
       status: 'updated';
+    }
+  | {
+      /** The step ran and the role assignment is gone. */
+      status: 'removed';
     }
   | {
       /** A no-op step; nothing was sent. */
@@ -211,7 +219,7 @@ export function isComplete(report: ApplyReport): boolean {
 /** How many steps actually changed something. */
 export function changedCount(report: ApplyReport): number {
   return report.steps.filter(
-    (s) => s.outcome.status === 'created' || s.outcome.status === 'updated',
+    (s) => ['created', 'updated', 'removed'].includes(s.outcome.status),
   ).length;
 }
 
@@ -277,15 +285,14 @@ export function validate(manifest: ManagementManifest): void {
   /**
    * §27.6.1 item 2: validate one subject's `roles[]` — every binding names a
    * declared role and (when scoped) a declared resource, the subject holds
-   * each role at most once across BOTH shapes combined (the server keys
-   * assignments on `(subject, role)` with no resource component — a
-   * manifest that binds one role to one subject twice, plain-and-scoped
-   * included, describes a state the server cannot hold), and a global role
-   * is never bound here with `inherit: false` (the server refuses it with
-   * `400`; §27.6.1's MAY to check it client-side).
+   * each role at most once per scope (the server keys an assignment on
+   * `(subject, role, resource)`, tenant-wide being a scope of its own, whatever
+   * `inherit` says), and a global role is never bound here with
+   * `inherit: false` (the server refuses it with `400`; §27.6.1's MAY to check
+   * it client-side).
    */
   function checkRoleBindings(kind: string, subjectKey: string, bindings: RoleBinding[]): void {
-    const seenRoles = new Set<string>();
+    const seen = new Set<string>();
     for (const binding of bindings) {
       const role = roleKeyOf(binding);
       const resource = resourceKeyOf(binding);
@@ -298,13 +305,15 @@ export function validate(manifest: ManagementManifest): void {
           `${kind} ${q(subjectKey)}'s binding of role ${q(role)} names resource ${q(resource)}, which no resource declares`,
         );
       }
-      if (seenRoles.has(role)) {
+      const scope = resource === undefined ? 'tenant-wide' : `on ${q(resource)}`;
+      const triple = JSON.stringify([role, resource ?? null]);
+      if (seen.has(triple)) {
         problems.push(
-          `${kind} ${q(subjectKey)} is assigned role ${q(role)} more than once (plain and/or resource-scoped) — ` +
-            'the server holds at most one assignment per (subject, role)',
+          `${kind} ${q(subjectKey)} is assigned role ${q(role)} ${scope} more than once — ` +
+            'the server holds at most one assignment per (subject, role, resource)',
         );
       }
-      seenRoles.add(role);
+      seen.add(triple);
       if (!inheritOf(binding) && roleIsGlobal.get(role) === true) {
         problems.push(
           `${kind} ${q(subjectKey)} binds global role ${q(role)} with inherit: false, which the server refuses ` +
