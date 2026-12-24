@@ -366,6 +366,24 @@ describe('amqp/consumer verifyAndDispatch NEW-4 replay protection (CONTRACT.md Â
     expect(channel.nackCalls).toMatchObject([{ allUpTo: false, requeue: false }]);
   });
 
+  it('two default consumers of two queues both handle one signed message, and each refuses it a second time', async () => {
+    const { data } = makeSignedBody({ nonce: randomUUID() });
+    const channels = [new RecordingChannel(), new RecordingChannel()];
+    const handlers = channels.map(() => vi.fn(async () => {}));
+
+    for (let round = 0; round < 2; round += 1) {
+      for (const [i, channel] of channels.entries()) {
+        await verifyAndDispatch(channel, makeMessage(data), SIGNING_KEY, handlers[i]!, OPTS);
+      }
+    }
+
+    for (const [i, channel] of channels.entries()) {
+      expect(handlers[i]).toHaveBeenCalledTimes(1);
+      expect(channel.acked).toHaveLength(1);
+      expect(channel.nackCalls).toMatchObject([{ allUpTo: false, requeue: false }]);
+    }
+  });
+
   it('valid v2 body (key_version 2, fresh nonce, fresh issued_at): accepted and hmac_signature stripped', async () => {
     const { data } = makeSignedBody();
     const msg = makeMessage(data);

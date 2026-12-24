@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The default nonce store of `verifyAndDispatch` is per channel**, not one for the process: a
+  second consumer of the same event no longer discards it as a replay. If several channels consume
+  one queue through `verifyAndDispatch`, pass them one `nonceStore`.
 - A guard with no expected audience admitted any access token of the tenant, whatever it was
   issued for (H-059).
 - A UMA permission token (RPT) was accepted as a sign-in.

@@ -84,10 +84,21 @@ export class InMemoryNonceStore implements NonceStore {
 }
 
 /**
- * The store a {@link verifyAndDispatch} call without its own `nonceStore` uses:
- * one for the whole process, so a replay across calls is still noticed.
+ * The stores {@link verifyAndDispatch} calls without their own `nonceStore` use: one per channel,
+ * so a replay across calls is still noticed, and two consumers of two queues in one process do
+ * not take each other's deliveries for replays (CONTRACT.md §8). Consumers of one queue on
+ * several channels need one `nonceStore` passed to all of them.
  */
-const defaultNonceStore = new InMemoryNonceStore();
+const defaultNonceStores = new WeakMap<ConsumeChannel, InMemoryNonceStore>();
+
+function defaultNonceStore(channel: ConsumeChannel): InMemoryNonceStore {
+  let store = defaultNonceStores.get(channel);
+  if (store === undefined) {
+    store = new InMemoryNonceStore();
+    defaultNonceStores.set(channel, store);
+  }
+  return store;
+}
 
 /** The two signed event types an event consumer can be configured for (CONTRACT.md §8 step 2c, D-9). */
 export type EventType = 'AuthzRequest' | 'AuditEventMessage';
@@ -246,8 +257,9 @@ export interface ConsumeOptions {
   /**
    * Nonce replay-dedup store (NEW-4). `consume()` creates one store for every
    * delivery on its connection. `verifyAndDispatch` calls that omit it share
-   * one process-wide `InMemoryNonceStore`; pass a durable store to keep dedup
-   * across restarts or processes.
+   * one `InMemoryNonceStore` per channel; pass one store when several channels
+   * consume one queue, and a durable store to keep dedup across restarts or
+   * processes.
    */
   nonceStore?: NonceStore;
   /**
@@ -468,7 +480,7 @@ export async function verifyAndDispatch(
   // replay — three ADDITIONAL gates over bytes already verified; the nonce is
   // recorded only when all of them pass.
   const skewMs = options.skewMs ?? DEFAULT_REPLAY_SKEW_MS;
-  const nonceStore = options.nonceStore ?? defaultNonceStore;
+  const nonceStore = options.nonceStore ?? defaultNonceStore(channel);
   const gate = checkReplayProtection(body, skewMs, nonceStore);
   if (gate !== undefined) {
     refuse(gate);
