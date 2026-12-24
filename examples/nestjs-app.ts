@@ -26,17 +26,20 @@ import {
 } from 'axiam-sdk/nestjs';
 
 const baseUrl = process.env.AXIAM_BASE_URL ?? 'https://localhost:8443';
-const tenantSlug = process.env.AXIAM_TENANT_SLUG ?? 'default';
+// The tenant UUID: the guard compares it with the token's `tenant_id` claim.
+const tenantId = process.env.AXIAM_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
+// What a token must be issued for: 'axiam:user' for people, 'axiam:m2m' for machines.
+const expectedAudience = process.env.AXIAM_AUDIENCE ?? 'axiam:user';
 
 // `axiamMiddleware` (CONTRACT.md §10) still does the actual token
 // extraction/verification — mounted on the underlying HTTP adapter below
 // (Nest runs on top of Express by default). `AxiamGuard` (§11) never
 // duplicates that: it only reads `request.axiamUser`, which this middleware
 // injects, and layers the declarative per-route authorization check on top.
-const session = createNodeSession({ baseUrl, tenantSlug });
+const session = createNodeSession({ baseUrl, tenantId, expectedAudience });
 const authzSession: AuthzVerifiableSession = {
   ...session,
-  authzClient: new AxiamClient({ baseUrl, tenantSlug }, session),
+  authzClient: new AxiamClient({ baseUrl, tenantId }, session),
 };
 
 @Controller('documents')

@@ -46,8 +46,12 @@ export class SharedSession {
   readonly orgSlug: string | undefined;
   /** Expected `iss` for locally-verified access tokens (§10.1 rule 5), if configured; `undefined` means no issuer check. */
   readonly expectedIssuer: string | undefined;
-  /** Expected `aud` for locally-verified access tokens (§10.1 rule 6), if configured; `undefined` means no audience check. */
-  readonly expectedAudience: string | undefined;
+  /** Expected `aud` for locally-verified access tokens (§10.1 rule 6), if configured; a §10 guard needs it or {@link acceptAnyTenantAudience}. */
+  readonly expectedAudience: string | readonly string[] | undefined;
+  /** `AxiamClientOptions.acceptAnyTenantAudience`, read by the §10 guard. */
+  readonly acceptAnyTenantAudience: boolean | undefined;
+  /** `AxiamClientOptions.acceptPermissionTokens`, read by the §10 guard. */
+  readonly acceptPermissionTokens: boolean | undefined;
   /**
    * True when this session was constructed with a §6.1 mTLS client identity
    * (`clientCert` + `clientKey`), and therefore presents a client certificate
@@ -191,6 +195,8 @@ export class SharedSession {
     this.orgSlug = options.orgSlug;
     this.expectedIssuer = options.expectedIssuer;
     this.expectedAudience = options.expectedAudience;
+    this.acceptAnyTenantAudience = options.acceptAnyTenantAudience;
+    this.acceptPermissionTokens = options.acceptPermissionTokens;
     // Both halves, because §6.1 is all-or-nothing: `resolveClientIdentity`
     // rejects one without the other before this line is reached.
     this.presentsClientCertificate =

@@ -7,8 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **A route guard now needs an expected audience.** Without one, `axiamMiddleware`,
+  `requireAuth`, `axiamPlugin` and `requireAuthHook` throw `ValidationError` when they are built,
+  and `verifyAccessToken` / `authenticateRequest` reject with it. Set `expectedAudience` to
+  `'axiam:user'` for a resource server that serves people, `'axiam:m2m'` for one that serves
+  machines, a list, or your own resource URI. To keep the old behaviour, set
+  `acceptAnyTenantAudience: true`.
+- **UMA permission tokens are refused by the guards.** A UMA resource server sets
+  `acceptPermissionTokens: true` and reads `identity.permissions`.
+- **Types.** `expectedAudience` is `string | readonly string[]` on `AxiamClientOptions`,
+  `VerifiableSession`, `AccessTokenExpectations` and `SharedSession`; code that *reads* it as a
+  `string` needs a change.
+
+### Added
+
+- `acceptAnyTenantAudience`, `acceptPermissionTokens`, several values for `expectedAudience`,
+  `AxiamIdentity.permissions` and the type `AxiamPermission`.
+
 ### Fixed
 
+- A guard with no expected audience admitted any access token of the tenant, whatever it was
+  issued for (H-059).
+- A UMA permission token (RPT) was accepted as a sign-in.
 - `verifyAndDispatch` calls that pass no `nonceStore` now share one in-memory store, so a
   replayed delivery is refused. Before, each call built its own store and never saw a replay.
 - `verifyLogoutToken` clamps `clockSkewSec` to 0 to 60 seconds, as the ID-token path does. A

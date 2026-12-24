@@ -89,7 +89,7 @@ async function jwksFetch(server: PqServer): Promise<boolean> {
   const verifier = createVerifier(baseUrlOf(server), { ca: pki.caCert });
   // A JWS-shaped token with an unknown kid makes the verifier fetch the key set.
   const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', kid: 'k' })).toString('base64url');
-  await verifier.verifyAccessToken(`${header}.e30.c2ln`, { expectedTenantId: 't' }).catch(() => undefined);
+  await verifier.verifyAccessToken(`${header}.e30.c2ln`, { expectedTenantId: 't', acceptAnyTenantAudience: true }).catch(() => undefined);
   return eventually(() => server.requests() > requestsBefore, 1000);
 }
 

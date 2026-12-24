@@ -4,6 +4,8 @@
 
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { AuthError, AuthzError } from '../core/index.js';
+import { assertAudiencePolicy } from '../core/guardPolicy.js';
+import { ValidationError } from '../management/errors.js';
 import {
   assertAuthzClient,
   authzDeniedBody as authzDeniedBodyShared,
@@ -100,6 +102,8 @@ function buildAuthHook(session: VerifiableSession, operation: string): PreHandle
   // `resourceMetadataUrl` is unset — which is what keeps a guard without §28
   // byte-for-byte identical to one from before §28 existed.
   const challenges = mcpGuardChallenges(session, operation);
+  // §10.1 "Rule 6 at start-up": throws here, before the first request.
+  assertAudiencePolicy(session, operation);
 
   return async (request: FastifyRequest, reply: FastifyReply) => {
     // §28.3 rule 2: the metadata document MUST answer without a credential.
@@ -135,6 +139,8 @@ function buildAuthHook(session: VerifiableSession, operation: string): PreHandle
       const identity = await authenticateRequest(session, credential.token, proofs);
       (request as AxiamFastifyRequest).axiamUser = identity;
     } catch (err) {
+      // A guard reconfigured after it was built: a server error, never a 401.
+      if (err instanceof ValidationError) throw err;
       if (err instanceof AuthzError) {
         // §28.5 rule 5: this 403 is not a `no_grant` scope denial, so it gains
         // no header.
@@ -245,6 +251,7 @@ export function requireAccessHook(
       axiamUser.userId,
       opts?.scope,
       opts?.umaChallenge,
+      axiamUser.permissions,
     );
     if (outcome.kind === 'denied') {
       opts?.logger?.debug('axiam_sdk.authz', 'access denied', { action, resourceId });
@@ -296,7 +303,7 @@ export function requireRoleHook(session: VerifiableSession, ...roles: string[]):
       await reply.code(401).send(missingAuthBody());
       return;
     }
-    if (!hasAnyRole(axiamUser.roles, roles)) {
+    if (axiamUser.permissions || !hasAnyRole(axiamUser.roles, roles)) {
       // §28.5 rule 5: a role failure is not a scope failure — no header.
       await reply.code(403).send(authzDeniedBodyShared('missing required role'));
       return;
@@ -326,7 +333,7 @@ export function requireScopeHook(session: VerifiableSession, ...scopes: string[]
       await reply.code(401).send(missingAuthBody());
       return;
     }
-    if (!hasAnyScope(axiamUser.scopes, scopes)) {
+    if (axiamUser.permissions || !hasAnyScope(axiamUser.scopes, scopes)) {
       await reply.code(403).send(authzDeniedBodyShared('missing required scope'));
       return;
     }

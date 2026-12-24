@@ -32,7 +32,6 @@ import {
 } from 'axiam-sdk/middleware';
 
 const baseUrl = process.env.AXIAM_BASE_URL ?? 'https://localhost:8443';
-const tenantSlug = process.env.AXIAM_TENANT_SLUG ?? 'default';
 const tenantId = process.env.AXIAM_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
 const clientId = process.env.AXIAM_OIDC_CLIENT_ID ?? 'invoices-resource-server';
 const clientSecret = process.env.AXIAM_OIDC_CLIENT_SECRET ?? 'resource-server-secret';
@@ -43,7 +42,16 @@ async function main(): Promise<void> {
   // One session for the whole app: it carries the cookie jar (§4), the TLS
   // configuration (§6) and the single-flight refresh guard (§9) the OIDC client
   // reuses rather than duplicating.
-  const nodeSession = createNodeSession({ baseUrl, tenantId });
+  //
+  // The same session guards the routes below, so it states what a caller's token
+  // must be: issued for people (`axiam:user`, which an RPT also carries), and
+  // permission tokens accepted, which this is the one kind of service to do.
+  const nodeSession = createNodeSession({
+    baseUrl,
+    tenantId,
+    expectedAudience: 'axiam:user',
+    acceptPermissionTokens: true,
+  });
   const oidc = createOidcClient(nodeSession, { clientId, clientSecret });
 
   // ---- 1. The PAT ----
@@ -53,7 +61,11 @@ async function main(): Promise<void> {
   // substitute either, and the Protection API would refuse them anyway.
   let pat: string;
   try {
-    const session = await oidc.loginClientCredentials({ scope: UMA_PROTECTION_SCOPE });
+    const session = await oidc.loginClientCredentials({
+      scope: UMA_PROTECTION_SCOPE,
+      // The guard's own access checks are made with this credential too.
+      adoptAsCredential: true,
+    });
     pat = session.accessToken.expose();
   } catch (err) {
     // Nothing below works without it, and starting anyway would produce a
@@ -97,8 +109,8 @@ async function main(): Promise<void> {
   };
 
   const session: AuthzVerifiableSession = {
-    ...createNodeSession({ baseUrl, tenantSlug }),
-    authzClient: new AxiamClient({ baseUrl, tenantSlug }),
+    ...nodeSession,
+    authzClient: new AxiamClient({ baseUrl, tenantId }, nodeSession),
   };
 
   const app = express();
@@ -113,6 +125,11 @@ async function main(): Promise<void> {
     // and the caller can act on it.
     requireAccess(session, 'invoices:read', fromParam('id'), { umaChallenge: challenger }),
     (_req, res) => {
+      // With an RPT, `requireAccess` also requires the token's own permissions to
+      // name this pair: an RPT narrows what its user may do, never widens it.
+      // A route behind the bare guard would have to read
+      // `req.axiamUser.permissions` itself.
+      //
       // Reached only when the engine allowed it — including honouring any deny
       // rule, which UMA does not bypass: the ticket asks for the same action
       // this check just evaluated, so the same grants and denies apply.

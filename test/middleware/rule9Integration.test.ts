@@ -60,7 +60,7 @@ describe('§10.1 rule 9 end-to-end — axiamMiddleware (Express)', () => {
   it('a device-bound token over a plain (no-TLS-evidence) connection is refused with 401', async () => {
     const { privateKey, kid } = await setupJwks();
     const token = await boundToken(privateKey, kid, 'thumbprint-xyz');
-    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1' };
+    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1', acceptAnyTenantAudience: true };
 
     // No `.socket` at all — this is exactly the shape express.test.ts's
     // existing passing tests already use for an ordinary bearer token, and
@@ -84,7 +84,7 @@ describe('§10.1 rule 9 end-to-end — axiamMiddleware (Express)', () => {
     const { certificateThumbprintS256 } = await import('../../src/node/jwks.js');
     const thumbprint = await certificateThumbprintS256(der);
     const token = await boundToken(privateKey, kid, thumbprint);
-    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1' };
+    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1', acceptAnyTenantAudience: true };
 
     const req = {
       headers: { authorization: `Bearer ${token}` },
@@ -108,7 +108,7 @@ describe('§10.1 rule 9 end-to-end — axiamMiddleware (Express)', () => {
       .setIssuer('axiam')
       .setExpirationTime('1h')
       .sign(privateKey);
-    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1' };
+    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1', acceptAnyTenantAudience: true };
 
     const req = { headers: { authorization: `Bearer ${token}` } } as unknown as Request;
     const res = fakeRes();
@@ -137,7 +137,7 @@ describe('§10.1 rule 9 end-to-end — axiamPlugin (Fastify)', () => {
     return { privateKey, kid };
   }
 
-  async function buildApp(session: { jwksVerifier: ReturnType<typeof createVerifier>; tenantHeaderValue: string }) {
+  async function buildApp(session: { jwksVerifier: ReturnType<typeof createVerifier>; tenantHeaderValue: string; acceptAnyTenantAudience?: boolean }) {
     const app = Fastify();
     await app.register(axiamPlugin(session));
     app.get('/protected', async (request) => ({ axiamUser: (request as AxiamFastifyRequest).axiamUser }));
@@ -153,7 +153,7 @@ describe('§10.1 rule 9 end-to-end — axiamPlugin (Fastify)', () => {
       .setIssuer('axiam')
       .setExpirationTime('1h')
       .sign(privateKey);
-    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1' };
+    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1', acceptAnyTenantAudience: true };
     const app = await buildApp(session);
 
     const res = await app.inject({ method: 'GET', url: '/protected', headers: { authorization: `Bearer ${token}` } });
@@ -170,7 +170,7 @@ describe('§10.1 rule 9 end-to-end — axiamPlugin (Fastify)', () => {
       .setIssuer('axiam')
       .setExpirationTime('1h')
       .sign(privateKey);
-    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1' };
+    const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: 'tenant-1', acceptAnyTenantAudience: true };
     const app = await buildApp(session);
 
     const res = await app.inject({ method: 'GET', url: '/protected', headers: { authorization: `Bearer ${token}` } });

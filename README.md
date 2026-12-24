@@ -413,7 +413,7 @@ helpers built on them) funnel through `authenticateRequest`, which applies **eve
 rule on every inbound token: EdDSA `alg` pinned before the JWKS is consulted, a REQUIRED
 `exp` (`jose` only checks `exp` *if present*, so `requiredClaims: ['exp']` is passed
 explicitly), `nbf` honoured when present, `tenant_id` asserted against the session's
-configured tenant, `iss`/`aud` checked when configured, all under a named 60-second
+configured tenant, `iss` checked when configured, `aud` against the guard's audience (below), a permission token refused (below), all under a named 60-second
 `CLOCK_SKEW_LEEWAY_SEC`, **since contract 1.68 rules 10–12** (a header `typ` other than `at+jwt`,
 a `purpose` claim, or a header with no `kid` is refused, so AXIAM's MFA-challenge and WebAuthn
 state tokens never pass as access tokens) — **and, since contract 1.51, rule 9**: a token carrying `cnf` is
@@ -445,14 +445,32 @@ CHANGELOG's `[Unreleased]` Breaking entry.
 
 Because the `/oauth2/jwks` trust anchor is **organization-wide**, the session guarding a
 resource server must be configured with the tenant **UUID** (`tenantId`), since that is
-what the `tenant_id` claim carries. `expectedIssuer` / `expectedAudience` are optional and
-unset by default:
+what the `tenant_id` claim carries. `expectedIssuer` is optional and unset by default.
+
+**A guard states its audience (contract 1.75 rule, H-059).** `axiamMiddleware`, `requireAuth`,
+`axiamPlugin` and `requireAuthHook` throw a `ValidationError` when they are built without
+`expectedAudience`, and `verifyAccessToken` / `authenticateRequest` reject the call with the same
+error. `expectedAudience` takes one value or an array (the token's `aud` must contain one of them):
+`'axiam:user'` for a resource server that serves people, `'axiam:m2m'` for one that serves
+machines, or your own resource URI. A blank value or an empty array counts as unset. No default is
+filled in. `acceptAnyTenantAudience: true` opts out: the guard then admits an access token of this
+tenant whatever it was issued for, one minted for another resource server or a machine included;
+it cannot be combined with `expectedAudience` or `resourceMetadataUrl`. A client that builds no
+guard needs neither option.
+
+**A UMA permission token is not a sign-in (§10.1 rule 14).** The guards answer `401` to a token
+with a `permissions` claim. A UMA resource server sets `acceptPermissionTokens: true` beside
+`expectedAudience: 'axiam:user'`; the identity then carries `permissions` (the unexpired
+entries) and no `roles` or `scopes`. **A handler behind the bare guard must look at that list**:
+reaching it proves only that the token is genuine. `requireAccess` admits such an identity only
+for a `(resource, action)` pair on the list, and still asks the server; `requireRole` and
+`requireScope` answer `403`.
 
 ```ts
 const client = createNodeClient({
   baseUrl: 'https://iam.example.com',
-  tenantId: '…-uuid-…',        // §10.1 rule 4 — compared against the tenant_id claim
-  expectedAudience: 'axiam:user', // §10.1 rule 6 — optional, recommended
+  tenantId: '…-uuid-…',           // §10.1 rule 4, compared against the tenant_id claim
+  expectedAudience: 'axiam:user', // §10.1 rule 6, required for a guard
 });
 app.use(axiamMiddleware(client.session));
 ```
@@ -1136,7 +1154,11 @@ import express from 'express';
 import { createNodeSession } from 'axiam-sdk/grpc';
 import { axiamMiddleware, type AxiamRequest } from 'axiam-sdk/middleware';
 
-const session = createNodeSession({ baseUrl: 'https://iam.example.com', tenantSlug: 'acme' });
+const session = createNodeSession({
+  baseUrl: 'https://iam.example.com',
+  tenantId: '…-uuid-…',
+  expectedAudience: 'axiam:user',
+});
 const app = express();
 
 app.use(axiamMiddleware(session));
@@ -1154,7 +1176,11 @@ import Fastify from 'fastify';
 import { createNodeSession } from 'axiam-sdk/grpc';
 import { axiamPlugin, type AxiamFastifyRequest } from 'axiam-sdk/middleware';
 
-const session = createNodeSession({ baseUrl: 'https://iam.example.com', tenantSlug: 'acme' });
+const session = createNodeSession({
+  baseUrl: 'https://iam.example.com',
+  tenantId: '…-uuid-…',
+  expectedAudience: 'axiam:user',
+});
 const app = Fastify();
 
 app.register(axiamPlugin(session));
@@ -1191,11 +1217,15 @@ import {
   type AuthzVerifiableSession,
 } from 'axiam-sdk/middleware';
 
-const session = createNodeSession({ baseUrl: 'https://iam.example.com', tenantSlug: 'acme' });
+const session = createNodeSession({
+  baseUrl: 'https://iam.example.com',
+  tenantId: '…-uuid-…',
+  expectedAudience: 'axiam:user',
+});
 const authzSession: AuthzVerifiableSession = {
   ...session,
   // Adopts the SAME session, so the cookie jar/refresh guard is shared with axiamMiddleware.
-  authzClient: new AxiamClient({ baseUrl: 'https://iam.example.com', tenantSlug: 'acme' }, session),
+  authzClient: new AxiamClient({ baseUrl: 'https://iam.example.com', tenantId: '…-uuid-…' }, session),
 };
 
 const app = express();
@@ -2317,6 +2347,10 @@ the resource never declared — the denial still surfaces as a plain 403 with no
 caller who was going to be refused is refused either way; letting an outage turn a deny into
 a 500 would give it a second consequence, and letting it turn into an allow would be a
 security bug.
+
+**The guard in front of it must accept the RPT it sends callers to fetch.** Build the session
+with `expectedAudience: 'axiam:user'` and `acceptPermissionTokens: true`; without the latter the
+retry with the RPT is a `401`.
 
 ### Consuming the challenge (`axiam-sdk/node`)
 

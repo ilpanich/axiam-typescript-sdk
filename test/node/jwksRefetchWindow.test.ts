@@ -71,6 +71,7 @@ describe('§12.4 rule 2 — the unknown-kid re-fetch window (conformance)', () =
     // Warm the cache: one token with the served kid.
     const warm = await verifier.verifyAccessToken(await accessToken(served.privateKey, 'kid-served'), {
       expectedTenantId: TENANT,
+      acceptAnyTenantAudience: true,
     });
     expect(warm.sub).toBe('user-window');
     expect(fetches).toBe(1);
@@ -81,7 +82,7 @@ describe('§12.4 rule 2 — the unknown-kid re-fetch window (conformance)', () =
     let rejected = 0;
     for (let i = 0; i < 50; i += 1) {
       const token = await accessToken(stranger.privateKey, `kid-unknown-${i}`);
-      await expect(verifier.verifyAccessToken(token, { expectedTenantId: TENANT })).rejects.toThrow();
+      await expect(verifier.verifyAccessToken(token, { expectedTenantId: TENANT, acceptAnyTenantAudience: true })).rejects.toThrow();
       rejected += 1;
     }
     expect(rejected).toBe(50);
@@ -94,6 +95,7 @@ describe('§12.4 rule 2 — the unknown-kid re-fetch window (conformance)', () =
     keys = [served.jwk, rotated.jwk];
     const claims = await verifier.verifyAccessToken(await accessToken(rotated.privateKey, 'kid-rotated'), {
       expectedTenantId: TENANT,
+      acceptAnyTenantAudience: true,
     });
     expect(claims.sub).toBe('user-window');
     expect(fetches - afterBurst).toBe(1);

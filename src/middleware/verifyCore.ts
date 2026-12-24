@@ -7,6 +7,7 @@
 // TTL").
 
 import { AuthError } from '../core/index.js';
+import { assertAudiencePolicy, assertPermissionToken, type AxiamPermission } from '../core/guardPolicy.js';
 import {
   assertAccessTokenHeader,
   assertNoPurposeClaim,
@@ -47,11 +48,26 @@ export interface VerifiableSession {
    */
   expectedIssuer?: string;
   /**
-   * CONTRACT.md §10.1 rule 6 — expected token audience. Optional and unset by
-   * default. A resource server guarding user-facing routes SHOULD set
-   * `"axiam:user"`. Populated from `AxiamClientOptions.expectedAudience`.
+   * CONTRACT.md §10.1 rule 6 — expected token audience, one value or several.
+   * **A guard needs it, or `acceptAnyTenantAudience`**: without either, every
+   * guard factory throws a `ValidationError`. A resource server guarding
+   * user-facing routes SHOULD set `"axiam:user"`, one serving machines
+   * `"axiam:m2m"`. Populated from `AxiamClientOptions.expectedAudience`.
    */
-  expectedAudience?: string;
+  expectedAudience?: string | readonly string[];
+  /**
+   * CONTRACT.md §10.1 rule 6 opt-out: the guard then admits an access token of
+   * this tenant issued for any audience, one minted for another resource server
+   * or a machine included. Every other rule still applies.
+   */
+  acceptAnyTenantAudience?: boolean;
+  /**
+   * CONTRACT.md §10.1 rule 14, for a UMA resource server: admit a permission
+   * token (RPT), which is refused by default. The identity then carries
+   * `permissions`, and a handler behind the bare guard must look at that list:
+   * reaching it proves only that the token is genuine.
+   */
+  acceptPermissionTokens?: boolean;
   /**
    * CONTRACT.md §28.5 (contract 1.48) — the URL of this resource server's RFC
    * 9728 protected-resource metadata document.
@@ -121,6 +137,13 @@ export interface AxiamIdentity {
    * claim, or one that is not a string. Read by `requireScope`.
    */
   scopes?: string[];
+  /**
+   * Present only for a UMA permission token (RPT) admitted by
+   * `acceptPermissionTokens`: its unexpired entries, possibly none. Such an
+   * identity has no `roles` and no `scopes`, and `requireRole` / `requireScope`
+   * refuse it; `requireAccess` admits it only for a pair listed here.
+   */
+  permissions?: AxiamPermission[];
 }
 
 /**
@@ -175,6 +198,8 @@ export async function authenticateRequest(
   token: string,
   proofs: PresentedProofs = {},
 ): Promise<AxiamIdentity> {
+  // A configuration error, not an authentication failure: outside the `try`.
+  assertAudiencePolicy(session, 'authenticateRequest');
   let claims;
   try {
     // proofs flows straight into verifyAccessToken, which now applies rule 9
@@ -187,6 +212,8 @@ export async function authenticateRequest(
         expectedTenantId: session.tenantHeaderValue,
         expectedIssuer: session.expectedIssuer,
         expectedAudience: session.expectedAudience,
+        acceptAnyTenantAudience: session.acceptAnyTenantAudience,
+        acceptPermissionTokens: session.acceptPermissionTokens,
       },
       proofs,
     );
@@ -209,6 +236,7 @@ export async function authenticateRequest(
   // challenge or a WebAuthn state token through as an access token.
   assertAccessTokenHeader(token);
   assertNoPurposeClaim(claims);
+  const permissions = assertPermissionToken(claims, session.acceptPermissionTokens);
 
   // §10.4 rules 4 and 6. Runs LAST: every §10.1 rule has already decided, and
   // the feed can only turn an accept into a reject. A token with no `sid`
@@ -233,6 +261,11 @@ export async function authenticateRequest(
       : undefined;
   const rawScope = (claims as { scope?: unknown }).scope;
   const scopes = typeof rawScope === 'string' ? rawScope.split(' ').filter(Boolean) : undefined;
+
+  // §11.2 rule 12: an RPT identity carries its permissions and nothing else.
+  if (permissions !== undefined) {
+    return { userId: claims.sub, tenantId: claims.tenant_id, permissions };
+  }
 
   return {
     userId: claims.sub,

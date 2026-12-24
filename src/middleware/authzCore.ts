@@ -12,6 +12,7 @@
 // without ever reaching this module.
 
 import { AuthzError, NetworkError, type Sensitive } from '../core/index.js';
+import { permissionsCover, type AxiamPermission } from '../core/guardPolicy.js';
 import type { AccessCheck, AccessDecision } from '../rest/types.js';
 import type { AxiamIdentity, VerifiableSession } from './verifyCore.js';
 
@@ -264,6 +265,10 @@ export type CheckOutcome =
  *   (fail-closed: a transport failure is never treated as an allow).
  *
  * Never caches the decision (§11.2.6) — a plain per-call `await`.
+ *
+ * `permissions` is the identity's, set for a UMA permission token only: a pair
+ * it does not list is denied with no check call, and one it lists still needs
+ * the server's answer (§11.2 rule 12).
  */
 export async function evaluateAccess(
   checker: AuthzChecker,
@@ -272,7 +277,11 @@ export async function evaluateAccess(
   subjectId: string,
   scope?: string,
   challenger?: UmaChallenger,
+  permissions?: readonly AxiamPermission[],
 ): Promise<CheckOutcome> {
+  if (permissions !== undefined && !permissionsCover(permissions, action, resourceId)) {
+    return deny('the permission token does not cover this action', action, resourceId, challenger);
+  }
   try {
     const decision = await checker.checkAccess({ action, resourceId, scope, subjectId });
     if (!decision.allowed) {

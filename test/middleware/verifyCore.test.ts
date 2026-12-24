@@ -36,7 +36,7 @@ function baseJwt(): SignJWT {
 }
 
 function sessionFor(tenant = 'tenant-1') {
-  return { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: tenant };
+  return { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: tenant, acceptAnyTenantAudience: true };
 }
 
 describe('authenticateRequest', () => {

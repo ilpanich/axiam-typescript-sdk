@@ -35,6 +35,7 @@ function sessionWith(authzClient?: AuthzVerifiableSession['authzClient']): Authz
   return {
     jwksVerifier: createVerifier(BASE_URL),
     tenantHeaderValue: 'tenant-1',
+    acceptAnyTenantAudience: true,
     authzClient,
   };
 }
@@ -233,6 +234,7 @@ describe('requireAccess (Express)', () => {
     const session: AuthzVerifiableSession = {
       jwksVerifier: createVerifier(BASE_URL),
       tenantHeaderValue: 'tenant-1',
+      acceptAnyTenantAudience: true,
       authzClient: {
         checkAccess: () => Promise.reject(new Error('boom')),
       },

@@ -128,11 +128,11 @@ export class AxiamGuard implements CanActivate {
       });
     }
 
-    if (requireRoles && !hasAnyRole(axiamUser.roles, requireRoles)) {
+    if (requireRoles && (axiamUser.permissions || !hasAnyRole(axiamUser.roles, requireRoles))) {
       throw new ForbiddenException({ error: 'authorization_denied', message: 'missing required role' });
     }
 
-    if (requireScopes && !hasAnyScope(axiamUser.scopes, requireScopes)) {
+    if (requireScopes && (axiamUser.permissions || !hasAnyScope(axiamUser.scopes, requireScopes))) {
       throw new ForbiddenException({ error: 'authorization_denied', message: 'missing required scope' });
     }
 
@@ -153,6 +153,8 @@ export class AxiamGuard implements CanActivate {
         resourceId,
         axiamUser.userId,
         requireAccessMeta.opts?.scope,
+        undefined,
+        axiamUser.permissions,
       );
       if (outcome.kind === 'denied') {
         requireAccessMeta.opts?.logger?.debug('axiam_sdk.authz', 'access denied', {

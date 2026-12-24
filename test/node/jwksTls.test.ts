@@ -98,34 +98,34 @@ describe('#175 — JWKS fetch honours customCa and the client identity', () => {
 
   it('createVerifier(baseUrl, { ca }) fetches the JWKS from a private-CA server', async () => {
     const verifier = createVerifier(openUrl, { ca: pki.caCert });
-    const claims = await verifier.verifyAccessToken(token, { expectedTenantId: 't-1' });
+    const claims = await verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true });
     expect(claims.sub).toBe('user-1');
   });
 
   it('createJwksVerifier(uri, { ca }) fetches from an explicit jwks_uri', async () => {
     const verifier = createJwksVerifier(`${openUrl}${JWKS_PATH}`, { ca: pki.caCert });
-    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).resolves.toMatchObject({ sub: 'user-1' });
+    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).resolves.toMatchObject({ sub: 'user-1' });
   });
 
   it('a verifier WITHOUT the CA still refuses (verification is not weakened)', async () => {
     const verifier = createVerifier(openUrl);
-    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).rejects.toThrow();
+    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).rejects.toThrow();
   });
 
   it('a verifier trusting the CA but presenting no client certificate is refused by an mTLS server', async () => {
     const verifier = createVerifier(mutualUrl, { ca: pki.caCert });
-    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).rejects.toThrow();
+    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).rejects.toThrow();
   });
 
   it('createVerifier(baseUrl, { ca, cert, key }) presents the client identity', async () => {
     const verifier = createVerifier(mutualUrl, { ca: pki.caCert, cert: pki.clientCert, key: pki.clientKey });
-    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).resolves.toMatchObject({ sub: 'user-1' });
+    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).resolves.toMatchObject({ sub: 'user-1' });
     expect(hits.mutual).toBeGreaterThan(0);
   });
 
   it('createNodeSession wires customCa into session.jwksVerifier', async () => {
     const session = createNodeSession({ baseUrl: openUrl, tenantSlug: 'acme', customCa: pki.caCert });
-    const claims = await session.jwksVerifier.verifyAccessToken(token, { expectedTenantId: 't-1' });
+    const claims = await session.jwksVerifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true });
     expect(claims.sub).toBe('user-1');
   });
 
@@ -137,14 +137,14 @@ describe('#175 — JWKS fetch honours customCa and the client identity', () => {
       clientCert: pki.clientCert,
       clientKey: pki.clientKey,
     });
-    await expect(session.jwksVerifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).resolves.toMatchObject({ sub: 'user-1' });
+    await expect(session.jwksVerifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).resolves.toMatchObject({ sub: 'user-1' });
   });
 
   it('a trusted CA does not excuse a hostname mismatch (verification stays strict)', async () => {
     const before = hits.open;
     const port = (open.address() as AddressInfo).port;
     const verifier = createVerifier(`https://localhost:${port}`, { ca: pki.caCert });
-    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).rejects.toThrow();
+    await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).rejects.toThrow();
     expect(hits.open).toBe(before);
   });
 
@@ -195,11 +195,11 @@ describe('#175 — JWKS fetch honours customCa and the client identity', () => {
     try {
       const started = Date.now();
       const verifier = createVerifier(raw.url, { ca: pki.caCert });
-      await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).rejects.toThrow();
+      await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).rejects.toThrow();
       expect(Date.now() - started).toBeLessThan(4000);
       // A fresh verifier (own cache, own cooldown) is unaffected.
       const ok = createVerifier(openUrl, { ca: pki.caCert });
-      await expect(ok.verifyAccessToken(token, { expectedTenantId: 't-1' })).resolves.toMatchObject({ sub: 'user-1' });
+      await expect(ok.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).resolves.toMatchObject({ sub: 'user-1' });
     } finally {
       await new Promise((r) => raw.server.close(r));
     }
@@ -215,7 +215,7 @@ describe('#175 — JWKS fetch honours customCa and the client identity', () => {
     const port = await listen(redirector);
     try {
       const verifier = createVerifier(`https://127.0.0.1:${port}`, { ca: pki.caCert });
-      await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).rejects.toThrow();
+      await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).rejects.toThrow();
       expect(hits.open).toBe(before);
     } finally {
       await new Promise((r) => redirector.close(r));
@@ -227,7 +227,7 @@ describe('#175 — JWKS fetch honours customCa and the client identity', () => {
     try {
       const started = Date.now();
       const verifier = createVerifier(raw.url, { ca: pki.caCert });
-      await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).rejects.toThrow();
+      await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).rejects.toThrow();
       const took = Date.now() - started;
       expect(took).toBeGreaterThanOrEqual(4000);
       expect(took).toBeLessThan(8000);
@@ -267,9 +267,9 @@ describe('#175 — JWKS fetch honours customCa and the client identity', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const verifier = createVerifier(`https://127.0.0.1:${port}`, { ca: pki.caCert });
-      await expect(verifier.verifyAccessToken(tok, { expectedTenantId: 't-1' })).resolves.toMatchObject({ sub: 'user-304' });
+      await expect(verifier.verifyAccessToken(tok, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).resolves.toMatchObject({ sub: 'user-304' });
       vi.setSystemTime(Date.now() + 61_000);
-      await expect(verifier.verifyAccessToken(tok, { expectedTenantId: 't-1' })).resolves.toMatchObject({ sub: 'user-304' });
+      await expect(verifier.verifyAccessToken(tok, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).resolves.toMatchObject({ sub: 'user-304' });
       // The refresh is not awaited by a verification that still holds usable keys.
       await vi.waitFor(() => expect(seen).toContain('"v1"'));
     } finally {
@@ -286,7 +286,7 @@ describe('#175 — JWKS fetch honours customCa and the client identity', () => {
     const port = await listen(srv);
     try {
       const verifier = createVerifier(`https://127.0.0.1:${port}`, { ca: pki.caCert });
-      await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1' })).rejects.toThrow();
+      await expect(verifier.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).rejects.toThrow();
     } finally {
       await new Promise((r) => srv.close(r));
     }

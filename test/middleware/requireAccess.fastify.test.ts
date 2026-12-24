@@ -25,6 +25,7 @@ function sessionWith(authzClient?: AuthzVerifiableSession['authzClient']): Authz
   return {
     jwksVerifier: createVerifier(BASE_URL),
     tenantHeaderValue: 'tenant-1',
+    acceptAnyTenantAudience: true,
     authzClient,
   };
 }

@@ -81,6 +81,7 @@ function session(overrides: Partial<VerifiableSession> = {}): VerifiableSession 
   return {
     jwksVerifier: createVerifier(BASE_URL),
     tenantHeaderValue: TENANT,
+    acceptAnyTenantAudience: true,
     ...overrides,
   };
 }

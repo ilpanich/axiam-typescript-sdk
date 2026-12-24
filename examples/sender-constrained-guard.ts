@@ -37,7 +37,6 @@
 import {
   createVerifier,
   certificateThumbprintS256,
-  verifyTokenBinding,
   verifyDpopProof,
   InMemoryJtiStore,
 } from '../src/node/index.js';
@@ -76,20 +75,13 @@ interface IncomingRequest {
 }
 
 /**
- * Authorize one request, applying rules 1-9.
+ * Authorize one request, applying the §10.1 rules.
  *
  * @returns the authenticated subject
  * @throws {AuthError} if any rule rejects the request
  */
 export async function authorize(req: IncomingRequest): Promise<string> {
   const token = (req.authorization ?? '').replace(/^(Bearer|DPoP) /i, '');
-
-  // Rules 1-8: signature, expiry, issuer, audience. NOT rule 9 — this call has
-  // no transport to ask, which is exactly why the binding check is separate
-  // rather than something you can forget to opt into.
-  const claims = await verifier.verifyAccessToken(token, {
-    expectedTenantId: process.env.AXIAM_TENANT_ID,
-  });
 
   const certificateThumbprint =
     req.peerCertificateDer !== undefined
@@ -110,9 +102,13 @@ export async function authorize(req: IncomingRequest): Promise<string> {
         })
       : undefined;
 
-  // Rule 9. Returns immediately for an unbound token, so adopting this does not
-  // break existing deployments.
-  verifyTokenBinding(claims, { certificateThumbprint, dpopThumbprint });
+  // Rules 1-14. The evidence goes in as the third argument: rule 9 refuses a
+  // bound token that arrives without it, and leaves an unbound one alone.
+  const claims = await verifier.verifyAccessToken(
+    token,
+    { expectedTenantId: process.env.AXIAM_TENANT_ID ?? '', expectedAudience: 'axiam:user' },
+    { certificateThumbprint, dpopThumbprint },
+  );
 
   return claims.sub;
 }

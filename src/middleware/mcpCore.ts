@@ -22,6 +22,7 @@
 import type { Request as ExpressRequest, Response as ExpressResponse, Router } from 'express';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ReasonCode } from '../core/authz.js';
+import { configuredAudiences } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import { extractCredential } from './cookieHeader.js';
 
@@ -533,7 +534,7 @@ export function bearerChallenge(options: BearerChallengeOptions): string {
  */
 export interface McpGuardConfig {
   /** §10.1 row 6's expected audience, under the name this SDK already gives it. §28 adds no second audience option. */
-  expectedAudience?: string;
+  expectedAudience?: string | readonly string[];
   /** §28.5's option: the URL of this resource server's metadata document. Setting it is what turns §28 on. */
   resourceMetadataUrl?: string;
 }
@@ -588,7 +589,7 @@ export function mcpGuardChallenges(
   const resourceMetadataUrl = guard.resourceMetadataUrl;
   if (resourceMetadataUrl === undefined) return undefined;
 
-  if (guard.expectedAudience === undefined || guard.expectedAudience === '') {
+  if (configuredAudiences(guard.expectedAudience).length === 0) {
     refuse(
       operation,
       'resourceMetadataUrl',
@@ -778,7 +779,10 @@ export function serveProtectedResourceMetadata(
         `is ${JSON.stringify(guard.resourceMetadataUrl)} but this document is published at ${JSON.stringify(metadata.metadataUrl)} — the challenge would point at a document that is not this resource server's`,
       );
     }
-    if (guard.expectedAudience !== metadata.document.resource) {
+    // Exactly one, and it is the document's: a second would admit tokens the
+    // document does not announce.
+    const audiences = configuredAudiences(guard.expectedAudience);
+    if (audiences.length !== 1 || audiences[0] !== metadata.document.resource) {
       refuse(
         op,
         'expectedAudience',
