@@ -597,6 +597,16 @@ export function mcpGuardChallenges(
     );
   }
 
+  // §28.5 rule 3: the document announces one resource, so the guard admits one audience.
+  const audiences = new Set(configuredAudiences(guard.expectedAudience));
+  if (audiences.size !== 1) {
+    refuse(
+      operation,
+      'expectedAudience',
+      `must be exactly one value when resourceMetadataUrl is set, the document's \`resource\` (CONTRACT.md §28.5 rule 3); got ${audiences.size}`,
+    );
+  }
+
   const parsed = requireAbsoluteUri(operation, 'resourceMetadataUrl', resourceMetadataUrl, LOCATOR);
   return Object.freeze({
     noCredential: bearerChallenge({ resourceMetadataUrl }),
