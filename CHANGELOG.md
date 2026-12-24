@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`logout()` with an adopted device-certificate or client-credentials token discards it, sends
   nothing and succeeds.**
 
+### Fixed: `revoke` for a public client
+
+- `revoke` sends `client_id` alone when no `clientSecret` is configured (it threw `AuthError`).
+  `introspect` still requires the secret.
+
 ### Security: a bearer credential is adopted as a login
 
 - **`loginClientCredentials({ adoptAsCredential: true })` and `authenticateDevice()` replace the session

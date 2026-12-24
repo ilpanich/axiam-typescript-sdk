@@ -175,3 +175,13 @@ describe('logout with an adopted token that names no session', () => {
     expect(seen.length).toBe(before);
   });
 });
+it('a public client revokes with its client_id alone, and cannot introspect', async () => {
+  const c = await signedIn();
+  const provider = oidc(c);
+  await provider.revoke({ token: 't', tenantId: UUID, configuration: configuration() });
+
+  const sent = new URLSearchParams(seen.find((r) => r.path === '/oauth2/revoke')!.body);
+  expect([...sent.keys()].sort()).toEqual(['client_id', 'token']);
+  await expect(provider.introspect({ token: 't', tenantId: UUID, configuration: configuration() })).rejects.toBeInstanceOf(AuthError);
+  expect(count('/oauth2/introspect')).toBe(0);
+});

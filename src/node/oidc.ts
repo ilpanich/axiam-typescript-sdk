@@ -1409,14 +1409,16 @@ export class OidcClient {
    * Only a `401` (client authentication failed) is an error, surfaced as
    * `OAuthProtocolError` (§12.1 note 5, §12.3 rule 3).
    *
-   * @throws AuthError when no `clientSecret` is configured.
+   * A public client (no `clientSecret`) sends its `client_id` alone (RFC 7009 §2.1).
    */
   async revoke(params: RevokeParams): Promise<void> {
     const configuration = params.configuration ?? (await this.oidcDiscover());
     const form = new URLSearchParams();
     form.set('token', exposeSecret(params.token));
     form.set('client_id', this.#options.clientId);
-    form.set('client_secret', this.#requireClientSecret('revoke'));
+    if (this.#options.clientSecret !== undefined) {
+      form.set('client_secret', this.#requireClientSecret('revoke'));
+    }
     if (params.tokenTypeHint !== undefined) {
       form.set('token_type_hint', params.tokenTypeHint);
     }

@@ -782,12 +782,20 @@ describe('revoke (§12.1, RFC 7009)', () => {
     await expect(oidc.revoke({ token: 't' })).rejects.toBeInstanceOf(NetworkError);
   });
 
-  it('raises AuthError client-side for a public client', async () => {
+  it('sends client_id alone for a public client', async () => {
     const state = createMockState();
-    server.use(discoveryHandler(state));
+    let form: URLSearchParams | undefined;
+    server.use(
+      discoveryHandler(state),
+      http.post(`${BASE_URL}/oauth2/revoke`, async ({ request }) => {
+        form = new URLSearchParams(await request.text());
+        return new HttpResponse(null, { status: 200 });
+      }),
+    );
     const { oidc } = createClient();
 
-    await expect(oidc.revoke({ token: 't' })).rejects.toThrow(/confidential-client credentials/);
+    await oidc.revoke({ token: 't' });
+    expect([...form!.keys()].sort()).toEqual(['client_id', 'token']);
   });
 });
 
