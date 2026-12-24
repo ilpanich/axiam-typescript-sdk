@@ -371,7 +371,7 @@ export function resolveTenantHeaderValue(options: AxiamClientOptions): string {
  */
 export function agentTlsOptions(tls: NodeTlsOptions | undefined): Record<string, unknown> {
   // §6.3: TLS 1.3 minimum; §6.2: X25519MLKEM768 first where the runtime's OpenSSL has it. This agent alone.
-  const groups = sdkTlsOptions();
+  const groups = sdkTlsOptions(tls?.preferStrongestKex);
   if (tls === undefined) return { ...groups };
   if (tls.ca === undefined) {
     return {
@@ -468,7 +468,7 @@ function loadNodeHttps(): typeof import('node:https') {
 const sessionTlsOptions = new WeakMap<SharedSession, NodeTlsOptions>();
 
 function registerTlsOptions(session: SharedSession, options: AxiamClientOptions): void {
-  if (options.customCa === undefined && options.clientCert === undefined) return;
+  if (options.customCa === undefined && options.clientCert === undefined && !options.preferStrongestKex) return;
   try {
     const tls = resolveNodeTlsOptions(options);
     if (tls !== undefined) sessionTlsOptions.set(session, tls);
@@ -500,7 +500,8 @@ export function nodeTlsOptionsOf(session: SharedSession, targetUrl?: string): No
     sameOrigin = false;
   }
   if (sameOrigin) return tls;
-  return tls.ca !== undefined ? { ca: tls.ca } : undefined;
+  const { ca, preferStrongestKex } = tls;
+  return ca !== undefined || preferStrongestKex ? { ca, preferStrongestKex } : undefined;
 }
 
 export interface NodeTlsOptions {
@@ -510,6 +511,8 @@ export interface NodeTlsOptions {
   cert?: string;
   /** §6.1 private key (PEM). Secret material — never logged or retained. */
   key?: string;
+  /** §6.2 rule 8. */
+  preferStrongestKex?: boolean;
 }
 
 /**
@@ -524,10 +527,11 @@ export interface NodeTlsOptions {
 function tlsOptionsFrom(
   customCa: string | undefined,
   identity: ClientIdentity | undefined,
+  preferStrongestKex?: boolean,
 ): NodeTlsOptions | undefined {
   if (!customCa) {
     // Still short-circuit only when there is nothing to configure at all.
-    if (!identity) {
+    if (!identity && !preferStrongestKex) {
       return undefined;
     }
   } else if (!customCa.includes(PEM_MARKER)) {
@@ -538,6 +542,7 @@ function tlsOptionsFrom(
   return {
     ...(customCa ? { ca: customCa } : {}),
     ...(identity ? { cert: identity.cert, key: identity.key.expose() } : {}),
+    ...(preferStrongestKex ? { preferStrongestKex } : {}),
   };
 }
 
@@ -559,7 +564,7 @@ function tlsOptionsFrom(
  * construction inside this SDK.
  */
 export function resolveNodeTlsOptions(options: AxiamClientOptions): NodeTlsOptions | undefined {
-  return tlsOptionsFrom(options.customCa, resolveClientIdentity(options));
+  return tlsOptionsFrom(options.customCa, resolveClientIdentity(options), options.preferStrongestKex);
 }
 
 /**
@@ -601,8 +606,9 @@ function buildSdkHttpsAgent(https: typeof import('node:https'), tls: NodeTlsOpti
 function maybeBuildHttpsAgent(
   customCa: string | undefined,
   identity: ClientIdentity | undefined,
+  preferStrongestKex: boolean | undefined,
 ): unknown {
-  const tls = tlsOptionsFrom(customCa, identity);
+  const tls = tlsOptionsFrom(customCa, identity, preferStrongestKex);
   // §6.3/§6.2: under Node an agent is built even with no TLS material, so this
   // client's connections get the TLS 1.3 floor and the hybrid-first group list
   // without touching the process-wide `https.globalAgent` (§6.2 rule 3).
@@ -635,7 +641,7 @@ export function createSession(options: AxiamClientOptions): SharedSession {
   // even though only Node presents the certificate.
   const clientIdentity = resolveClientIdentity(options);
 
-  const httpsAgent = maybeBuildHttpsAgent(options.customCa, clientIdentity);
+  const httpsAgent = maybeBuildHttpsAgent(options.customCa, clientIdentity, options.preferStrongestKex);
 
   const axiosInstance = axios.create({
     baseURL: options.baseUrl,

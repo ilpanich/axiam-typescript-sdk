@@ -11,7 +11,6 @@ import { AxiamClient } from '../../src/rest/client.js';
 import { SharedSession } from '../../src/rest/session.js';
 import {
   negotiatedGroupOf,
-  PQ_ECDH_CURVE,
   pqEcdhCurve,
   postQuantumKexAvailable,
   probePqEcdhCurve,
@@ -23,14 +22,40 @@ import * as root from '../../src/index.js';
 const OPTIONS = { baseUrl: 'https://axiam.test', tenantSlug: 'acme' };
 
 describe('§6.2 runtime probe', () => {
-  it('offers the hybrid group first, X25519 second, and keeps P-256', () => {
-    expect(PQ_ECDH_CURVE.split(':').map((g) => g.replace(/^\*/, ''))).toEqual([
+  /** A TLS library that has every group. */
+  const all = { createSecureContext: () => ({}) } as never;
+  const names = (list: string | undefined) => list!.split(':').map((g) => g.replace(/^\*/, ''));
+
+  it('offers the three hybrids first, X25519 next, and keeps the default classical groups', () => {
+    expect(names(probePqEcdhCurve(all))).toEqual([
       'X25519MLKEM768',
+      'SecP256r1MLKEM768',
+      'SecP384r1MLKEM1024',
       'X25519',
       'P-256',
       'P-384',
       'P-521',
+      'X448',
+      'ffdhe2048',
+      'ffdhe3072',
     ]);
+    expect(names(probePqEcdhCurve(all, true)).slice(0, 3)).toEqual([
+      'SecP384r1MLKEM1024',
+      'X25519MLKEM768',
+      'SecP256r1MLKEM768',
+    ]);
+  });
+
+  it('leaves out a group the TLS library lacks', () => {
+    const lacking = {
+      createSecureContext: ({ ecdhCurve }: { ecdhCurve: string }) => {
+        if (ecdhCurve.includes('SecP')) throw new Error('unknown group');
+        return {};
+      },
+    };
+    const groups = names(probePqEcdhCurve(lacking as never, true));
+    expect(groups.slice(0, 2)).toEqual(['X25519MLKEM768', 'X25519']);
+    expect(groups.join()).not.toContain('SecP');
   });
 
   it('falls back silently where the TLS library refuses the group (OpenSSL < 3.5)', () => {
@@ -41,10 +66,6 @@ describe('§6.2 runtime probe', () => {
     };
     expect(probePqEcdhCurve(refusing as never)).toBeUndefined();
     expect(probePqEcdhCurve(undefined)).toBeUndefined();
-  });
-
-  it('accepts the group where the TLS library builds the context', () => {
-    expect(probePqEcdhCurve({ createSecureContext: () => ({}) } as never)).toBe(PQ_ECDH_CURVE);
   });
 
   it('agrees with what this runtime actually reports', () => {
@@ -66,17 +87,15 @@ describe('§6.2 negotiated group naming (rule 5)', () => {
   });
 
   it('maps OpenSSL names to NamedGroup names', () => {
-    expect(negotiatedGroupOf(socket({ type: 'ECDH', name: 'X25519', size: 253 }), true)).toBe('x25519');
-    expect(negotiatedGroupOf(socket({ type: 'ECDH', name: 'prime256v1', size: 256 }), true)).toBe('secp256r1');
-    expect(negotiatedGroupOf(socket({ type: 'ECDH', name: 'secp384r1', size: 384 }), true)).toBe('secp384r1');
-    expect(negotiatedGroupOf(socket({ type: 'DH', size: 2048 }), true)).toBe('ffdhe2048');
+    expect(negotiatedGroupOf(socket({ type: 'ECDH', name: 'X25519', size: 253 }))).toBe('x25519');
+    expect(negotiatedGroupOf(socket({ type: 'ECDH', name: 'prime256v1', size: 256 }))).toBe('secp256r1');
+    expect(negotiatedGroupOf(socket({ type: 'ECDH', name: 'secp384r1', size: 384 }))).toBe('secp384r1');
+    expect(negotiatedGroupOf(socket({ type: 'DH', size: 2048 }))).toBe('ffdhe2048');
   });
 
-  it('reads an unnamed TLS 1.3 key as the hybrid group only on a socket that offered it', () => {
-    expect(negotiatedGroupOf(socket({}), true)).toBe('X25519MLKEM768');
-    expect(negotiatedGroupOf(socket({}), false)).toBeUndefined();
-    expect(negotiatedGroupOf(socket({}, 'TLSv1.2'), true)).toBeUndefined();
-    expect(negotiatedGroupOf(socket(null, null), true)).toBeUndefined();
+  it('does not name a hybrid group: Node reports an empty object for all three', () => {
+    expect(negotiatedGroupOf(socket({}))).toBeUndefined();
+    expect(negotiatedGroupOf(socket(null, null))).toBeUndefined();
   });
 });
 

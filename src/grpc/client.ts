@@ -23,6 +23,7 @@ import type { AccessDecision, ClientIdentity, Sensitive } from '../core/index.js
 import { AuthError, resolveClientIdentity } from '../core/index.js';
 import type { CnfClaim } from '../node/jwks.js';
 import type { NodeSession } from '../node/session.js';
+import { nodeTlsOptionsOf } from '../rest/session.js';
 import { authInterceptor } from './interceptor.js';
 import { callWithRefresh } from './callWithRefresh.js';
 import { sdkTlsOptions } from '../rest/pqKex.js';
@@ -471,6 +472,7 @@ function buildCredentials(
   customCa: string | undefined,
   allowInsecure: boolean,
   identity: ClientIdentity | undefined,
+  preferStrongestKex?: boolean,
 ): grpc.ChannelCredentials {
   const isSecure = baseUrl.startsWith('https://') || baseUrl.startsWith('grpcs://');
   if (!isSecure) {
@@ -494,7 +496,7 @@ function buildCredentials(
   // §6.2: grpc-js's `createSsl` takes no group list, so the SDK builds the
   // secure context itself — with exactly the inputs `createSsl` would use —
   // and adds the hybrid-first groups. The context is this channel's own.
-  const secureContext = createSecureContext(grpcSecureContextOptions(customCa, identity));
+  const secureContext = createSecureContext(grpcSecureContextOptions(customCa, identity, preferStrongestKex));
   // An IP-literal target must not be sent as the TLS ServerName (RFC 6066 §3;
   // Node 26 refuses it, issue #183), which grpc-js's own credentials always do.
   if (isIpTarget(baseUrl)) return new IpTargetChannelCredentials(secureContext, targetHost(baseUrl));
@@ -514,6 +516,7 @@ function buildCredentials(
 export function grpcSecureContextOptions(
   customCa: string | undefined,
   identity: ClientIdentity | undefined,
+  preferStrongestKex?: boolean,
 ): SecureContextOptions {
   const ca = customCa ? Buffer.from(customCa, 'utf8') : defaultGrpcRoots();
   const ciphers = process.env.GRPC_SSL_CIPHER_SUITES;
@@ -525,7 +528,7 @@ export function grpcSecureContextOptions(
       : {}),
     ...(ciphers ? { ciphers } : {}),
     // §6.3 TLS 1.3 minimum and §6.2 hybrid-first groups, on this channel's own context.
-    ...sdkTlsOptions(),
+    ...sdkTlsOptions(preferStrongestKex),
   };
 }
 
@@ -739,6 +742,7 @@ export class AuthzGrpcClient {
       options.customCa,
       options.allowInsecure ?? false,
       identity,
+      nodeTlsOptionsOf(session)?.preferStrongestKex,
     );
     this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
   }
@@ -805,6 +809,7 @@ export class UserInfoGrpcClient {
       options.customCa,
       options.allowInsecure ?? false,
       identity,
+      nodeTlsOptionsOf(session)?.preferStrongestKex,
     );
     this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
   }
@@ -877,6 +882,7 @@ export class TokenGrpcClient {
       options.customCa,
       options.allowInsecure ?? false,
       identity,
+      nodeTlsOptionsOf(session)?.preferStrongestKex,
     );
     this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
   }

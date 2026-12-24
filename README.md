@@ -148,9 +148,13 @@ requested, not of this SDK.
 
 ### Contract 1.70 — post-quantum key exchange (§6.2)
 
-Every TLS connection this SDK opens itself offers the hybrid group **`X25519MLKEM768`** first,
-then X25519, then P-256, P-384 and P-521, and sends a key share for both `X25519MLKEM768` and
-X25519 (so an X25519-only server answers without a `HelloRetryRequest`). The hybrid group is
+Every TLS connection this SDK opens itself offers, in this order, **`X25519MLKEM768`**,
+`SecP256r1MLKEM768`, `SecP384r1MLKEM1024` (the last two for a peer limited to the NIST curves),
+then X25519, P-256, P-384, P-521, X448, ffdhe2048 and ffdhe3072, and sends a key share for
+`X25519MLKEM768` and X25519 only (so an X25519-only server answers without a `HelloRetryRequest`,
+and a server that wants another group asks for it). Pure ML-KEM is never offered. This per-connection
+list replaces a process-wide one (`--tls-default-ecdh-curve`, `tls.DEFAULT_ECDH_CURVE`, an OpenSSL
+configuration file) on the SDK's own connections. A hybrid group is
 **offered, never required**: a server that does not pick it gets a classical handshake and nothing
 fails. It changes key exchange only — certificates, their signatures, the `CertificateVerify`
 signature, AXIAM's EdDSA JWTs and the PKI stay classical; it protects recorded sessions from later
@@ -179,6 +183,17 @@ inputs `grpc.ChannelCredentials.createSsl` uses, then `createFromSecureContext`)
 1.73 the JWKS fetch and the revocation feed also go through an SDK-built `node:https` agent for
 an https URL (for the §6.3 floor), so they carry the group list too.
 
+**Prefer the strongest group** (§6.2 rule 8, off by default). `preferStrongestKex: true` on the
+client options (REST, the JWKS fetch and gRPC clients built from that client's session), or
+`tls: { preferStrongestKex: true }` for `consume`, `connectAuthzRequester` and `reactorServe`, puts
+`SecP384r1MLKEM1024` first. It cannot fail a handshake that would succeed without it, and other
+clients are unaffected. It costs a larger first flight, or one more round trip. It is not a FIPS
+mode or a compliance claim.
+
+```typescript
+const client = createNodeClient({ baseUrl, tenantId, preferStrongestKex: true });
+```
+
 **Capability query.** `postQuantumKexAvailable()` (root entry) returns `{ rest, grpc, amqp }`:
 whether the connections the SDK opens on each transport will offer the group in this runtime, as
 configured. It is derived, not hard-coded: a local `tls.createSecureContext` probe with the group
@@ -193,19 +208,19 @@ describes only the connections the SDK dials itself (`connectAuthzRequester`, `c
 `reactorServe`).
 
 **Negotiated group (rule 5).** `client.negotiatedKeyExchangeGroup()` returns the `NamedGroup` name
-(`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, …) of the most recent REST connection, or
-`undefined` before the first one. Node's `getEphemeralKeyInfo()` names classical groups but returns
-nothing for the ML-KEM hybrid, so a TLS 1.3 connection on an SDK agent that offered the hybrid group
-and reports no classical key reads as `"X25519MLKEM768"` — the only non-classical group offered.
+(`"x25519"`, `"secp256r1"`, …) of the most recent REST connection when it used a classical group.
+Node's `getEphemeralKeyInfo()` returns nothing for the ML-KEM hybrids, and three are offered, so a
+hybrid connection (and no connection yet) reads `undefined`.
 **gRPC and AMQP do not expose it:** grpc-js gives no access to the channel's TLS socket, and the
 AMQP connections the SDK opens are private to the requester/consumer it returns.
 
 **Tests.** `test/node/pqKex.test.ts` runs the three §6.2 tests on all three transports against
 local TLS 1.3 servers (Node's own, or — where Node's OpenSSL cannot serve the hybrid group — a Go
 ≥ 1.24 helper, `test/node/testdata/pq-tls-server.go`) trusting a run-time-generated CA through
-`customCa`: hybrid-only (succeeds and reads `X25519MLKEM768` where the query says `true`, fails
+`customCa`: hybrid-only (succeeds where the query says `true`, fails
 where it says `false`), X25519-only (succeeds, reads `x25519`), and Node's process-wide TLS
-defaults and `https.globalAgent` unchanged afterwards. `test/rest/pqKex.test.ts` covers the probe's
+defaults and `https.globalAgent` unchanged afterwards. `test/node/pqKexOrder.test.ts` reads the
+group order off each transport's `ClientHello`. `test/rest/pqKex.test.ts` covers the probe's
 fallback, the group naming, and the caller-built session.
 
 ### Contract 1.68 — security audit 2026-11-14, Wave 2 (§34.12) — release 1.4.0

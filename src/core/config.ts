@@ -53,6 +53,15 @@ export interface AxiamClientOptions {
   /** PEM-encoded custom CA certificate, for self-signed/dev environments (§6). */
   customCa?: string;
   /**
+   * §6.2 rule 8 (contract 1.75): offer `SecP384r1MLKEM1024` before
+   * `X25519MLKEM768` on every TLS connection of this client (REST, the JWKS
+   * fetch, gRPC clients built from its session). **Default `false`.** It is a
+   * preference and cannot fail a handshake; it costs a larger first flight or one
+   * more round trip. Node only; no effect in a browser or below OpenSSL 3.5. It
+   * is not a FIPS mode. For AMQP, set `tls.preferStrongestKex`.
+   */
+  preferStrongestKex?: boolean;
+  /**
    * Enable the CONTRACT.md §16 bounded read-only retry policy. **Default:
    * `true`.**
    *

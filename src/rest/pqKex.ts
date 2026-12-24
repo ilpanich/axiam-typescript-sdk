@@ -2,10 +2,12 @@
 // §6.3 (contract 1.73) TLS 1.3 floor that rides on the same TLS options.
 //
 // Every TLS connection this SDK opens itself offers the hybrid group
-// `X25519MLKEM768` first, X25519 second, then the NIST curves — whenever the
-// OpenSSL inside this Node runtime has it (OpenSSL >= 3.5: Node 22.20+, 24.5+,
-// 26). Below that floor nothing is configured and nothing fails: the
-// connection negotiates classically and the capability query reports `false`.
+// `X25519MLKEM768` first, then (contract 1.75, §6.2 rule 7)
+// `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`, then the classical groups —
+// whenever the OpenSSL inside this Node runtime has it (OpenSSL >= 3.5: Node
+// 22.20+, 24.5+, 26). Below that floor nothing is configured and nothing fails:
+// the connection negotiates classically and the capability query reports
+// `false`.
 //
 // Rule 3: only the agents, secure contexts and socket options this SDK builds
 // are configured. Nothing here touches `tls.DEFAULT_ECDH_CURVE`,
@@ -19,15 +21,27 @@
 export const POST_QUANTUM_KEX_GROUP = 'X25519MLKEM768';
 
 /**
- * The OpenSSL group list every SDK-built TLS context is given when the runtime
- * supports the hybrid group: `X25519MLKEM768` first, X25519 as the fallback,
- * then P-256, P-384 and P-521. The `*` marks the two groups the ClientHello
- * carries a key share for (OpenSSL >= 3.5 syntax), so an X25519-only server
- * answers without a `HelloRetryRequest` (§6.2 rule 1).
- *
- * @internal
+ * The hybrid groups in the default order, then the classical ones: X25519 as
+ * the fallback, P-256, P-384, and the rest of OpenSSL's own default list, which
+ * an explicit list would otherwise drop. Pure ML-KEM is never offered.
  */
-export const PQ_ECDH_CURVE = '*X25519MLKEM768:*X25519:P-256:P-384:P-521';
+const DEFAULT_ORDER = [
+  POST_QUANTUM_KEX_GROUP,
+  'SecP256r1MLKEM768',
+  'SecP384r1MLKEM1024',
+  'X25519',
+  'P-256',
+  'P-384',
+  'P-521',
+  'X448',
+  'ffdhe2048',
+  'ffdhe3072',
+];
+
+/** §6.2 rule 8: the order under `preferStrongestKex`. */
+const STRONGEST_ORDER = ['SecP384r1MLKEM1024', POST_QUANTUM_KEX_GROUP, ...DEFAULT_ORDER.filter(
+  (group) => group !== 'SecP384r1MLKEM1024' && group !== POST_QUANTUM_KEX_GROUP,
+)];
 
 /**
  * Per transport, whether a connection this SDK opens will offer
@@ -60,24 +74,39 @@ function loadNodeTls(): TlsModule | undefined {
 }
 
 /**
- * Whether `tlsMod` can build a context offering {@link PQ_ECDH_CURVE}. Building
- * a secure context is local: no socket, no I/O. OpenSSL before 3.5 does not
- * know the group (nor the `*` key-share syntax) and refuses the list.
+ * The OpenSSL group list for `tlsMod`: the groups of the order it accepts, or
+ * `undefined` when it lacks `X25519MLKEM768` (OpenSSL before 3.5) and so is
+ * left at its default. Each group is probed by building a secure context:
+ * local, no socket, no I/O.
+ *
+ * A `*` marks a group the ClientHello carries a key share for: the first one,
+ * `X25519MLKEM768`, and X25519, so an X25519-only server answers without a
+ * `HelloRetryRequest` (§6.2 rule 1).
  *
  * @internal exported for the fallback test only.
  */
-export function probePqEcdhCurve(tlsMod: Pick<TlsModule, 'createSecureContext'> | undefined): string | undefined {
+export function probePqEcdhCurve(
+  tlsMod: Pick<TlsModule, 'createSecureContext'> | undefined,
+  preferStrongest = false,
+): string | undefined {
   if (tlsMod === undefined) return undefined;
-  try {
-    tlsMod.createSecureContext({ ecdhCurve: PQ_ECDH_CURVE });
-    return PQ_ECDH_CURVE;
-  } catch {
-    return undefined;
-  }
+  const accepts = (ecdhCurve: string): boolean => {
+    try {
+      tlsMod.createSecureContext({ ecdhCurve });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!accepts(POST_QUANTUM_KEX_GROUP)) return undefined;
+  const groups = (preferStrongest ? STRONGEST_ORDER : DEFAULT_ORDER).filter(accepts);
+  const list = groups
+    .map((g, i) => (i === 0 || g === POST_QUANTUM_KEX_GROUP || g === 'X25519' ? `*${g}` : g))
+    .join(':');
+  return accepts(list) ? list : undefined;
 }
 
-let probed = false;
-let probedCurve: string | undefined;
+const probedCurves = new Map<boolean, string | undefined>();
 
 /**
  * The group list to hand to a TLS context this SDK builds, or `undefined` when
@@ -86,12 +115,11 @@ let probedCurve: string | undefined;
  *
  * @internal
  */
-export function pqEcdhCurve(): string | undefined {
-  if (!probed) {
-    probedCurve = probePqEcdhCurve(loadNodeTls());
-    probed = true;
+export function pqEcdhCurve(preferStrongest = false): string | undefined {
+  if (!probedCurves.has(preferStrongest)) {
+    probedCurves.set(preferStrongest, probePqEcdhCurve(loadNodeTls(), preferStrongest));
   }
-  return probedCurve;
+  return probedCurves.get(preferStrongest);
 }
 
 /**
@@ -101,8 +129,8 @@ export function pqEcdhCurve(): string | undefined {
  *
  * @internal
  */
-export function pqTlsOption(): { ecdhCurve?: string } {
-  const curve = pqEcdhCurve();
+export function pqTlsOption(preferStrongest = false): { ecdhCurve?: string } {
+  const curve = pqEcdhCurve(preferStrongest);
   return curve === undefined ? {} : { ecdhCurve: curve };
 }
 
@@ -118,14 +146,14 @@ export const TLS_MIN_VERSION = 'TLSv1.3';
 /**
  * The options every TLS context, agent and socket this SDK builds is given:
  * the §6.3 floor plus, where the runtime has it, the §6.2 hybrid-first group
- * list. Per connection, never `tls.DEFAULT_MIN_VERSION` (§6.3 rule 2). Goes
+ * list (`preferStrongest`: §6.2 rule 8's order). Per connection, never `tls.DEFAULT_MIN_VERSION` (§6.3 rule 2). Goes
  * into the secure context itself when one is built: `tls.connect` ignores a
  * separate `minVersion`/`ecdhCurve` next to a `secureContext`.
  *
  * @internal
  */
-export function sdkTlsOptions(): { minVersion: typeof TLS_MIN_VERSION; ecdhCurve?: string } {
-  return { minVersion: TLS_MIN_VERSION, ...pqTlsOption() };
+export function sdkTlsOptions(preferStrongest = false): { minVersion: typeof TLS_MIN_VERSION; ecdhCurve?: string } {
+  return { minVersion: TLS_MIN_VERSION, ...pqTlsOption(preferStrongest) };
 }
 
 /** Whether this runtime is a Node with `node:tls`, i.e. whether the SDK owns the TLS stack (§6.3 rule 4). @internal */
@@ -169,14 +197,13 @@ export function postQuantumKexAvailable(): PostQuantumKexAvailability {
 
 /** Every HTTPS agent this SDK built; the caller's are never in here. */
 const sdkAgents = new WeakSet<object>();
-/** The subset built with {@link PQ_ECDH_CURVE}. */
+/** The subset built with the hybrid-first group list. */
 const pqAgents = new WeakSet<object>();
 /** The group the most recent recorded REST connection of each session's axios instance negotiated. */
 const negotiatedGroups = new WeakMap<object, string>();
 
 interface EphemeralKeyInfoSocket {
   getEphemeralKeyInfo(): { type?: string; name?: string; size?: number } | object | null;
-  getProtocol(): string | null;
 }
 
 const OPENSSL_TO_NAMED_GROUP: Record<string, string> = {
@@ -193,14 +220,12 @@ const OPENSSL_TO_NAMED_GROUP: Record<string, string> = {
  *
  * Node reports the ephemeral key through `getEphemeralKeyInfo()`, which names
  * classical groups (`X25519`, `prime256v1`, ...) but returns an empty object
- * for the ML-KEM hybrid, whose key type it does not describe. A TLS 1.3
- * session on a socket built with {@link PQ_ECDH_CURVE} — whose only
- * non-classical group is `X25519MLKEM768` — that reports no classical key is
- * therefore the hybrid group; anywhere else an empty report stays `undefined`.
+ * for an ML-KEM hybrid. The SDK offers three of those, so it cannot tell which
+ * one an empty report stands for, and answers `undefined`.
  *
  * @internal
  */
-export function negotiatedGroupOf(socket: EphemeralKeyInfoSocket, offeredHybrid: boolean): string | undefined {
+export function negotiatedGroupOf(socket: EphemeralKeyInfoSocket): string | undefined {
   let info: { type?: string; name?: string; size?: number };
   try {
     info = (socket.getEphemeralKeyInfo() ?? {}) as { type?: string; name?: string; size?: number };
@@ -211,15 +236,12 @@ export function negotiatedGroupOf(socket: EphemeralKeyInfoSocket, offeredHybrid:
     return OPENSSL_TO_NAMED_GROUP[info.name] ?? info.name;
   }
   if (info.type === 'DH' && typeof info.size === 'number') return `ffdhe${info.size}`;
-  if (info.type === undefined && offeredHybrid && socket.getProtocol() === 'TLSv1.3') {
-    return POST_QUANTUM_KEX_GROUP;
-  }
   return undefined;
 }
 
 /**
  * Register an `https.Agent` (or `HttpsCookieAgent`) this SDK just built —
- * `offersHybrid` when it was given {@link PQ_ECDH_CURVE} — so the client can
+ * `offersHybrid` when it was given the hybrid-first list — so the client can
  * tell its own agents from a caller's. The agent itself is not modified.
  *
  * @internal
@@ -244,9 +266,11 @@ export function recordNegotiatedGroup(owner: object, agent: unknown, request: un
     | Partial<EphemeralKeyInfoSocket>
     | null
     | undefined;
-  if (typeof socket?.getEphemeralKeyInfo !== 'function' || typeof socket.getProtocol !== 'function') return;
-  const group = negotiatedGroupOf(socket as EphemeralKeyInfoSocket, pqAgents.has(agent));
-  if (group !== undefined) negotiatedGroups.set(owner, group);
+  if (typeof socket?.getEphemeralKeyInfo !== 'function') return;
+  const group = negotiatedGroupOf(socket as EphemeralKeyInfoSocket);
+  // An unknown group clears an earlier answer: it must describe the latest connection.
+  if (group === undefined) negotiatedGroups.delete(owner);
+  else negotiatedGroups.set(owner, group);
 }
 
 /** @internal The group the most recent recorded REST connection of `owner` negotiated. */

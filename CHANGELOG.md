@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `acceptAnyTenantAudience`, `acceptPermissionTokens`, several values for `expectedAudience`,
   `AxiamIdentity.permissions` and the type `AxiamPermission`.
+- Contract 1.75 §6.2 rule 7: `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` are offered after
+  `X25519MLKEM768`, on Node with OpenSSL 3.5 or newer. `negotiatedKeyExchangeGroup()` now answers
+  `undefined` for a hybrid connection, because Node cannot say which of the three it used.
+- §6.2 rule 8: `preferStrongestKex` (client options and AMQP `tls`), off by default, puts
+  `SecP384r1MLKEM1024` first. A browser has no such setting, because the platform owns TLS.
 
 ### Fixed
 

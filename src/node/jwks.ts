@@ -378,6 +378,8 @@ export interface JwksTlsOptions {
   cert?: string;
   /** PEM private key for `cert` (§6.1). Secret: never logged or retained. */
   key?: string;
+  /** §6.2 rule 8: `SecP384r1MLKEM1024` first. */
+  preferStrongestKex?: boolean;
 }
 
 /**
@@ -405,7 +407,7 @@ export async function fetchWithTls(
   // ADDED anchor, so it goes into a secure context that starts from that store.
   let secureContext: import('node:tls').SecureContext | undefined;
   // §6.3: TLS 1.3 minimum; §6.2: the hybrid-first group list where the runtime has it. This agent only.
-  const groups = sdkTlsOptions();
+  const groups = sdkTlsOptions(tls.preferStrongestKex);
   if (tls.ca !== undefined) {
     secureContext = tlsMod.createSecureContext({
       ...(tls.cert !== undefined ? { cert: tls.cert } : {}),
