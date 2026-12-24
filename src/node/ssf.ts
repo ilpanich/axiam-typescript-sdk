@@ -667,6 +667,10 @@ export class SsfReceiver {
     if (!(ageMs <= this.#replayWindowMs && ageMs >= -SET_MAX_FUTURE_MS)) {
       throw new SetRefusedError('invalid_request', 'iat is outside the accepted range');
     }
+    const nbfMs = typeof claims.nbf === 'number' ? claims.nbf * 1000 : undefined;
+    if (nbfMs !== undefined && nbfMs - this.#now() > SET_MAX_FUTURE_MS) {
+      throw new SetRefusedError('invalid_request', 'nbf is in the future');
+    }
     if (!isPlainObject(claims.sub_id)) {
       throw new SetRefusedError('invalid_request', 'no sub_id object');
     }

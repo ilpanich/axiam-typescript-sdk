@@ -113,6 +113,25 @@ async function reasonOf(r: SsfReceiver, set: string): Promise<SetFailureReason> 
   return (err as SetRefusedError).reason;
 }
 
+describe('§32.7 — a future nbf is refused beyond the tolerance', () => {
+  it.each([
+    [3600, false],
+    [301, false],
+    [300, true],
+  ])('nbf %i s ahead, accepted: %s', async (ahead, accepted) => {
+    const key = generateKey();
+    serveJwks([key.jwk]);
+    const at = Date.now();
+    const r = receiver({}, () => at);
+    const set = signSet(key, claims({ nbf: Math.floor(at / 1000) + ahead }));
+    if (accepted) {
+      await expect(r.verifySet(set)).resolves.toBeDefined();
+    } else {
+      expect(await reasonOf(r, set)).toBe('invalid_request');
+    }
+  });
+});
+
 // ── 1 ──
 describe('§32.8 receiver (1) — a SET signed by the JWKS key verifies into its claims', () => {
   it('every field of the result is the claim; array aud and the media-type typ verify too', async () => {
