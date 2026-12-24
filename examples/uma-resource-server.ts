@@ -30,6 +30,7 @@ import {
   type AuthzVerifiableSession,
   type UmaChallenger,
 } from 'axiam-sdk/middleware';
+import { signInServiceAccount } from './service-account.js';
 
 const baseUrl = process.env.AXIAM_BASE_URL ?? 'https://localhost:8443';
 const tenantId = process.env.AXIAM_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
@@ -63,8 +64,6 @@ async function main(): Promise<void> {
   try {
     const session = await oidc.loginClientCredentials({
       scope: UMA_PROTECTION_SCOPE,
-      // The guard's own access checks are made with this credential too.
-      adoptAsCredential: true,
     });
     pat = session.accessToken.expose();
   } catch (err) {
@@ -108,9 +107,15 @@ async function main(): Promise<void> {
     mint: (token, permissions) => oidc.umaRequestTicket(token, [...permissions]),
   };
 
+  // The PAT cannot ask for decisions: it belongs to an OAuth2 client, and the
+  // authorization endpoints admit users and service accounts only. So the checks
+  // go over a second session, signed in as a service account that holds
+  // `authz:check_as` (see ./service-account.ts).
+  const serviceSession = createNodeSession({ baseUrl, tenantId });
+  await signInServiceAccount(serviceSession);
   const session: AuthzVerifiableSession = {
     ...nodeSession,
-    authzClient: new AxiamClient({ baseUrl, tenantId }, nodeSession),
+    authzClient: new AxiamClient({ baseUrl, tenantId }, serviceSession),
   };
 
   const app = express();
@@ -142,4 +147,7 @@ async function main(): Promise<void> {
   });
 }
 
-void main();
+void main().catch((err: unknown) => {
+  console.error(err);
+  process.exitCode = 1;
+});

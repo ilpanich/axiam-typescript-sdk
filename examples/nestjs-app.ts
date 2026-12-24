@@ -24,6 +24,7 @@ import {
   RequireRole,
   type AuthzVerifiableSession,
 } from 'axiam-sdk/nestjs';
+import { signInServiceAccount } from './service-account.js';
 
 const baseUrl = process.env.AXIAM_BASE_URL ?? 'https://localhost:8443';
 // The tenant UUID: the guard compares it with the token's `tenant_id` claim.
@@ -37,9 +38,12 @@ const expectedAudience = process.env.AXIAM_AUDIENCE ?? 'axiam:user';
 // duplicates that: it only reads `request.axiamUser`, which this middleware
 // injects, and layers the declarative per-route authorization check on top.
 const session = createNodeSession({ baseUrl, tenantId, expectedAudience });
+// The client that asks for decisions signs in as a service account holding
+// `authz:check_as` (see ./service-account.ts), on a session of its own.
+const serviceSession = createNodeSession({ baseUrl, tenantId });
 const authzSession: AuthzVerifiableSession = {
   ...session,
-  authzClient: new AxiamClient({ baseUrl, tenantId }, session),
+  authzClient: new AxiamClient({ baseUrl, tenantId }, serviceSession),
 };
 
 @Controller('documents')
@@ -74,6 +78,8 @@ class DocumentsController {
 class AppModule {}
 
 async function main(): Promise<void> {
+  // Not listening until the service is signed in.
+  await signInServiceAccount(serviceSession);
   const app = await NestFactory.create(AppModule);
   app.use(axiamMiddleware(session));
   await app.listen(3000);

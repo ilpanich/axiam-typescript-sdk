@@ -86,8 +86,13 @@ async function main(): Promise<void> {
        const device = createNodeClient({
          baseUrl: 'https://iam.example.com',
          tenantId,
-         clientCert: { certPem, keyPem },
+         clientCert: certPem,
+         clientKey: keyPem,
        });
+       // The handshake alone authorizes nothing: this exchanges the certificate
+       // for a token of the bound service account. There is no refresh token;
+       // call it again when a request answers 401.
+       await device.authenticateDevice();
        const decision = await device.checkAccess({
          action: 'telemetry:publish',
          resourceId,
