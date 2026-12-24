@@ -279,6 +279,11 @@ export async function evaluateAccess(
   challenger?: UmaChallenger,
   permissions?: readonly AxiamPermission[],
 ): Promise<CheckOutcome> {
+  // §11.2 rule 13: with nobody to ask about, refuse without a call (no ticket either): an
+  // empty `subjectId` must never reach the server.
+  if (!subjectId) {
+    return { kind: 'denied', message: 'no authenticated user to check' };
+  }
   if (permissions !== undefined && !permissionsCover(permissions, action, resourceId)) {
     return deny('the permission token does not cover this action', action, resourceId, challenger);
   }

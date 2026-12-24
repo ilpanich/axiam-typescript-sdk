@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **With `resourceMetadataUrl`, one audience.** Several distinct `expectedAudience` values are now a
   `ValidationError` when the guard is built.
 - **A security event token with a future `nbf` is refused** (beyond 300 s).
+- **A guard with no user id refuses without a check call.**
 - **A refresh that a login, logout or `close()` overtakes is discarded** (CONTRACT §9 rule 8). The
   callers waiting on it get `AuthError` and their requests are not sent again. On Node nothing of
   the late response enters the cookie jar. In a browser the SDK cannot keep a response's cookies
