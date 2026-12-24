@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: sessions
+
+- **A §16 retry is not sent under another session**: it ends with `AuthError` (CONTRACT §9 rule 8).
+
 ### Upgrade notes
 
 - **With `resourceMetadataUrl`, one audience.** Several distinct `expectedAudience` values are now a

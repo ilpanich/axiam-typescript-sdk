@@ -200,3 +200,16 @@ it('without a jar of its own (browser) a login waits for the refresh, then wins'
   expect(await refreshed).toBeInstanceOf(AuthError);
   expect(requests.map((r) => r.url)).toEqual(['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/login']);
 });
+
+describe('a retried request belongs to the session it was sent under', () => {
+  it('a §16 retry is not sent under the next session', async () => {
+    const client = await signedIn();
+    checkStatuses = [503];
+    beforeCheckAnswer = async () => {
+      await client.login('b@example.test', 'pw');
+    };
+
+    await expect(client.checkAccess({ action: 'read', resourceId: 'r' })).rejects.toBeInstanceOf(AuthError);
+    expect(count('/api/v1/authz/check')).toBe(1);
+  });
+});

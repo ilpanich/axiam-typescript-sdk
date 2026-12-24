@@ -60,15 +60,17 @@ export async function checkAccess(client: AxiamClient, check: AccessCheck): Prom
   // §16: a `POST`, but side-effect-free, so it is retry-eligible. Eligibility
   // is "changes no server state", NOT "is a GET" — gating on the verb would
   // exclude the single most important operation this policy covers.
-  const decision = await withRetry(
-    (attempt) => attemptCheck(client, check, attempt),
-    client.retryOptions('checkAccess'),
-  );
+  // §9 rule 8: a repeat is only sent under the session the first attempt was.
+  const epoch = client.session.credentialEpoch;
+  const decision = await withRetry((attempt) => {
+    if (attempt > 1) client.session.requireCurrent(epoch);
+    return attemptCheck(client, check, attempt);
+  }, client.retryOptions('checkAccess'));
 
   // Only a decision the server actually returned is memoized: reaching here
   // means success, so §17.1 rule 7's ban on negative-caching a failure is
   // structural rather than a check that could be forgotten.
-  client.decisionMemo.set(key, decision);
+  if (epoch === client.session.credentialEpoch) client.decisionMemo.set(key, decision);
   return decision;
 }
 
@@ -107,7 +109,9 @@ export async function can(client: AxiamClient, action: string, resourceId: strin
 export async function batchCheck(client: AxiamClient, checks: AccessCheck[]): Promise<AccessDecision[]> {
   client.ensureOpen();
   const body: BatchCheckAccessBodyWire = { checks: checks.map(toWireBody) };
+  const epoch = client.session.credentialEpoch;
   return withRetry(async (attempt) => {
+    if (attempt > 1) client.session.requireCurrent(epoch);
     const done = client.telemetry.startRequest('batchCheck', 'POST', BATCH_CHECK_PATH, attempt);
     try {
       const response = await client.session.axios.post<BatchCheckAccessResponseWire>(BATCH_CHECK_PATH, body, {

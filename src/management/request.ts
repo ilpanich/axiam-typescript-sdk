@@ -83,7 +83,10 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
     Object.entries(call.query ?? {}).filter(([, v]) => v !== undefined),
   );
 
+  // §9 rule 8: a repeat is only sent under the session the first attempt was.
+  const epoch = client.session.credentialEpoch;
   const attempt = async (n: number): Promise<T> => {
+    if (n > 1) client.session.requireCurrent(epoch);
     const done = client.telemetry.startRequest(call.operation, call.method, call.pathTemplate, n);
     try {
       const response: AxiosResponse<T> = await client.session.axios.request<T>({
