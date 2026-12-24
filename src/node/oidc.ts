@@ -2465,6 +2465,10 @@ export class OidcClient {
     if (claims.sid === undefined && claims.sub === undefined) {
       throw new AuthError('logout token names neither sid nor sub, so it identifies no session');
     }
+    // §12.7.3 rule 5: each one present is a non-empty string.
+    if ([claims.sid, claims.sub].some((v) => v !== undefined && (typeof v !== 'string' || v === ''))) {
+      throw new AuthError('logout token carries a sid or sub that is not a non-empty string');
+    }
 
     const nowSec = Math.floor(Date.now() / 1000);
     const skew = resolveClockSkewSec(this.#options.clockSkewSec);

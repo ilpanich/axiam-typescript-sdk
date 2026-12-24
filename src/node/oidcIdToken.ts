@@ -213,6 +213,12 @@ export function checkIdTokenClaims(
     throw idTokenAuthError('token_expired', 'nbf is in the future');
   }
 
+  // Rule 8 — a token whose subject is absent, empty or not a string identifies nobody
+  // (OIDC Core 1.0 §2 requires it).
+  if (typeof claims.sub !== 'string' || claims.sub === '') {
+    throw idTokenAuthError('invalid_signature', 'sub claim is absent, empty or not a string');
+  }
+
   // Rule 6 — mandatory for oidcExchange, skipped when the caller supplied no
   // expected nonce (oidcRefresh / loginClientCredentials).
   if (expectations.nonce !== undefined) {

@@ -1,5 +1,6 @@
 // Contract 1.75 draft, group D: every time claim on every path that verifies a signed token is a
-// finite JSON number from 0 to 253402300799 (§10.1 "Time claims").
+// finite JSON number from 0 to 253402300799 (§10.1 "Time claims"), and an ID or logout token
+// names its subject with a non-empty string (§12.4 rule 8, §12.7.3 rule 5).
 
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -92,5 +93,34 @@ describe.each(PATHS)('§10.1 time claims: %s', (_name, claims, verify, refusal) 
     const sign = await serve();
     const t = now();
     await expect(verify(await sign({ ...claims(), exp: t + 600.5, iat: t - 5.5, nbf: t - 5.5 }))).resolves.toBeDefined();
+  });
+});
+
+describe('§12.4 rule 8: the ID token subject', () => {
+  it.each(['""', '7', 'null', '["u"]'])('refuses sub: %s as invalid_signature', async (text) => {
+    const sign = await serve();
+    await expect(idToken(await sign(idClaims(), { sub: text }))).rejects.toMatchObject({
+      reason: 'invalid_signature',
+    });
+  });
+
+  it('refuses an absent sub', async () => {
+    const sign = await serve();
+    const { sub: _sub, ...rest } = idClaims();
+    await expect(idToken(await sign(rest))).rejects.toMatchObject({ reason: 'invalid_signature' });
+  });
+});
+
+describe('§12.7.3 rule 5: a logout token sid or sub', () => {
+  it.each([
+    ['sub', '""'],
+    ['sub', '7'],
+    ['sub', 'null'],
+    ['sid', '""'],
+    ['sid', '7'],
+    ['sid', 'null'],
+  ])('refuses %s: %s beside a good other one', async (claim, text) => {
+    const sign = await serve();
+    await expect(logout(await sign(logoutClaims(), { [claim]: text }))).rejects.toBeInstanceOf(AuthError);
   });
 });
