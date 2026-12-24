@@ -632,7 +632,9 @@ await device.management.serviceAccounts.list(); // adopted: carries Authorizatio
 - **Reachable only on a client built with a certificate.** Calling it on one that was not
   fails client-side with `AuthError` and **zero wire calls** — the server would answer
   `401` in any case, so going to the wire earns nothing.
-- **Adopted like a `login()` result.** Every subsequent same-origin request carries the
+- **Adopted like a `login()` result.** It replaces the session held before (cookies, CSRF
+  token and remembered identifiers), as `loginClientCredentials({ adoptAsCredential: true })`
+  does, so use two clients to hold a user session and a service credential. Every subsequent same-origin request carries the
   token as `Authorization: Bearer`, and withholds any cookie a previous session on the same
   client left behind — the server reads the `axiam_access` cookie *before* the
   `Authorization` header, so a stale one would otherwise silently win.

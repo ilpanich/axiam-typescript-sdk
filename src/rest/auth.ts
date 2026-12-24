@@ -422,15 +422,10 @@ export async function authenticateDevice(client: AxiamClient, signIn: SignIn): P
         axiamDetached: true,
       } as AxiosRequestConfig,
     );
-    client.session.requireLive(signIn);
     const accessToken = new Sensitive(response.data.access_token);
-    client.session.sessionChanged();
-    client.session.forgetCredentials();
-    client.session.deviceAccessToken = accessToken;
-    client.session.authenticated = true;
-    // §6.1: a device token carries no LoginUserInfo. actingTenant() has
-    // nothing to gate on and sends the header regardless (§5.2 rule 1).
-    client.session.principalScope = undefined;
+    // §6.1: a device token carries no LoginUserInfo, so actingTenant() has nothing to gate on
+    // and sends the header regardless (§5.2 rule 1).
+    client.session.adoptBearer(signIn, accessToken);
     return {
       accessToken,
       tokenType: response.data.token_type,

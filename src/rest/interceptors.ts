@@ -72,6 +72,8 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
   /** The session this request was first sent under (§9 rule 8). */
   axiamEpoch?: number;
+  /** How many times the session had been renewed when this request was sent. */
+  axiamRenewals?: number;
   [NO_REFRESH_REPLAY]?: boolean;
 } & SessionRequestMarks;
 
@@ -134,7 +136,7 @@ export function installRefreshInterceptor(axiosInstance: AxiosInstance, session:
       // behind it. A later 401 on it is AuthError, never a refresh attempt —
       // there is nothing the §9 guard could spend, and the recovery path is
       // calling authenticateDevice() again (one TLS handshake), not this.
-      const isDeviceSession = session.deviceAccessToken !== undefined;
+      const isDeviceSession = session.bearerToken !== undefined;
 
       const epoch = originalRequest.axiamEpoch ?? session.credentialEpoch;
       // §9 rule 8: a request of an earlier session is never replayed under the next one.
@@ -148,7 +150,10 @@ export function installRefreshInterceptor(axiosInstance: AxiosInstance, session:
         originalRequest._retry = true;
 
         try {
-          await session.refreshShared();
+          // Renewed since this request went out: replay with the new token, no second refresh.
+          if ((originalRequest.axiamRenewals ?? session.renewals) === session.renewals) {
+            await session.refreshShared();
+          }
           session.requireCurrent(epoch);
           return axiosInstance(originalRequest);
         } catch (refreshError) {
@@ -207,6 +212,8 @@ export function isOAuth2Endpoint(url: string | undefined, baseUrl: string): bool
   }
 }
 
+const BEARER_INSTALLED = new WeakSet<AxiosInstance>();
+
 /**
  * Request interceptor: once `authenticateDevice()` has adopted a token
  * (`session.deviceAccessToken`), every same-origin request carries it as
@@ -233,13 +240,15 @@ export function isOAuth2Endpoint(url: string | undefined, baseUrl: string): bool
  * `deviceAccessToken` `authenticateDevice()` actually sets.
  */
 export function installDeviceTokenInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
+  if (BEARER_INSTALLED.has(axiosInstance)) return;
+  BEARER_INSTALLED.add(axiosInstance);
   axiosInstance.interceptors.request.use((config) => {
     // A sign-in and a logout choose their own credentials.
     const marks = config as RetryableRequestConfig;
     if (marks.axiamSignIn || marks.axiamDetached) {
       return config;
     }
-    const deviceToken = session.deviceAccessToken;
+    const deviceToken = session.deviceAccessToken ?? session.clientAccessToken;
     const oauth2 = isOAuth2Endpoint(config.url, session.baseUrl);
     if (session.isForeignHost(config.url) || (deviceToken === undefined && !oauth2)) {
       return config;
@@ -332,6 +341,7 @@ export function installSessionEpochInterceptor(axiosInstance: AxiosInstance, ses
     if (request.axiamEpoch !== session.credentialEpoch) {
       throw new AuthError('the session changed while the request was in flight');
     }
+    request.axiamRenewals = session.renewals;
     const url = config.url ?? '';
     const needsSession = url.includes('/api/v1/') && (!url.includes('/api/v1/auth/') || SIGNED_IN_AUTH.test(url));
     if (session.signedOut && needsSession) {

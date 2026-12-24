@@ -11,6 +11,7 @@
 // 3. No global state: Node's process-wide TLS defaults and `https.globalAgent`
 //    are the same after the SDK built its clients and completed handshake 1.
 
+import { Sensitive } from '../../src/core/index.js';
 import https from 'node:https';
 import tls from 'node:tls';
 import { CookieJar } from 'tough-cookie';
@@ -70,13 +71,16 @@ function serverOr(group: ServerGroup, skip: (note: string) => void): PqServer {
 function grpcSession(baseUrl: string): NodeSession {
   const jar = new CookieJar();
   const base = createSession({ baseUrl, tenantSlug: 'acme' });
-  return new NodeSession(
+  const node = new NodeSession(
     { baseUrl, tenantSlug: 'acme' },
     base,
     new TokenManager(jar, baseUrl, base.tenantHeaderValue),
     createVerifier(baseUrl),
     jar,
   );
+  // A gRPC call without an access token is refused before it is sent.
+  node.deviceAccessToken = new Sensitive('test-token');
+  return node;
 }
 
 /** One REST GET through a Node-persona client; true when the request reached the server. */

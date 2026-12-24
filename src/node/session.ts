@@ -130,6 +130,7 @@ export class NodeSession extends SharedSession {
     }
     this.requireCurrent(epoch);
     this.#store(this.#jar, setCookie, url);
+    this.noteRenewal();
     // §17.1 rule 9: a successful refresh clears the memo too.
     this.decisionMemo.clear();
     await this.tokenManager.syncFromJar();
@@ -190,22 +191,20 @@ export class NodeSession extends SharedSession {
     const received = createJar();
     this.#store(received, setCookie, url);
     const access = this.#cookie(received, this.baseUrl, ACCESS_COOKIE);
-    const signedIn = this.authenticated && this.#cookie(this.#jar, this.baseUrl, ACCESS_COOKIE) !== undefined;
-    if (access === undefined && signedIn) {
+    // A sign-in without its session cookie is none: nothing changes.
+    if (access === undefined) {
       throw new AuthError('server response did not set the axiam_access cookie');
     }
-    if (access !== undefined) {
-      // One session is replaced by another: nothing of the previous one's cookies stays.
-      for (const cookie of this.#jar.serializeSync()?.cookies ?? []) {
-        const name = cookie.key as string;
-        if (name === ACCESS_COOKIE || name === REFRESH_COOKIE || name === CSRF_COOKIE) {
-          this.#jar.store.removeCookie(cookie.domain as string, cookie.path as string, name, () => undefined);
-        }
+    // One session is replaced by another: nothing of the previous one's cookies stays.
+    for (const cookie of this.#jar.serializeSync()?.cookies ?? []) {
+      const name = cookie.key as string;
+      if (name === ACCESS_COOKIE || name === REFRESH_COOKIE || name === CSRF_COOKIE) {
+        this.#jar.store.removeCookie(cookie.domain as string, cookie.path as string, name, () => undefined);
       }
     }
     this.#store(this.#jar, setCookie, url);
     this.csrfToken = this.#cookie(this.#jar, this.baseUrl, CSRF_COOKIE);
-    this.tokenManager.setCached(access ?? this.#cookie(this.#jar, this.baseUrl, ACCESS_COOKIE));
+    this.tokenManager.setCached(access);
     this.#resolveIdentifiersFromToken();
   }
 

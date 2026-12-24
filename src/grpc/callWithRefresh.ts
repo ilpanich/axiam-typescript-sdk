@@ -43,14 +43,23 @@ export async function callWithRefresh<T>(session: NodeSession, fn: () => Promise
   if (session.signedOut || session.closed) {
     throw new AuthError('logged out; call login() first');
   }
+  // A call without an access token is refused here and not sent (§9): the server refuses every
+  // one, with or without a client certificate.
+  if (session.bearerToken === undefined && session.tokenManager.cachedAccessToken() === null) {
+    throw new AuthError('no access token for this gRPC call: log in first');
+  }
   const epoch = session.credentialEpoch;
+  const renewals = session.renewals;
   try {
     return await fn();
   } catch (err) {
-    const isDeviceSession = session.deviceAccessToken !== undefined;
+    const isDeviceSession = session.bearerToken !== undefined;
     if (isGrpcServiceError(err) && err.code === GrpcStatus.UNAUTHENTICATED && !isDeviceSession) {
       session.requireCurrent(epoch);
-      await session.refreshShared();
+      // Renewed since the call went out: repeat it with the new token, no second refresh.
+      if (renewals === session.renewals) {
+        await session.refreshShared();
+      }
       session.requireCurrent(epoch);
       await session.tokenManager.syncFromJar();
       try {

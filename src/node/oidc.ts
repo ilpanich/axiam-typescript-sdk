@@ -47,6 +47,8 @@ import { withRetry } from '../rest/retry.js';
 import { nodeTlsOptionsOf, type SharedSession } from '../rest/session.js';
 import { createJwksVerifier, type JwksVerifier } from './jwks.js';
 import { resolveClockSkewSec, type IdTokenClaims } from './oidcIdToken.js';
+import { installDeviceTokenInterceptor } from '../rest/interceptors.js';
+import { idTokenAuthError } from './oidcIdToken.js';
 import {
   CODE_CHALLENGE_METHOD_S256,
   computeCodeChallenge,
@@ -1005,9 +1007,6 @@ export class OidcClient {
   readonly #discoveryCache: DiscoveryCache;
   /** One verifier per `jwks_uri` — the same node/jwks.ts implementation the §10 middleware uses. */
   readonly #verifiers = new Map<string, JwksVerifier>();
-  /** The access token adopted by `loginClientCredentials({ adoptAsCredential: true })`, if any. */
-  #adoptedCredential: Sensitive<string> | null = null;
-  #adoptionInterceptorInstalled = false;
   /**
    * In-flight `oidcRefresh` calls, one per refresh token (§9 rule 2: a burst is the callers of ONE
    * token). Keyed by {@link refreshFlightKey}, a SHA-256 digest, never the raw token. A key's slot is
@@ -1225,6 +1224,20 @@ export class OidcClient {
    *   be performed by a public client.
    */
   async loginClientCredentials(params: LoginClientCredentialsParams = {}): Promise<OidcTokenSet> {
+    if (!params.adoptAsCredential) {
+      return this.#clientCredentials(params);
+    }
+    // An adoption is a sign-in: a logout, close or later-started sign-in overtakes it.
+    return this.#session.changeCredentials(async (signIn) => {
+      const tokenSet = await this.#clientCredentials(params);
+      // A session made without `AxiamClient` has no bearer interceptor of its own yet.
+      installDeviceTokenInterceptor(this.#session.axios, this.#session);
+      this.#session.adoptBearer(signIn, tokenSet.accessToken, 'client');
+      return tokenSet;
+    });
+  }
+
+  async #clientCredentials(params: LoginClientCredentialsParams): Promise<OidcTokenSet> {
     const configuration = params.configuration ?? (await this.oidcDiscover());
     const form = new URLSearchParams();
     form.set('grant_type', 'client_credentials');
@@ -1237,10 +1250,6 @@ export class OidcClient {
     const wire = await this.#postToken(configuration, form, params.tenantId);
     // No nonce: rule 6 does not apply to this grant (§12.4 rule 6).
     const tokenSet = await this.#toTokenSet(wire, configuration, undefined);
-
-    if (params.adoptAsCredential) {
-      this.#adoptCredential(tokenSet.accessToken);
-    }
     return tokenSet;
   }
 
@@ -3108,55 +3117,6 @@ export class OidcClient {
   }
 
   /**
-   * Adopt an access token as this session's bearer credential (§12.1, opt-in).
-   *
-   * The token lives only inside the interceptor closure, behind
-   * {@link Sensitive} — never on `axios.defaults`, a public property or the
-   * cookie jar — so it stays unreachable through any public getter (§12.3
-   * rule 2). It is deliberately NOT sent to `/oauth2/*`: those endpoints
-   * authenticate the client through the form body (§12.1 note 3).
-   */
-  #adoptCredential(accessToken: Sensitive<string>): void {
-    this.#adoptedCredential = accessToken;
-    // §9 rule 10: a credential change, as a sign-in is.
-    this.#session.sessionChanged();
-    // CONTRACT 1.52 N4.4 (C-12): client-credentials adoption is one of the
-    // session-establishing calls that REPLACES a previously-adopted device
-    // credential. Without this, a client that had called
-    // authenticateDevice() and then adopted client-credentials kept riding
-    // the stale device token on every later same-origin request —
-    // installDeviceTokenInterceptor sends it unconditionally whenever
-    // `deviceAccessToken` is set, regardless of what new credential was
-    // just adopted here.
-    this.#session.deviceAccessToken = undefined;
-    // CONTRACT 1.52 N5.5 (C-12): client-credentials adoption carries no
-    // LoginUserInfo, so it resets the §5.2 acting-tenant gate to unknown —
-    // the same as a WebAuthn authentication, an SSO completion, or a device
-    // login. Without this, a session that had recorded an earlier login's
-    // (possibly non-organization-level) principalScope kept gating
-    // actingTenant() on that STALE report after adopting an unrelated
-    // service-account credential, instead of letting the server's 403
-    // decide as N5.5 requires.
-    this.#session.principalScope = undefined;
-    if (this.#adoptionInterceptorInstalled) {
-      return;
-    }
-    this.#adoptionInterceptorInstalled = true;
-    this.#session.axios.interceptors.request.use((config) => {
-      const adopted = this.#adoptedCredential;
-      const url = config.url ?? '';
-      const marks = config as { axiamSignIn?: unknown; axiamDetached?: boolean };
-      if (!adopted || marks.axiamSignIn || marks.axiamDetached || this.#session.isForeignHost(url) || isOAuth2Endpoint(url, this.#session.baseUrl)) {
-        return config;
-      }
-      config.headers = config.headers ?? {};
-      config.headers['Authorization'] = `Bearer ${adopted.expose()}`;
-      return config;
-    });
-  }
-
-  /** Before each poll of a device or CIBA loop: a closed client sends no more. */
-  /**
    * `clock` for one device or CIBA loop, which acts for the session it began under: once that
    * session changes, or the client is closed, every wait ends with `AuthError`, and so does the
    * loop's result (§9 rule 10). The waits of a poll's own §16 retry go through it too.
@@ -3253,6 +3213,7 @@ export class OidcClient {
     // `deviceAccessToken` is set, regardless of what new session was just
     // established.
     this.#session.deviceAccessToken = undefined;
+    this.#session.clientAccessToken = undefined;
   }
 
   async #completeFederationSession(

@@ -33,6 +33,8 @@ const REFRESH_PATH = '/api/v1/auth/refresh';
 export interface SignIn {
   /** How often the session had been ended (logout, close) when the sign-in began. */
   readonly ended: number;
+  /** Its place in the order sign-ins were started. */
+  readonly started: number;
 }
 
 /** Request-config members by which the session marks its own requests. @internal */
@@ -151,6 +153,10 @@ export class SharedSession {
   #ended = 0;
   /** How many sign-ins were adopted. */
   #signIns = 0;
+  // Sign-ins are ordered by their start: `#adopted` is that of the one adopted last.
+  #started = 0;
+  #adopted = 0;
+  #renewals = 0;
   /** The session refresh on the wire, for a logout to take its result. @internal */
   protected inflightRefresh: Promise<string[]> | undefined;
   /**
@@ -234,6 +240,14 @@ export class SharedSession {
    * establishes an ordinary cookie session on the same client.
    */
   deviceAccessToken: Sensitive<string> | undefined;
+
+  /** The client-credentials token adopted as this session's credential. @internal */
+  clientAccessToken: Sensitive<string> | undefined;
+
+  /** The adopted bearer credential that requests carry instead of cookies, if any. */
+  get bearerToken(): Sensitive<string> | undefined {
+    return this.deviceAccessToken ?? this.clientAccessToken;
+  }
   /**
    * Per-instance single-flight refresh guard (CR-02, D-13). Shared across
    * this session's REST and gRPC transports (rest/interceptors.ts,
@@ -397,6 +411,7 @@ export class SharedSession {
       throw err;
     }
     this.requireCurrent(epoch);
+    this.noteRenewal();
     // §17.1 rule 9: a successful refresh clears the memo too.
     this.decisionMemo.clear();
     await this.onAuthenticated?.();
@@ -418,7 +433,7 @@ export class SharedSession {
    * @internal
    */
   async changeCredentials<T>(run: (signIn: SignIn) => Promise<T>): Promise<T> {
-    const signIn: SignIn = { ended: this.#ended };
+    const signIn: SignIn = { ended: this.#ended, started: (this.#started += 1) };
     const guard = this.refreshGuard as SessionRefreshGuard;
     this.#changing += 1;
     // A browser stores what a response sets whatever this object thinks of it, so there a
@@ -446,6 +461,36 @@ export class SharedSession {
     if (this.closed || signIn.ended !== this.#ended) {
       throw new AuthError('the session was ended while the sign-in was in flight');
     }
+    if (signIn.started < this.#adopted) {
+      throw new AuthError('a sign-in started after this one has already been adopted');
+    }
+  }
+
+  /** How many refreshes have renewed the session's access token. @internal */
+  get renewals(): number {
+    return this.#renewals;
+  }
+
+  /** Count a renewal. @internal */
+  protected noteRenewal(): void {
+    this.#renewals += 1;
+  }
+
+  /**
+   * Adopt a bearer credential (device login, client credentials). It is a login: the cookies,
+   * CSRF token and identifiers of the session held before go in the same step (§9 rule 10).
+   * @internal
+   */
+  adoptBearer(signIn: SignIn, token: Sensitive<string>, grant: 'device' | 'client' = 'device'): void {
+    this.requireLive(signIn);
+    this.#adopted = signIn.started;
+    this.sessionChanged();
+    this.#signIns += 1;
+    this.forgetCredentials();
+    this.principalScope = undefined;
+    if (grant === 'device') this.deviceAccessToken = token;
+    else this.clientAccessToken = token;
+    this.authenticated = true;
   }
 
   /**
@@ -460,9 +505,12 @@ export class SharedSession {
       throw new NetworkError('the sign-in response could not be read');
     }
     this.adoptCookies(response);
+    this.#adopted = signIn.started;
+    this.resolvedPrincipalTenantId = undefined;
     this.sessionChanged();
     this.#signIns += 1;
     this.deviceAccessToken = undefined;
+    this.clientAccessToken = undefined;
     this.authenticated = true;
   }
 
@@ -589,6 +637,8 @@ export class SharedSession {
     this.adoptIdentity();
     this.csrfToken = undefined;
     this.deviceAccessToken = undefined;
+    this.clientAccessToken = undefined;
+    this.resolvedPrincipalTenantId = undefined;
   }
 
   /** `close()`: discard a refresh in flight and drop the credentials. @internal */

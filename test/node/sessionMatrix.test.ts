@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AuthError, Sensitive } from '../../src/core/index.js';
 import { __resetOpaqueModuleForTests, __setOpaqueModuleForTests } from '../../src/core/opaque.js';
 import { createOidcClient } from '../../src/node/oidc.js';
+import { GrpcStatus } from '../../src/core/index.js';
 import { createNodeClient, type NodeSession } from '../../src/node/session.js';
 import { AxiamClient } from '../../src/rest/client.js';
 import { callWithRefresh } from '../../src/grpc/callWithRefresh.js';
@@ -990,4 +991,287 @@ describe('the browser persona (no jar: the platform owns the cookies)', () => {
     await refresh;
     expect(count('/api/v1/auth/refresh')).toBe(1);
   });
+});
+
+// -- adopting a bearer credential is a login ----------------------------------------------------
+
+const ccToken: Answer = (res) => send(res, 200, { access_token: 'cc-token', token_type: 'Bearer', expires_in: 900 });
+
+function adopt(c: AxiamClient): Promise<unknown> {
+  const provider = createOidcClient(c.session as NodeSession, { clientId: 'app', clientSecret: 's' } as never);
+  return provider.loginClientCredentials({
+    adoptAsCredential: true,
+    tenantId: UUID,
+    configuration: { issuer: 'https://issuer.example.test', token_endpoint: `${base}/oauth2/token` } as never,
+  });
+}
+
+/** The headers of the next management call. */
+async function nextCall(c: AxiamClient) {
+  await c.users.list();
+  return seen.at(-1)!.headers;
+}
+
+describe('adopting a bearer credential', () => {
+  it('leaves nothing of the earlier session beside it', async () => {
+    const c = await signedIn();
+    script('/oauth2/token', ccToken);
+    await adopt(c);
+
+    const headers = await nextCall(c);
+    expect(headers.authorization).toBe('Bearer cc-token');
+    expect(headers.cookie ?? '').not.toContain('axiam_');
+    expect(headers['x-csrf-token']).toBeUndefined();
+    expect(await jarOf(c)).toEqual({});
+    expect(c.session.resolvedPrincipalTenantId).toBeUndefined();
+  });
+
+  it.each(['logout', 'close'] as const)('is cleared by %s', async (end) => {
+    const c = await signedIn();
+    script('/oauth2/token', ccToken);
+    await adopt(c);
+    if (end === 'logout') await settle(c.logout());
+    else c.close();
+
+    const before = seen.length;
+    await expect(c.users.list()).rejects.toBeInstanceOf(Error);
+    expect(seen.length).toBe(before);
+  });
+
+  it('is cleared by a later login', async () => {
+    const c = client();
+    script('/oauth2/token', ccToken);
+    await adopt(c);
+    await c.login('b@example.test', 'pw');
+    nextUser = [];
+
+    expect((await nextCall(c)).authorization).toBeUndefined();
+    await assertHolds(c, 'a');
+  });
+
+  it('works after a logout', async () => {
+    const c = await signedIn();
+    await c.logout();
+    script('/oauth2/token', ccToken);
+    await adopt(c);
+
+    expect((await nextCall(c)).authorization).toBe('Bearer cc-token');
+  });
+
+  it.each(['logout', 'close'] as const)('row 8: a %s while the token request is in flight', async (end) => {
+    const c = client();
+    script('/oauth2/token', 'hold');
+    const outcome = settle(adopt(c));
+    const answer = await arrived('/oauth2/token');
+    const ending = end === 'logout' ? settle(c.logout()) : Promise.resolve(c.close());
+    answer(ccToken);
+    await ending;
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    expect(c.session.authenticated).toBe(false);
+  });
+});
+
+// -- sign-ins are ordered by their start ---------------------------------------------------------
+
+describe.each(SIGN_INS)('order of sign-ins: %s', (_name, run) => {
+  it('is not adopted once a later-started login was', async () => {
+    nextUser = [];
+    const c = client();
+    for (const path of SIGN_IN_PATHS) script(path, 'hold');
+    const outcome = settle(run(c));
+    await until(() => held.length > 0);
+    const entry = held.pop()!;
+    scripted.clear();
+    nextUser = ['c', 'b'];
+    await c.login('c@example.test', 'pw');
+    signIn(entry.res, entry.seen);
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    await assertHolds(c, 'c');
+  });
+});
+
+describe('order of sign-ins', () => {
+  it('an adoption overtaken by a later login changes nothing', async () => {
+    const c = client();
+    script('/oauth2/token', 'hold');
+    const outcome = settle(adopt(c));
+    const answer = await arrived('/oauth2/token');
+    await c.login('b@example.test', 'pw');
+    answer(ccToken);
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    expect((await nextCall(c)).authorization).toBeUndefined();
+  });
+
+  it('a later-started login that fails blocks nothing', async () => {
+    const c = client();
+    script('/api/v1/auth/login', 'hold', (res) => send(res, 401, {}));
+    const first = c.login('a@example.test', 'pw');
+    const answer = await arrived('/api/v1/auth/login');
+    await settle(c.login('b@example.test', 'pw'));
+    answer();
+    await first;
+
+    await assertHolds(c, 'a');
+  });
+});
+
+// -- a late 401 ----------------------------------------------------------------------------------
+
+describe.each(CALLS.slice(0, 2))('a 401 that arrives after the token was renewed: %s', (_name, path, call) => {
+  it('is answered by one replay and no second refresh', async () => {
+    const c = await signedIn();
+    script(path, 'hold', (res) => send(res, 401, {}));
+    const first = settle(call(c));
+    const answer = await arrived(path);
+    await call(c);
+    answer((res) => send(res, 401, {}));
+
+    expect(await first).toBe('resolved');
+    expect(count('/api/v1/auth/refresh')).toBe(1);
+    expect(count(path)).toBe(4);
+  });
+});
+
+// -- a sign-in without its cookie ----------------------------------------------------------------
+
+it('a first login answered without its session cookie fails and signs nobody in', async () => {
+  const c = client();
+  script('/api/v1/auth/login', (res) => send(res, 200, loginBody('a')));
+
+  await expect(c.login('a@example.test', 'pw')).rejects.toBeInstanceOf(AuthError);
+  expect(c.session.authenticated).toBe(false);
+  expect(await jarOf(c)).toEqual({});
+});
+
+it('a logout forgets the tenant of the signed-in account', async () => {
+  const c = await signedIn();
+  await c.logout();
+
+  expect(c.session.resolvedPrincipalTenantId).toBeUndefined();
+});
+
+it('a code exchange answered without an id_token is refused', async () => {
+  const provider = createOidcClient(client().session as NodeSession, { clientId: 'app', clientSecret: 's' } as never);
+  script('/oauth2/token', (res) => send(res, 200, { access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 900, scope: 'openid' }));
+  const outcome = await settle(
+    provider.oidcExchange({
+      code: 'c',
+      codeVerifier: new Sensitive('v'),
+      redirectUri: 'https://app.example.test/cb',
+      nonce: 'n',
+      tenantId: UUID,
+      configuration: { issuer: 'https://issuer.example.test', token_endpoint: `${base}/oauth2/token` } as never,
+    } as never),
+  );
+
+  expect(outcome).toBeInstanceOf(AuthError);
+  expect((outcome as AuthError & { reason?: string }).reason).toBe('id_token_missing');
+});
+
+// -- the gRPC rows -------------------------------------------------------------------------------
+
+const unauthenticated = () => Object.assign(new Error('expired'), { code: GrpcStatus.UNAUTHENTICATED });
+
+/** A call that is refused `refusals` times and then answers. */
+function refused(refusals: number) {
+  let n = 0;
+  return vi.fn(async () => {
+    n += 1;
+    if (n <= refusals) throw unauthenticated();
+    return 'ok';
+  });
+}
+
+describe('gRPC rows', () => {
+  const session = (c: AxiamClient) => c.session as NodeSession;
+
+  it('row 1: a late refresh answer after another login: the call is not repeated', async () => {
+    const c = await signedIn();
+    script('/api/v1/auth/refresh', 'hold');
+    const call = refused(1);
+    const outcome = settle(callWithRefresh(session(c), call));
+    const answer = await arrived('/api/v1/auth/refresh');
+    await c.login('b@example.test', 'pw');
+    answer();
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    expect(call).toHaveBeenCalledTimes(1);
+    await assertHolds(c, 'b');
+  });
+
+  it('row 4: a late UNAUTHENTICATED after another login: no refresh, no replay', async () => {
+    const c = await signedIn();
+    let reject: (err: unknown) => void = () => undefined;
+    const call = vi.fn(() => new Promise<string>((_resolve, fail) => (reject = fail)));
+    const outcome = settle(callWithRefresh(session(c), call));
+    await c.login('b@example.test', 'pw');
+    reject(unauthenticated());
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(count('/api/v1/auth/refresh')).toBe(0);
+  });
+
+  it('row 5: a login between the refresh and the replay stops the replay', async () => {
+    const c = await signedIn();
+    const refresh = session(c).refreshShared.bind(session(c));
+    vi.spyOn(session(c), 'refreshShared').mockImplementation(async () => {
+      await refresh();
+      await c.login('b@example.test', 'pw');
+    });
+    const call = refused(1);
+
+    expect(await settle(callWithRefresh(session(c), call))).toBeInstanceOf(AuthError);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it('row 16: a refused refresh is neither retried nor reused', async () => {
+    const c = await signedIn();
+    script('/api/v1/auth/refresh', (res) => send(res, 401, {}), (res) => send(res, 401, {}));
+    for (let i = 1; i <= 2; i += 1) {
+      expect(await settle(callWithRefresh(session(c), refused(9)))).not.toBe('resolved');
+      expect(count('/api/v1/auth/refresh')).toBe(i);
+    }
+  });
+
+  it('a late UNAUTHENTICATED after the token was renewed: one replay, no second refresh', async () => {
+    const c = await signedIn();
+    let reject: (err: unknown) => void = () => undefined;
+    let n = 0;
+    const late = vi.fn(() => ((n += 1) === 1 ? new Promise<string>((_resolve, fail) => (reject = fail)) : Promise.resolve('ok')));
+    const outcome = callWithRefresh(session(c), late);
+    await callWithRefresh(session(c), refused(1));
+    reject(unauthenticated());
+
+    expect(await outcome).toBe('ok');
+    expect(count('/api/v1/auth/refresh')).toBe(1);
+    expect(late).toHaveBeenCalledTimes(2);
+  });
+
+  it('a call without an access token is not sent', async () => {
+    const call = vi.fn(async () => 'sent');
+
+    await expect(callWithRefresh(session(client()), call)).rejects.toBeInstanceOf(AuthError);
+    expect(call).not.toHaveBeenCalled();
+    expect(seen).toHaveLength(0);
+  });
+});
+
+it('a logout after a second login does not wait on, or end, the first session’s refresh', async () => {
+  const c = await signedIn();
+  script('/api/v1/auth/refresh', 'hold');
+  const first = settle(c.refresh());
+  const answer = await arrived('/api/v1/auth/refresh');
+  await c.login('b@example.test', 'pw');
+  const out = settle(c.logout());
+  await until(() => count('/api/v1/auth/logout') === 1);
+  answer();
+  await out;
+  await first;
+
+  const sent = seen.find((r) => r.path === '/api/v1/auth/logout')!;
+  expect(sent.headers.cookie).toContain(token('b'));
 });

@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security: a bearer credential is adopted as a login
+
+- **`loginClientCredentials({ adoptAsCredential: true })` and `authenticateDevice()` replace the session
+  held before**: its cookies, CSRF token and remembered identifiers go in the same step, so a call no
+  longer runs as the previously signed-in user. `logout()`, `close()` and any later sign-in clear the
+  adopted token, and adopting after a `logout()` works.
+- **Upgrade notes:** after an adoption the earlier cookie session cannot be used or logged out; use
+  two clients to hold both. `deviceAccessToken` still holds only the device token.
+
+### Fixed: sign-ins, late refusals and token-less calls
+
+- **Sign-ins are ordered by their start** (contract §9): one that completes after a later-started one
+  was adopted fails with `AuthError`. A later sign-in that fails does not block an earlier one.
+- **A `401` / `UNAUTHENTICATED` for a request sent before the last refresh is replayed once without
+  refreshing again**, on REST and gRPC.
+- **A sign-in answered without the `axiam_access` cookie fails with `AuthError`** and changes nothing,
+  also on a client that holds no session yet (Node). Upgrade note: a proxy that strips `Set-Cookie`
+  now shows as a failed sign-in instead of a sign-in without a session.
+- **A gRPC call without an access token fails with `AuthError` and is not sent** (contract §9).
+  Upgrade note: sign in first; a client certificate alone was always refused by the server.
+- **The signed-in account's tenant is forgotten at `logout()`** and at a sign-in that names none, so
+  `opaqueEnrollmentForSelf` does not use an earlier account's.
+
+### Fixed: a code exchange without an `id_token` is refused
+
+- **`oidcExchange` fails with `AuthError`, reason `id_token_missing`**, and returns none of the other
+  tokens (§12.4). Upgrade note: a caller using the exchange for plain OAuth2 without an ID token must
+  stop; `oidcRefresh` is unchanged.
+
+### Fixed: two manifest entries for one resource
+
+- **A manifest with two resource entries of one name under one parent is refused before any request**
+  (§27.6 rule 2). Upgrade note: merge the entries.
+
 ### Fixed: manifest resources with a duplicate name under one parent
 
 - **`manifest.plan` and `apply` refuse, before any write, when the server holds two resources with a

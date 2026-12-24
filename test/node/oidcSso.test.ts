@@ -15,6 +15,11 @@ import { BASE_URL, CLIENT_ID, createClient, createServer, ORG_ID, TENANT_ID } fr
 
 const FEDERATION_CONFIG_ID = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
 const SSO_REDIRECT_URI = 'https://app.example.com/after-login';
+// What the server sets on a completed sign-in; the values the tests seed their jar with.
+const SESSION_COOKIES: [string, string][] = [
+  ['set-cookie', 'axiam_access=sso-session-access-token; Path=/'],
+  ['set-cookie', 'axiam_csrf=sso-csrf-value; Path=/'],
+];
 
 const server = createServer();
 
@@ -183,7 +188,7 @@ describe('ssoComplete (§12.1 note 6, §4)', () => {
   function callbackHandler(body: Record<string, unknown>) {
     return http.post(`${BASE_URL}${SSO_CALLBACK_PATH}`, async ({ request }) => {
       const received = (await request.json()) as Record<string, unknown>;
-      return HttpResponse.json({ ...body, echoed_state: received.state });
+      return HttpResponse.json({ ...body, echoed_state: received.state }, { headers: SESSION_COOKIES });
     });
   }
 
@@ -197,7 +202,7 @@ describe('ssoComplete (§12.1 note 6, §4)', () => {
           session_id: '12121212-3434-5656-7878-909090909090',
           expires_in: 900,
           redirect_uri: SSO_REDIRECT_URI,
-        });
+        }, { headers: SESSION_COOKIES });
       }),
     );
     const { oidc } = createClient();

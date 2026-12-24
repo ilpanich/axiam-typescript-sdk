@@ -66,7 +66,12 @@ describe('webauthnSetupRegisterFinish adopts credentials exactly as mfaSetupConf
   let capturedHeaders: Record<string, string> = {};
 
   const server = setupServer(
-    http.post(`${BASE_URL}${FINISH_PATH}`, () => HttpResponse.json(LOGIN_SUCCESS_WIRE)),
+    http.post(`${BASE_URL}${FINISH_PATH}`, () =>
+      HttpResponse.json(LOGIN_SUCCESS_WIRE, { headers: [
+        ['set-cookie', `${ACCESS_COOKIE}=finished; Path=/`],
+        ['set-cookie', `${CSRF_COOKIE}=csrf-from-setup-finish; Path=/`],
+      ] }),
+    ),
     http.post(`${BASE_URL}/api/v1/echo`, ({ request }) => {
       capturedHeaders = {};
       request.headers.forEach((value, key) => (capturedHeaders[key] = value));

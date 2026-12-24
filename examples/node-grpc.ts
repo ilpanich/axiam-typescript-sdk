@@ -8,11 +8,11 @@
 // the single-flight refresh guard with the REST persona (D-13).
 //
 // The backend signs itself in as a SERVICE ACCOUNT over mutual TLS (§6.1). The
-// gRPC transport sends a device token or a cookie session, not a token adopted
-// by `loginClientCredentials`, so this is how a service without a user signs in
-// here. The service account needs a certificate bound to it (see
-// device-mtls-provisioning.ts) and, because the checks name another subject, a
-// role granting `authz:check_as`.
+// gRPC transport sends an adopted bearer (device login, or
+// `loginClientCredentials({ adoptAsCredential: true })`) or a cookie session,
+// and fails a call locally when there is none. The service account needs a
+// certificate bound to it (see device-mtls-provisioning.ts) and, because the
+// checks name another subject, a role granting `authz:check_as`.
 //
 // Run: `npx tsx examples/node-grpc.ts` against a reachable AXIAM server with
 // AXIAM_TENANT_ID, AXIAM_CLIENT_CERT and AXIAM_CLIENT_KEY (PEM file paths),

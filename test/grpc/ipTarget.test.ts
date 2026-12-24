@@ -5,6 +5,7 @@
 // assert that the call reaches it, that no ServerName was sent, and that
 // verification against the certificate's IP SANs stays strict (§6).
 
+import { Sensitive } from '../../src/core/index.js';
 import { readFileSync } from 'node:fs';
 import { createSecureServer, type Http2SecureServer } from 'node:http2';
 import type { AddressInfo, Socket } from 'node:net';
@@ -67,13 +68,16 @@ async function startServer(pki: Pki): Promise<TestServer> {
 function session(baseUrl: string): NodeSession {
   const jar = new CookieJar();
   const base = createSession({ baseUrl, tenantSlug: 'acme' });
-  return new NodeSession(
+  const node = new NodeSession(
     { baseUrl, tenantSlug: 'acme' },
     base,
     new TokenManager(jar, baseUrl, base.tenantHeaderValue),
     createVerifier(baseUrl),
     jar,
   );
+  // A gRPC call without an access token is refused before it is sent.
+  node.deviceAccessToken = new Sensitive('test-token');
+  return node;
 }
 
 /**

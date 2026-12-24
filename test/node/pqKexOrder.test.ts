@@ -2,6 +2,7 @@
 // transport's ClientHello carries, by default and with `preferStrongestKex`, and a handshake with a
 // server that accepts only SecP256r1MLKEM768.
 
+import { Sensitive } from '../../src/core/index.js';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import amqp from 'amqplib';
@@ -81,7 +82,12 @@ const options = (port: number, preferStrongestKex: boolean) => ({
   ...(preferStrongestKex ? { preferStrongestKex } : {}),
 });
 
-const nodeSession = (port: number, p: boolean) => createNodeClient(options(port, p)).session as NodeSession;
+function nodeSession(port: number, p: boolean): NodeSession {
+  const session = createNodeClient(options(port, p)).session as NodeSession;
+  // A gRPC call without an access token is refused before it is sent.
+  session.deviceAccessToken = new Sensitive('test-token');
+  return session;
+}
 
 const TRANSPORTS: Array<[string, Dial]> = [
   ['REST', (port, p) => createNodeClient(options(port, p)).session.axios.get('/x', { timeout: 3000 })],

@@ -46,7 +46,10 @@ beforeAll(async () => {
         callbackCookies.push(cookie);
         // As the server does: no matching binding cookie, the uniform 401.
         const bound = (cookie ?? '').split(/;\s*/).includes(BINDING_COOKIE);
-        res.writeHead(bound ? 200 : 401, { 'content-type': 'application/json' });
+        res.writeHead(bound ? 200 : 401, {
+          'content-type': 'application/json',
+          ...(bound ? { 'set-cookie': 'axiam_access=federated; Path=/; HttpOnly' } : {}),
+        });
         res.end(
           JSON.stringify(
             bound

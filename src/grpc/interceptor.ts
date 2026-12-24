@@ -38,7 +38,7 @@ export function authInterceptor(session: NodeSession): Interceptor {
     return new grpc.InterceptingCall(nextCall(options), {
       start(metadata, listener, next) {
         // Non-blocking token read — NEVER await here (Pitfall 3).
-        const token = session.deviceAccessToken ?? session.tokenManager.cachedAccessToken();
+        const token = session.bearerToken ?? session.tokenManager.cachedAccessToken();
         if (token) {
           metadata.add('authorization', `Bearer ${token.expose()}`);
         }
