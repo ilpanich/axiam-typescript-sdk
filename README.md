@@ -3221,6 +3221,7 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
     which; run `apply` again.
   - A changed `inherit` on one scope is `unassign` then `assign`; a failed re-assign restores the
     previous binding and reports both outcomes as a `'rebind-failed'` step.
+    If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role that carries a `deny` grant widens access meanwhile.
   - A new assignment carries the `tenant_scope` the subject's other assignments of that role share.
     When they differ, `plan` throws `ValidationError`: make that one with `roles.assignTo*`. A role
     the subject does not hold yet is assigned without one, which in an organization's scope reaches
