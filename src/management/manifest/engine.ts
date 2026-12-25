@@ -3,7 +3,7 @@
  */
 
 import { NetworkError } from '../../core/errors.js';
-import { ConflictError, ValidationError } from '../errors.js';
+import { ConflictError, ValidationError, NotFoundError } from '../errors.js';
 import type { Sensitive } from '../../core/sensitive.js';
 import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
@@ -1073,7 +1073,7 @@ export class ManifestApi {
       case 'rebind-role':
         return this.#rebind(step, resolved);
       case 'remove-role':
-        await this.#unassign(
+        await this.#unassignForPlan(
           step.subjectKind,
           lookup(resolved.roles, step.role, 'role'),
           this.#subjectId(step.subjectKind, step.subject, resolved),
@@ -1107,6 +1107,23 @@ export class ManifestApi {
       case 'service-account':
         await this.#client.roles.unassignFromServiceAccount(roleId, subjectId, resourceId);
         return;
+    }
+  }
+
+  /**
+   * {@link #unassign} for `apply` (contract 1.75, S2-R6): a `404` says the
+   * subject no longer holds what the plan wanted gone, so it counts as done and
+   * yields `false`. Every other error is thrown. The `404` body names no more
+   * than `not_found`, so an unknown role or subject cannot be told apart from
+   * an assignment already removed; either way there is nothing left to remove.
+   */
+  async #unassignForPlan(...args: [BindingSubjectKind, string, string, string | undefined]): Promise<boolean> {
+    try {
+      await this.#unassign(...args);
+      return true;
+    } catch (err) {
+      if (err instanceof NotFoundError) return false;
+      throw err;
     }
   }
 
@@ -1152,7 +1169,7 @@ export class ManifestApi {
     const roleId = lookup(resolved.roles, step.role, 'role');
     const subjectId = this.#subjectId(step.subjectKind, step.subject, resolved);
 
-    await this.#unassign(step.subjectKind, roleId, subjectId, step.previous.resourceId);
+    const removed = await this.#unassignForPlan(step.subjectKind, roleId, subjectId, step.previous.resourceId);
     try {
       await this.#assignExplicit(
         step.subjectKind,
@@ -1164,6 +1181,8 @@ export class ManifestApi {
       );
       return { status: 'updated' };
     } catch (err) {
+      // Nothing was removed by this run, so there is nothing to restore.
+      if (!removed) throw err;
       const message = err instanceof Error ? err.message : String(err);
       try {
         await this.#assignExplicit(

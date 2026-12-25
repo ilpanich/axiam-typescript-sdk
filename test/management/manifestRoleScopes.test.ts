@@ -11,6 +11,7 @@ import {
   type ManagementManifest,
   type RoleBinding,
 } from '../../src/management/manifest/index.js';
+import { NotFoundError } from '../../src/management/errors.js';
 import { BASE_URL, TENANT_ID, managementClient, mockServer } from '../managementSupport.js';
 
 const NOW = '2026-12-24T00:00:00Z';
@@ -262,5 +263,51 @@ describe.each(Object.keys(SUBJECTS) as Array<keyof typeof SUBJECTS>)('one role o
     server.use(http.all(`${BASE_URL}/*`, () => ((calls += 1), HttpResponse.json([]))));
     await expect(api().plan(manifest(kind, roles))).rejects.toThrow(/"who".*"c".*(on "a"|tenant-wide).*more than once/);
     expect(calls).toBe(0);
+  });
+});
+
+// S2-R6: a 1.75 server answers 404 to an unassign that removed nothing.
+describe.each(Object.keys(SUBJECTS) as Array<keyof typeof SUBJECTS>)('404 on unassign: %s', (kind) => {
+  const api = () => managementClient().manifest;
+
+  it('a Remove counts as done and the run goes on', async () => {
+    const state = tenant(kind, [{ resource_id: A }, { resource_id: B }, {}], { unassign: 404 });
+    const report = await api().apply(manifest(kind, [on('b')]));
+    expect(state.log).toEqual(['unassign tenant', `unassign ${A}`]);
+    expect(isComplete(report)).toBe(true);
+    expect(report.steps.filter((s) => s.outcome.status === 'removed')).toHaveLength(2);
+  });
+
+  it('an Update goes on to the assign', async () => {
+    const state = tenant(kind, [{ resource_id: A, inherit: true }], { unassign: 404 });
+    const report = await api().apply(manifest(kind, [on('a', false)]));
+    expect(state.log).toEqual([`unassign ${A}`, `assign ${A}`]);
+    expect(isComplete(report)).toBe(true);
+    expect(report.steps.at(-1)!.outcome.status).toBe('updated');
+  });
+
+  it('an Update whose assign fails after a 404 restores nothing', async () => {
+    const state = tenant(kind, [{ resource_id: A, inherit: true }], { unassign: 404, assign: 403 });
+    const report = await api().apply(manifest(kind, [on('a', false)]));
+    expect(state.log).toEqual([`unassign ${A}`, `assign ${A}`]);
+    expect(failure(report)).toBeDefined();
+    expect(report.steps.at(-1)!.outcome.status).toBe('failed');
+  });
+
+  it('any other error on an unassign is still reported', async () => {
+    tenant(kind, [{ resource_id: A }, {}], { unassign: 500 });
+    const report = await api().apply(manifest(kind, [on('a')]));
+    expect(failure(report)).toBeDefined();
+  });
+
+  it('a direct unassign call still fails with NotFoundError', async () => {
+    tenant(kind, [{ resource_id: A }], { unassign: 404 });
+    const { roles } = managementClient();
+    const call = {
+      users: () => roles.unassignFromUser(ROLE, SUBJECT, A),
+      groups: () => roles.unassignFromGroup(ROLE, SUBJECT, A),
+      'service-accounts': () => roles.unassignFromServiceAccount(ROLE, SUBJECT, A),
+    }[kind];
+    await expect(call()).rejects.toBeInstanceOf(NotFoundError);
   });
 });

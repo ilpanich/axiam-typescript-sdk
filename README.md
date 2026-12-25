@@ -3251,7 +3251,8 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
   subject with no `roles`.
   - Moving a role is a `create` and a `remove`, and the new assignment is made first, so nothing
     both states give is lost in between. If the unassign fails, both remain and the message says
-    which; run `apply` again.
+    which; run `apply` again. A `404` on an unassign means the assignment is already gone: it counts
+    as removed. A direct `roles.unassignFrom*` call still fails with `NotFoundError`.
   - A changed `inherit` on one scope is `unassign` then `assign`; a failed re-assign restores the
     previous binding and reports both outcomes as a `'rebind-failed'` step.
     If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role that carries a `deny` grant widens access meanwhile.
