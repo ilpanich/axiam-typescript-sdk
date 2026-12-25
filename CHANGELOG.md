@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
+
+- `verifyWebhook` takes `deliveryId` and `eventType` (the `X-Axiam-Delivery` and `X-Axiam-Event`
+  headers as received) and checks the `v2` signature, which covers both. With a `v2` present and
+  both given, a wrong `v2` is refused whatever `v1` says.
+- New option `requireV2` (off by default) refuses a delivery that cannot be checked with `v2`. New
+  result members `signatureVersion` and `deliveryId`; new type `WebhookSignatureVersion`. A header
+  with only `v2` is accepted.
+- **Behaviour changes:** `id` is the body's member and not the delivery id; do not deduplicate on
+  it, use `deliveryId` (set after `v2` only; key on webhook plus delivery id, keep at least 24 hours,
+  mark done after the work succeeded). After `v2`, `event` is the signed `X-Axiam-Event` value. `t`
+  must be digits only, and a stale delivery is now reported as stale before its signature is checked.
+- Upgrade order: the server, then the SDK, pass the two headers, then switch `requireV2` on.
+
 ### Security: a password or single-use proof is sent once, and writes follow no redirect
 
 - **A request with `current_password`, a TOTP code, a WebAuthn or setup state token, a provider-link

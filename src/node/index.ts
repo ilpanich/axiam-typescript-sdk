@@ -200,6 +200,7 @@ export {
   type VerifiedWebhookEvent,
   type VerifyWebhookOptions,
   type WebhookVerifyFailureReason,
+  type WebhookSignatureVersion,
 } from './webhook.js';
 // CONTRACT.md §32.7 (contract 1.56) — the SSF receiver helper. Node-only:
 // node:crypto's Ed25519 verifies the SETs.

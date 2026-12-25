@@ -2414,15 +2414,21 @@ is documented on the generated API docs for `axiam-sdk/node`.
 
 ## Webhook signature verification (`axiam-sdk/node`, CONTRACT.md §13)
 
-AXIAM signs every webhook delivery with a Stripe-style signed timestamp:
+AXIAM signs every webhook delivery:
 
 ```
-X-Axiam-Signature: t=<unix_seconds>,v1=<hex_lowercase_hmac>
+X-Axiam-Signature: t=<unix_seconds>,v1=<hex>,v2=<hex>
+v1 = HMAC-SHA256(secret, "<t>.<raw_body>")
+v2 = HMAC-SHA-512(secret, "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")
 ```
 
-where `v1 = HMAC-SHA256(secret_utf8_bytes, "<timestamp>.<raw_body>")`. `verifyWebhook`
-recomputes and checks that signature — in constant time, with a two-sided freshness window —
-so integrators never hand-roll (or skip) the comparison.
+`v2` covers the delivery id and the event type; `v1` covers neither. After a secret change the
+server signs with the new and the previous secret until the grace window ends, so a version may
+occur twice. `verifyWebhook` checks the signature in constant time with a two-sided freshness window.
+
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your AXIAM server is 1.75 or later,
+switch on `requireV2`: without it, somebody who captured a delivery can strip the new signature and
+replay the body for up to five minutes under another delivery id.
 
 ```typescript
 import { verifyWebhook, WebhookVerifyError, Sensitive } from 'axiam-sdk/node';
@@ -2430,18 +2436,36 @@ import { verifyWebhook, WebhookVerifyError, Sensitive } from 'axiam-sdk/node';
 const secret = new Sensitive(process.env.AXIAM_WEBHOOK_SECRET!);
 
 try {
-  const { event, id } = verifyWebhook(secret, req.header('X-Axiam-Signature')!, req.rawBody);
-  // `event`/`id` come from the verified body's own `event`/`id` fields; `X-Axiam-Delivery`
-  // is the at-least-once dedup key — keep a short-lived seen-set, since a retry replays a
-  // validly-signed request inside the freshness window.
-  console.log('verified webhook:', event, id);
+  const { event, deliveryId, signatureVersion } = verifyWebhook(
+    secret,
+    req.header('X-Axiam-Signature')!,
+    req.rawBody,
+    {
+      deliveryId: req.header('X-Axiam-Delivery'),
+      eventType: req.header('X-Axiam-Event'),
+      requireV2: true, // server 1.75 or later
+    },
+  );
+
+  // Deduplicate on (this webhook, deliveryId), from a v2 result only.
+  const key = signatureVersion === 'v2' ? `orders-webhook:${deliveryId}` : undefined;
+  if (!key || !(await seen.has(key))) {
+    await handle(event);
+    if (key) await seen.add(key, { ttlHours: 24 }); // only after the work succeeded
+  }
+  res.status(204).end();
 } catch (err) {
   if (err instanceof WebhookVerifyError) {
     res.status(400).end();   // err.reason is a stable code; err.message never
-                              // contains the secret or the expected signature
+                             // contains the secret or the expected signature
   }
 }
 ```
+
+**Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryId`, only from a
+result verified with `v2`; keep it at least as long as the webhook retries and never less than
+24 hours; mark it done after the work succeeded. Never key on the signature, `t` or the body. With
+a `v1` result there is no safe key. Give each webhook its own secret.
 
 An empty secret rejects every delivery (anyone can compute an HMAC with an empty key), and a
 `tolerance` that is not finite is a `ValidationError`.
@@ -2466,7 +2490,11 @@ app.post(
   }),
   (req, res) => {
     const { rawBody } = req as express.Request & { rawBody: Buffer };
-    const event = verifyWebhook(secret, req.header('X-Axiam-Signature')!, rawBody);
+    const event = verifyWebhook(secret, req.header('X-Axiam-Signature')!, rawBody, {
+      deliveryId: req.header('X-Axiam-Delivery'),
+      eventType: req.header('X-Axiam-Event'),
+      requireV2: true, // server 1.75 or later
+    });
     // ...
   },
 );
