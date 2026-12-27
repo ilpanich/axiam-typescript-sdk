@@ -94,14 +94,61 @@ show(`Linked ${result.link.externalAccount}`); // alreadyLinked: true is a succe
   the `{ raw, hashed }` pair `nativeNonce()` (`axiam-sdk/node`) returns, or a raw nonce you made
   with the platform's CSPRNG (React Native). Sign in with Apple is linkable only this way
   (`linkableInBrowser: false`).
+- **An account without a password** (contract 1.75, rules 14 and 15). `stepUp` of
+  `listMyProviderLinks()` says how the account confirms a change: `password`, `provider` or
+  `unavailable`. With `provider`, sign in again at a linked provider whose `canStepUp` is `true` and use
+  the token once, within five minutes:
+
+  ```ts
+  const { authorizeUrl, state } = await client.startProviderLinkStepUp(linkId, callbackUrl);
+  // … send the browser there; at the callback compare `state` first …
+  const { stepUpToken } = await client.completeProviderLinkStepUp(state, code);
+  await client.startProviderLinkWithProof(providerId, callbackUrl, LinkProof.stepUpToken(stepUpToken));
+  ```
+
+  `LinkProof.password(…)` is the other proof; `unlinkProviderWithProof` and
+  `linkProviderIdTokenWithProof` take one too. The SDK never chooses a proof or starts a step-up.
+- **`403`** is an `AuthzError` with `error` (`step_up_required`, `step_up_unavailable`), `reasonCode` and
+  `serverMessage`. Whether an account without a password can set one by "forgot password" depends on
+  its providers. Show the server's message, or use `firstPassword` of `listMyProviderLinks()`; do not
+  add advice of your own.
+- **Native link, new code** (rule 16): `startNativeProviderLink(provider)` first. Give `nonceSha256` to
+  the provider's SDK, ask for a new sign-in, then
+  `linkProviderIdTokenWithProof(provider, idToken, start.nonce, proof, start.state)`.
 - **No retry** on any status (rule 12), and `start`, `complete`, `unlink` and the native link are
   not replayed by the §9 guard either; only `listMyProviderLinks` is. Errors: `400` `ValidationError` (a `NetworkError`), `401`
   `AuthError`, `403` `AuthzError`, `404` `NotFoundError`, `409` `ConflictError` (an `AuthzError`:
   linked to another account, or the last way in), `429` `NetworkError`.
-- `currentPassword`, `invitationToken`, `idToken`, `nonce` and `code` accept `Sensitive<string>`
-  and are never logged or put in an error.
+- `currentPassword`, `invitationToken`, `idToken`, `nonce`, `code`, the step-up token and an offer accept
+  `Sensitive<string>` and are never logged or put in an error.
+
+**An address that already has an account** (contract 1.75, rules 17 and 18). A first provider sign-in
+whose address belongs to an account is refused with `409`, which may carry an offer to link the two.
+The person signs in to the account once, in the ordinary way, and accepts:
+
+```ts
+try {
+  await oidc.ssoComplete({ state, code });
+} catch (err) {
+  if (!(err instanceof AuthzError) || !err.linkOffer) throw err;
+  const offer = await client.getProviderLinkOffer(err.linkOffer);
+  // Show BOTH names before asking for a password. The offer does not say whether the account has one.
+  showProviderAccount(offer.providerName, offer.externalName, offer.externalAccount);
+  const login = await client.login(offer.email, password);
+  if (login.status === 'mfa_required') await client.verifyMfa(login.mfaToken, totpCode);
+  await client.acceptProviderLinkOffer(err.linkOffer); // or declineProviderLinkOffer
+}
+```
+
+Use one session for all of it: `client` and `oidc` on the same `NodeSession`, or the same browser. An
+offer lives fifteen minutes. `logout()` empties the Node jar and with it the cookie the offer needs, so
+after `409` `signed_in_to_another_account` sign in as the other person without logging out. A
+session from before the offer, or from a provider, needs a `proof` as second argument. SAML and Apple
+return to your callback page instead, with `error=account_exists`, `state` and `axiam_link_offer`:
+compare `state` before you use the offer.
 
 Tests: `test/rest/federationLinks.test.ts` (the five §38.5 tests, the native variant included),
+`test/rest/federationLinkProofs.test.ts` (rules 14-18),
 `test/management/contract174.test.ts` (§27.16 (a), (b), (d), (f), lock reports),
 `test/rest/stepUp174.test.ts` (`mfaConfirm`, `webauthnRegisterFinish`).
 

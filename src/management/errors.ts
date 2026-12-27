@@ -11,7 +11,7 @@
  * working, and a caller who needs the distinction narrows further.
  */
 
-import { AuthzError, NetworkError } from '../core/errors.js';
+import { AuthzError, NetworkError, type AuthzErrorDetails } from '../core/errors.js';
 
 /** One field-level complaint inside a {@link ValidationError}. */
 export interface FieldError {
@@ -32,18 +32,11 @@ export interface FieldError {
 export class NotFoundError extends AuthzError {
   /** The registry operation that found nothing, e.g. `"users.get"`. */
   readonly operation: string;
-  /**
-   * The body's `error` code. AXIAM's own `404` says `not_found`; `undefined`
-   * when the body is not a JSON object with that member, for example the `404`
-   * of a gateway that has no such route.
-   */
-  readonly error?: string;
 
-  constructor(operation: string, message: string, error?: string) {
-    super(message);
+  constructor(operation: string, message: string, details?: AuthzErrorDetails) {
+    super(message, undefined, undefined, details);
     this.name = 'NotFoundError';
     this.operation = operation;
-    this.error = error;
     Object.setPrototypeOf(this, NotFoundError.prototype);
   }
 }
@@ -71,13 +64,12 @@ export class ConflictError extends AuthzError {
    * never on `message`, which an SDK must not parse. It is not the `reason` of
    * an authorization decision (§3), which is a human string.
    */
-  readonly reasonCode?: string;
+  declare readonly reasonCode?: string;
 
-  constructor(operation: string, message: string, reasonCode?: string) {
-    super(message);
+  constructor(operation: string, message: string, reasonCode?: string, details?: AuthzErrorDetails) {
+    super(message, undefined, undefined, { ...details, reasonCode });
     this.name = 'ConflictError';
     this.operation = operation;
-    this.reasonCode = reasonCode;
     Object.setPrototypeOf(this, ConflictError.prototype);
   }
 }

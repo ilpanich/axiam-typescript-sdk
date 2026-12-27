@@ -12,7 +12,7 @@
 
 import type { AxiosResponse } from 'axios';
 
-import { AuthError, AxiamError, mapHttpStatusToError } from '../core/index.js';
+import { AuthError, AxiamError, errorDetailsFromBody, mapHttpStatusToError } from '../core/index.js';
 import type { Sensitive } from '../core/sensitive.js';
 import { noRefreshReplay } from '../rest/interceptors.js';
 import { withRetry } from '../rest/retry.js';
@@ -166,19 +166,15 @@ function mapManagementError(operation: string, err: unknown): unknown {
     return new NotFoundError(
       operation,
       `${operation}: not found (or not visible to this tenant)${detail}`,
-      errorCodeOf(body),
+      errorDetailsFromBody(body),
     );
   }
   if (status === 409) {
     // §36.4: a `409` of the `network` operations names its sub-code in
     // `reason_code`. Any string is surfaced as the server spelled it (the
     // vocabulary is open, §36.3 rule 2); a body without one leaves it unset.
-    const code = (body as { reason_code?: unknown } | null | undefined)?.reason_code;
-    return new ConflictError(
-      operation,
-      `${operation}: conflict${detail}`,
-      typeof code === 'string' ? code : undefined,
-    );
+    const details = errorDetailsFromBody(body);
+    return new ConflictError(operation, `${operation}: conflict${detail}`, details.reasonCode, details);
   }
   if (status === 400 || status === 422) {
     return new ValidationError(
@@ -191,12 +187,6 @@ function mapManagementError(operation: string, err: unknown): unknown {
   // The body rides along so a `403` surfaces the `action` and `resource_id` the
   // server named (§2's SDK-Q02 members; §36.3 rule 1) on the `AuthzError`.
   return mapHttpStatusToError(status, `${operation}${detail}`, { cause: err, body });
-}
-
-/** The `error` member of a JSON object body. */
-function errorCodeOf(body: unknown): string | undefined {
-  const code = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
-  return typeof code === 'string' ? code : undefined;
 }
 
 function describe(body: unknown): string {

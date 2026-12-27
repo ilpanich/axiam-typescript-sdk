@@ -899,6 +899,129 @@ export class AxiamClient {
   ): Promise<linkMethods.ProviderLinkResult> {
     return linkMethods.linkProviderIdToken(this, provider, idToken, nonce, currentPassword);
   }
+
+  // §38.1 rules 14-18 (contract 1.75). Every one is sent once: a `401` starts
+  // no refresh and no replay, and the SDK never starts a step-up, signs in,
+  // accepts or declines by itself. Start and complete on this same client: the
+  // browser-binding cookie of the start is needed at the end (rule 10).
+
+  /**
+   * `POST /api/v1/users/me/federation-links/step-up/start` (§38.1 rule 14):
+   * for an account without a password, begin a new sign-in at a provider it is
+   * already linked to. Use it when `listMyProviderLinks` says `stepUp:
+   * 'provider'`, with a link whose `canStepUp` is `true`.
+   *
+   * Send the browser to `authorizeUrl`; at `redirectUri` compare `state`, then
+   * pass it and `code` to {@link completeProviderLinkStepUp}. The provider may
+   * return `error` instead of `code`.
+   *
+   * `403` `step_up_unavailable`: this provider cannot prove a new sign-in, which
+   * can happen for a link whose `canStepUp` is `true` too. `400`: the account has
+   * a password; send that.
+   */
+  startProviderLinkStepUp(linkId: string, redirectUri: string): Promise<linkMethods.ProviderLinkStart> {
+    return linkMethods.startProviderLinkStepUp(this, linkId, redirectUri);
+  }
+
+  /**
+   * `POST /api/v1/users/me/federation-links/step-up/complete` (§38.1 rule 14).
+   * The token goes into {@link linkMethods.LinkProof.stepUpToken} for one start,
+   * native link, unlink or accept.
+   *
+   * `403` `step_up_unavailable` with `reasonCode` `sign_in_time_missing` or
+   * `sign_in_too_old`; only the second is worth another try. `401` when the
+   * person signed in with another identity, or on another client.
+   */
+  completeProviderLinkStepUp(state: string, code: Sensitive<string> | string): Promise<linkMethods.ProviderLinkStepUp> {
+    return linkMethods.completeProviderLinkStepUp(this, state, code);
+  }
+
+  /**
+   * {@link startProviderLink} with a proof of either kind (§38.1 rule 15).
+   *
+   * `403` `step_up_required`: sign in again at a linked provider. `403`
+   * `step_up_unavailable`: that is not possible. Whether an account without a
+   * password can set one by "forgot password" depends on its providers. Show the
+   * server's message (`serverMessage`), or use `firstPassword` of
+   * {@link listMyProviderLinks}; do not add advice of your own.
+   */
+  startProviderLinkWithProof(
+    federationConfigId: string,
+    redirectUri: string,
+    proof: linkMethods.LinkProof,
+    invitationToken?: Sensitive<string> | string,
+  ): Promise<linkMethods.ProviderLinkStart> {
+    return linkMethods.startProviderLinkWithProof(this, federationConfigId, redirectUri, proof, invitationToken);
+  }
+
+  /** {@link unlinkProvider} with a proof of either kind (§38.1 rule 15); `403` as in {@link startProviderLinkWithProof}. */
+  unlinkProviderWithProof(linkId: string, proof: linkMethods.LinkProof): Promise<void> {
+    return linkMethods.unlinkProviderWithProof(this, linkId, proof);
+  }
+
+  /**
+   * `POST /api/v1/users/me/federation-links/native/start` (§38.1 rule 16):
+   * begin a native link at the server. Give `nonceSha256` to the provider's SDK,
+   * ask it for a **new** sign-in, and pass `nonce` and `state` with the ID token
+   * to {@link linkProviderIdTokenWithProof}.
+   */
+  startNativeProviderLink(provider: string): Promise<linkMethods.NativeProviderLinkStart> {
+    return linkMethods.startNativeProviderLink(this, provider);
+  }
+
+  /**
+   * {@link linkProviderIdToken} with a proof of either kind (§38.1 rule 15) and
+   * the `state` of {@link startNativeProviderLink}, which new code should pass:
+   * with it, an ID token issued before the start is refused (`401`), and so is a
+   * sign-in the provider dates before it. A refused attempt is spent.
+   */
+  linkProviderIdTokenWithProof(
+    provider: string,
+    idToken: Sensitive<string> | string,
+    nonce: linkMethods.RawProviderNonce,
+    proof: linkMethods.LinkProof,
+    state?: string,
+  ): Promise<linkMethods.ProviderLinkResult> {
+    return linkMethods.linkProviderIdTokenWithProof(this, provider, idToken, nonce, proof, state);
+  }
+
+  /**
+   * `POST /api/v1/auth/federation/link-offer` (§38.1 rule 17): describe the
+   * offer a provider sign-in's `409` carried (`AuthzError.linkOffer`). Needs no
+   * session. Show the provider with **both** `externalName` and
+   * `externalAccount` before asking for a password; the offer does not say
+   * whether the account has one.
+   *
+   * `401` with `reasonCode` `link_offer_invalid`: expired, used, declined, or
+   * made with another client.
+   */
+  getProviderLinkOffer(offer: Sensitive<string> | string): Promise<linkMethods.ProviderLinkOffer> {
+    return linkMethods.getProviderLinkOffer(this, offer);
+  }
+
+  /** `POST /api/v1/auth/federation/link-offer/decline` (§38.1 rule 17). Also resolves when the offer is already gone. */
+  declineProviderLinkOffer(offer: Sensitive<string> | string): Promise<void> {
+    return linkMethods.declineProviderLinkOffer(this, offer);
+  }
+
+  /**
+   * `POST /api/v1/users/me/federation-links/offer/complete` (§38.1 rule 17):
+   * link the offer's provider to the account that is signed in now. Call it
+   * after an ordinary, complete sign-in (second factor included) through this
+   * same client, made after the offer. Then no `proof` is needed.
+   *
+   * The offer stays valid after `403` (`step_up_required` with `reasonCode`
+   * `current_password`: send the password; without one: a step-up token), after
+   * `409` with `reasonCode` `signed_in_to_another_account`, and after a `401`
+   * without a `reasonCode` (wrong proof). After `401` `link_offer_invalid` it
+   * does not. Never repeated by the SDK.
+   */
+  acceptProviderLinkOffer(
+    offer: Sensitive<string> | string,
+    proof?: linkMethods.LinkProof,
+  ): Promise<linkMethods.ProviderLinkResult> {
+    return linkMethods.acceptProviderLinkOffer(this, offer, proof);
+  }
 }
 
 /** Canonical 8-4-4-4-12 hex UUID shape. Shape only — no version/variant check, matching §27.4 rule 2's own check elsewhere in this SDK. */

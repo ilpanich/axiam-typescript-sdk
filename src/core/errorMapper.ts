@@ -13,8 +13,10 @@ import {
   AuthzError,
   NetworkError,
   OAuthProtocolError,
+  type AuthzErrorDetails,
   type AxiamError,
 } from './errors.js';
+import { Sensitive } from './sensitive.js';
 
 /** gRPC status codes referenced by CONTRACT.md §2 (subset of the full grpc.status enum). */
 export const GrpcStatus = {
@@ -63,6 +65,20 @@ function extractAuthzFieldsFromBody(body: unknown): { action?: string; resourceI
   const action = typeof record.action === 'string' ? record.action : undefined;
   const resourceId = typeof record.resource_id === 'string' ? record.resource_id : undefined;
   return { action, resourceId };
+}
+
+/** The members of an error body {@link AuthzError} exposes; one of another type counts as absent. */
+export function errorDetailsFromBody(body: unknown): AuthzErrorDetails {
+  if (body === null || typeof body !== 'object') return {};
+  const record = body as Record<string, unknown>;
+  const text = (key: string): string | undefined => (typeof record[key] === 'string' ? record[key] : undefined);
+  const offer = text('link_offer');
+  return {
+    error: text('error'),
+    reasonCode: text('reason_code'),
+    serverMessage: text('message'),
+    linkOffer: offer === undefined ? undefined : new Sensitive(offer),
+  };
 }
 
 /**
@@ -287,11 +303,16 @@ export function mapHttpStatusToError(
     return new OAuthProtocolError(ctx.body.error, ctx.body.error_description);
   }
   if (status === 401) {
-    return new AuthError(message);
+    return new AuthError(message, undefined, errorDetailsFromBody(ctx?.body).reasonCode);
   }
   if (status === 403 || status === 409) {
     const fromBody = extractAuthzFieldsFromBody(ctx?.body);
-    return new AuthzError(message, fromBody.action ?? ctx?.action, fromBody.resourceId ?? ctx?.resourceId);
+    return new AuthzError(
+      message,
+      fromBody.action ?? ctx?.action,
+      fromBody.resourceId ?? ctx?.resourceId,
+      errorDetailsFromBody(ctx?.body),
+    );
   }
   // 400, 408, 429, 5xx, and any other status fall through to NetworkError.
   return new NetworkError(message, sanitizeAxiosError(ctx?.cause));

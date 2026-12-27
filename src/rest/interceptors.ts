@@ -64,7 +64,7 @@ export const SKIP_REFRESH = [
 export const NO_REFRESH_REPLAY = 'axiamNoRefreshReplay';
 
 /** The body members that are the current password or a single-use proof. */
-const SENT_ONCE_MEMBERS = ['current_password', 'totp_code', 'state_token', 'setup_token', 'state', 'token'];
+const SENT_ONCE_MEMBERS = ['current_password', 'step_up_token', 'totp_code', 'state_token', 'setup_token', 'state', 'token'];
 
 /**
  * Whether a request body carries the current password or a single-use proof (contract 1.74,
@@ -377,14 +377,17 @@ export function installSessionEpochInterceptor(axiosInstance: AxiosInstance, ses
  * No redirect is followed for a request other than `GET` or `HEAD`, whatever the host: a `307` or
  * `308` would send the body, a password included, again. (Node; a browser follows by itself.)
  *
- * A request that is {@link isSentOnce} and whose access token is known to be gone is preceded by
- * the refresh, since it cannot be replayed after one.
+ * A request that is sent once ({@link isSentOnce}, {@link NO_REFRESH_REPLAY}) and whose access
+ * token is known to be gone is preceded by the refresh, since it cannot be replayed after one. The
+ * link-offer routes under `/api/v1/auth/` need no session, so they do not wait for one.
  */
 function installWriteInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
   axiosInstance.interceptors.request.use(async (config) => {
     const method = (config.method ?? 'get').toLowerCase();
     if (method !== 'get' && method !== 'head') config.maxRedirects = 0;
-    if (session.authenticated && session.bearerToken === undefined && isSentOnce(config.data) && session.accessGone()) {
+    const marked = (config as RetryableRequestConfig)[NO_REFRESH_REPLAY] === true && !config.url?.includes('/api/v1/auth/');
+    const sentOnce = marked || isSentOnce(config.data);
+    if (session.authenticated && session.bearerToken === undefined && sentOnce && session.accessGone()) {
       // A failed refresh is left to the request's own answer.
       await session.refreshShared().catch(() => undefined);
     }

@@ -15,6 +15,8 @@
 // transpiled CJS+ESM outputs (a well-known TS-to-ES5/ES2022-target caveat
 // when extending built-ins like Error).
 
+import type { Sensitive } from './sensitive.js';
+
 /**
  * Base class of every error this SDK throws (CONTRACT.md §2).
  *
@@ -46,11 +48,17 @@ export class AuthError extends AxiamError {
    * parsing `message`.
    */
   readonly reason?: string;
+  /**
+   * The `reason_code` of a `401`, as the server spelled it, or `undefined`
+   * (contract 1.75: `link_offer_invalid`, §38 rule 18).
+   */
+  readonly reasonCode?: string;
 
-  constructor(message: string, reason?: string) {
+  constructor(message: string, reason?: string, reasonCode?: string) {
     super(message);
     this.name = 'AuthError';
     this.reason = reason;
+    this.reasonCode = reasonCode;
     Object.setPrototypeOf(this, AuthError.prototype);
   }
 }
@@ -124,6 +132,18 @@ export class OAuthProtocolError extends AuthError {
   }
 }
 
+/** What an error body may say beside its status, for {@link AuthzError}. */
+export interface AuthzErrorDetails {
+  /** The body's `error`. */
+  error?: string;
+  /** The body's `reason_code`. */
+  reasonCode?: string;
+  /** The body's `message`. */
+  serverMessage?: string;
+  /** The body's `link_offer`. */
+  linkOffer?: Sensitive<string>;
+}
+
 /**
  * Authorization failure (CONTRACT.md §2): the caller is authenticated but
  * lacks permission for the requested operation (`403`, or `409` for a
@@ -134,12 +154,35 @@ export class AuthzError extends AxiamError {
   readonly action?: string;
   /** The resource the denied action targeted, when the server reported it. */
   readonly resourceId?: string;
+  /**
+   * The body's `error` code, such as `step_up_required`, `step_up_unavailable`,
+   * `conflict` or `not_found`. `undefined` when the body is not a JSON object
+   * with that member, for example an answer of a gateway.
+   */
+  readonly error?: string;
+  /**
+   * The body's `reason_code`, as the server spelled it, or `undefined`. The
+   * vocabulary is **open**: branch on the values you know, never on `message`.
+   */
+  readonly reasonCode?: string;
+  /** The body's `message` alone, a text for the person. */
+  readonly serverMessage?: string;
+  /**
+   * The offer to link the provider to an existing account, on the `409` of a
+   * first provider sign-in (contract 1.75, §38 rule 17). Pass it to
+   * `AxiamClient.getProviderLinkOffer`; the SDK does nothing with it itself.
+   */
+  readonly linkOffer?: Sensitive<string>;
 
-  constructor(message: string, action?: string, resourceId?: string) {
+  constructor(message: string, action?: string, resourceId?: string, details: AuthzErrorDetails = {}) {
     super(message);
     this.name = 'AuthzError';
     this.action = action;
     this.resourceId = resourceId;
+    this.error = details.error;
+    this.reasonCode = details.reasonCode;
+    this.serverMessage = details.serverMessage;
+    this.linkOffer = details.linkOffer;
     Object.setPrototypeOf(this, AuthzError.prototype);
   }
 }

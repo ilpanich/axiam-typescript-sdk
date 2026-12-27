@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: provider linking without a password, and link offers (CONTRACT §38, contract 1.75)
+
+Additive; the released operations send the same requests.
+
+- **Step-up at a linked provider**: `startProviderLinkStepUp(linkId, redirectUri)` and
+  `completeProviderLinkStepUp(state, code)`. The token or the current password goes into the new type
+  `LinkProof` (`LinkProof.stepUpToken`, `LinkProof.password`) for `startProviderLinkWithProof`,
+  `unlinkProviderWithProof` and `linkProviderIdTokenWithProof`.
+- **Native attempts that start at the server**: `startNativeProviderLink(provider)`; pass its `nonce` and
+  `state` to `linkProviderIdTokenWithProof`.
+- **Link offers at sign-in**: `AuthzError.linkOffer` on the `409` of `ssoComplete`, `ssoCompleteOauth2`
+  and `ssoCompleteHandoff`; `getProviderLinkOffer`, `declineProviderLinkOffer` and
+  `acceptProviderLinkOffer(offer, proof?)`.
+- `listMyProviderLinks` answers `stepUp` and `firstPassword`, and each link `canStepUp`; all optional.
+- `AuthzError` has the optional members `error`, `reasonCode` and `serverMessage`, `AuthError` has
+  `reasonCode`. New types: `ProviderLinkStepUp`, `NativeProviderLinkStart`, `ProviderLinkOffer`,
+  `LinkStepUpKind`, `FirstPasswordKind`, `AuthzErrorDetails`.
+- In Node, a call that is sent once is now always preceded by the refresh when the access token is
+  known to be expired, not only when it carries a password or a proof.
+
 ### Fixed: a manifest `apply` treats a `404` on an unassign as removed
 
 - A 1.75 server answers `404` when a role is unassigned on a scope the subject does not hold it on.
@@ -14,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   goes on; other errors are reported as before. A direct `roles.unassignFrom*` call still fails
   with `NotFoundError`.
 - Only AXIAM's own `404` counts: its body says `"error": "not_found"`. A `404` of a gateway, or one
-  without a body, fails the step. New optional member `NotFoundError.error`.
+  without a body, fails the step. See `error` of `NotFoundError`.
 - When an `Update` finds the old assignment gone and the new one fails, the message says that the
   subject holds neither.
 
