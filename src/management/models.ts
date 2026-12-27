@@ -139,6 +139,8 @@ export interface AccountLockReport {
    * then kept `current_email`, which the lock marked unverified.
    */
   previous_address_restored: boolean;
+  /** `previous_status`. */
+  previous_status?: UserStatus | null;
   /** When the report was filed (the link was used). */
   reported_at: string;
   /** The reviewer's note. */
@@ -851,13 +853,14 @@ export interface CimdPolicy {
   /**
    * Permit an `http://` `client_id` and an `http://` fetch.
    *
-   * **Development only, and it does more than its name says.** AXIAM's shared
-   * SSRF guard couples the scheme rule to the address rule — the same seam
-   * that lets an integration test point a fetch at a loopback mock server — so
-   * a tenant that allows `http` also allows the first hop to resolve to a
-   * private address. Redirect hops are validated strictly whatever this says,
-   * and a public deployment that sets it has removed the control that makes
-   * `169.254.169.254` unreachable.
+   * **Development only**, and without effect unless the server also sets
+   * `AXIAM__OAUTH2__CIMD_ALLOW_HTTP=true` (off by default).
+   *
+   * Where both are on it does more than its name says. AXIAM's shared SSRF
+   * guard couples the scheme rule to the address rule, so the first hop may
+   * also resolve to a private or loopback address. Cloud metadata endpoints
+   * (`169.254.169.254` among them) stay refused, and redirect hops are
+   * validated strictly whatever this says.
    */
   allow_http?: boolean;
   /**
@@ -1199,6 +1202,14 @@ export interface CreateFederationConfigRequest {
    * signatures (CQ-B40/REQ-14 AC-5). Required for SAML configs.
    */
   idp_signing_cert_pem?: string | null;
+  /**
+   * The provider manages its accounts: a person whose account is linked to it
+   * adds and removes no provider link themselves (`403`, `reason_code`
+   * `managed_by_provider`), and gets no first password by reset mail. Default
+   * `false`. For an organization's own provider. Holds while the provider is
+   * disabled; a change is audited (`federation.manages_accounts_changed`).
+   */
+  manages_accounts?: boolean | null;
   /** OIDC discovery URL or SAML metadata URL. */
   metadata_url?: string | null;
   /** `native_login`. */
@@ -1255,6 +1266,7 @@ export interface CreateFederationConfigRequestWire {
   client_secret: string;
   idp_metadata_signing_cert_pem?: string | null;
   idp_signing_cert_pem?: string | null;
+  manages_accounts?: boolean | null;
   metadata_url?: string | null;
   native_login?: NativeLoginTrustRequest | null;
   protocol: string;
@@ -1844,7 +1856,8 @@ export interface CreateWebhookRequest {
   /** `retry_policy`. */
   retry_policy?: RetryPolicy | null;
   /**
-   * HMAC-SHA256 shared secret for signing payloads.
+   * Shared secret deliveries are signed with (HMAC-SHA256 for `v1`,
+   * HMAC-SHA-512 for `v2`).
    *
    * **Secret.** Redacted from every string, log and JSON rendering; call
    * `.expose()` to read it.
@@ -2176,6 +2189,11 @@ export interface FederationConfigResponse {
    * `null` when the metadata is not signature-checked.
    */
   idp_metadata_signing_cert_pem?: string | null;
+  /**
+   * Whether the provider manages its accounts: the people linked to it change
+   * none of their provider links themselves (default `false`).
+   */
+  manages_accounts: boolean;
   /** `metadata_url`. */
   metadata_url?: string | null;
   /**
@@ -2220,10 +2238,11 @@ export interface FederationConfigResponse {
 }
 
 /**
- * Fill the members of a decoded `FederationConfigResponse` that a server
- * before contract 1.60 omits: `allow_sha1_signatures` absent reads as
- * `false` (§27.15). A member the server sent is kept as sent. Never mutates
- * its input.
+ * Fill the members of a decoded `FederationConfigResponse` that an older
+ * server omits: `allow_sha1_signatures` absent reads as `false`,
+ * `manages_accounts` absent reads as `false`, those of `token_exchange`
+ * (§27.15, §27.17 (p)). A member the server sent is kept as sent. Never
+ * mutates its input.
  *
  * @internal — every operation answering this type runs it.
  */
@@ -2232,6 +2251,8 @@ export function withFederationConfigResponseDefaults(value: FederationConfigResp
   return {
     ...value,
     allow_sha1_signatures: read.allow_sha1_signatures ?? false,
+    manages_accounts: read.manages_accounts ?? false,
+    token_exchange: value.token_exchange && withTokenExchangeTrustResponseDefaults(value.token_exchange),
   };
 }
 
@@ -2741,7 +2762,10 @@ export interface ImportCaCertificateRequest {
    * `.expose()` to read it.
    */
   private_key_pem?: Sensitive<string>;
-  /** PEM-encoded CA certificate. */
+  /**
+   * PEM-encoded CA certificate: exactly one. A second PEM block is refused,
+   * and AXIAM stores the certificate alone, without any text around it.
+   */
   public_cert_pem: string;
 }
 
@@ -2993,15 +3017,17 @@ export interface MtlsTrustAnchorResponse {
   /**
    * Whether the change still needs a restart to take effect.
    *
-   * `false` when the live listener accepted the new anchor set — the ordinary
-   * case on a TLS deployment. `true` only when there was no listener to reload
-   * into (plaintext, or `client_auth = off`), where the flag is stored and
-   * applies at the next start.
+   * `false` when the live listeners were reloaded — the ordinary case on a TLS
+   * deployment. `true` when there was no listener to reload into (plaintext),
+   * where the flag is stored and applies at the next start, or when the reload
+   * of a listener, HTTPS or gRPC, failed, which the server tries again by
+   * itself.
    */
   restart_required: boolean;
   /**
-   * How many CAs the listener now trusts for client authentication, when it
-   * was reloaded. `None` when nothing was reloaded.
+   * How many CAs the HTTPS listener (without one, the gRPC listener) now
+   * trusts for client authentication, when it was reloaded: those of the
+   * operator's own bundle where it reads one. `None` when it was not.
    */
   trusted_anchors?: number | null;
 }
@@ -3502,7 +3528,8 @@ export interface OidcAuthorizeRequest {
    * Accepted for compatibility and **ignored** (U-bundle review L4): the
    * server generates the `state`, writes it into the authorization URL and
    * returns it in the response. A caller-chosen value would let whoever chose
-   * it plant a link attempt another session completes.
+   * it plant a link attempt another session completes. **Deprecated**: do not
+   * send it.
    */
   state?: string;
 }
@@ -4286,6 +4313,12 @@ export interface RegistrationTokenResponse {
   id: string;
   /** The operator-facing label. */
   name: string;
+  /**
+   * When it was revoked before it was used; `null` if it was not. Its
+   * `expires_at` is the same moment then, so the next cleanup run removes it
+   * from the list, as it does an expired token.
+   */
+  revoked_at?: string | null;
   /** The tenant a registration on this token lands in. */
   tenant_id: string;
   /** When it was spent, if it was. */
@@ -6121,6 +6154,14 @@ export interface TokenExchangeTrustRequest {
    */
   accepted_audiences?: string[];
   /**
+   * The OAuth2 clients (`client_id`) that may exchange this provider's tokens.
+   * Empty means any client registered for the exchange grant. At most 64
+   * entries, none blank, each a client of this tenant. **Omitted on an update,
+   * the stored list is kept**, unlike the other members; send `[]` to clear
+   * it.
+   */
+  allowed_client_ids?: string[] | null;
+  /**
    * Off unless explicitly enabled. Configuring a provider for *login* is not
    * agreement to accept its tokens as API credentials.
    */
@@ -6134,6 +6175,11 @@ export interface TokenExchangeTrustRequest {
    * value with no entry contributes nothing.
    */
   scope_map?: Record<string, unknown>;
+  /**
+   * Accept each token of this provider for one exchange only. `false` by
+   * default. **Omitted on an update, the stored value is kept.**
+   */
+  single_use?: boolean | null;
   /** `linked_only` (default) or `jit_provision`. */
   subject_mapping?: string | null;
 }
@@ -6145,6 +6191,8 @@ export interface TokenExchangeTrustRequest {
 export interface TokenExchangeTrustResponse {
   /** `accepted_audiences`. */
   accepted_audiences: string[];
+  /** Empty: any client registered for the exchange grant. */
+  allowed_client_ids: string[];
   /** `enabled`. */
   enabled: boolean;
   /** `max_lifetime_secs`. */
@@ -6153,8 +6201,27 @@ export interface TokenExchangeTrustResponse {
   max_token_age_secs: number;
   /** `scope_map`. */
   scope_map: Record<string, unknown>;
+  /** `single_use`. */
+  single_use: boolean;
   /** `subject_mapping`. */
   subject_mapping: string;
+}
+
+/**
+ * Fill the members of a decoded `TokenExchangeTrustResponse` that an older
+ * server omits: `allowed_client_ids` absent reads as `[]`, `single_use`
+ * absent reads as `false` (§27.15, §27.17 (p)). A member the server sent is
+ * kept as sent. Never mutates its input.
+ *
+ * @internal — every operation answering this type runs it.
+ */
+export function withTokenExchangeTrustResponseDefaults(value: TokenExchangeTrustResponse): TokenExchangeTrustResponse {
+  const read = value as Partial<TokenExchangeTrustResponse>;
+  return {
+    ...value,
+    allowed_client_ids: read.allowed_client_ids ?? [],
+    single_use: read.single_use ?? false,
+  };
 }
 
 /** Token lifetime configuration. */
@@ -6222,14 +6289,17 @@ export interface UnlockRequest {
 /** What the unlock did. */
 export interface UnlockResponse {
   /**
-   * The account's status after the unlock (`Active` unless it was in a state
-   * other than `Locked`, which the unlock leaves alone).
+   * The account's status after the unlock: `Active`, unless the account was
+   * `Inactive` or `Locked` before the report, or has been given a status other
+   * than `Locked` since, which the unlock leaves alone. `Inactive` while an
+   * erasure of the account is pending.
    */
   account_status: UserStatus;
   /**
    * Whether a password-reset mail was enqueued to the address `outcome` chose.
    * `false` for an account whose password is not AXIAM's (directory or
-   * federated) and when the daily reset limit refused it.
+   * federated), for one the unlock leaves disabled (`account_status` is
+   * `Inactive`), and when the daily reset limit refused it.
    */
   password_reset_sent: boolean;
   /** The resolved report. */
@@ -6424,6 +6494,11 @@ export interface UpdateFederationConfigRequest {
    */
   idp_signing_cert_pem?: string | null;
   /**
+   * The provider manages its accounts; see the create request. Omitted leaves
+   * it.
+   */
+  manages_accounts?: boolean | null;
+  /**
    * OIDC discovery or SAML metadata URL. Explicit `null` clears it; omitted
    * leaves it.
    *
@@ -6494,6 +6569,7 @@ export interface UpdateFederationConfigRequestWire {
   enabled?: boolean | null;
   idp_metadata_signing_cert_pem?: string | null;
   idp_signing_cert_pem?: string | null;
+  manages_accounts?: boolean | null;
   metadata_url?: string | null;
   native_login?: NativeLoginTrustRequest | null;
   provider?: string | null;
@@ -6847,14 +6923,23 @@ export interface UpdateWebhookRequest {
   /** `retry_policy`. */
   retry_policy?: RetryPolicy | null;
   /**
-   * New HMAC-SHA256 shared secret (D-02 secret rotation). Encrypted
-   * server-side with AES-256-GCM before storage; omit to leave the existing
-   * secret untouched.
+   * New shared secret (D-02 secret rotation). Encrypted server-side with
+   * AES-256-GCM before storage; omit to leave the existing secret untouched.
+   * The replaced secret keeps signing beside the new one for
+   * `secret_grace_secs`. Sending the current secret again changes nothing,
+   * except that with a `secret_grace_secs` of `0` it ends an open window.
    *
    * **Secret.** Redacted from every string, log and JSON rendering; call
    * `.expose()` to read it.
    */
   secret?: Sensitive<string>;
+  /**
+   * How long the replaced secret keeps signing, in seconds: 0 to 604800 (seven
+   * days), 86400 (a day) when left out. `0` ends it at once, for a receiver
+   * that is no longer trusted; with the current secret, `0` ends the window an
+   * earlier change opened, and changes no secret. Only together with `secret`.
+   */
+  secret_grace_secs?: number | null;
   /** `url`. */
   url?: string | null;
 }
@@ -6870,6 +6955,7 @@ export interface UpdateWebhookRequestWire {
   events?: string[] | null;
   retry_policy?: RetryPolicy | null;
   secret?: string;
+  secret_grace_secs?: number | null;
   url?: string | null;
 }
 
@@ -7091,6 +7177,11 @@ export interface WebhookResponse {
   events: string[];
   /** `id`. */
   id: string;
+  /**
+   * Until when the secret that was replaced last keeps signing deliveries
+   * beside the current one; `null` when none does.
+   */
+  previous_secret_expires_at?: string | null;
   /** `retry_policy`. */
   retry_policy: RetryPolicy;
   /** `tenant_id`. */

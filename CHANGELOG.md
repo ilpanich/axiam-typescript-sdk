@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: contract 1.75 management surface, and the end user's address on a token exchange
+
+Vendors `CONTRACT.md` 1.75 with its `openapi.json` and `management-registry.json` (207 operations).
+
+- **`oauth2Clients.revokeRegistrationToken(tokenId)`** ends an initial access token that has not been used;
+  `RegistrationTokenResponse.revoked_at`. Needs AXIAM 1.8.0 or later.
+- **`tokenExchange({ clientIp })`** sends the end user's address as `axiam_client_ip`, as given. Never taken
+  from a request header, never logged. AXIAM before 1.8.0 ignores it.
+- New model members: `manages_accounts` of a federation configuration; `allowed_client_ids` and `single_use`
+  of its `token_exchange` block; `secret_grace_secs` and `previous_secret_expires_at` of a webhook;
+  `previous_status` of an account-lock report.
+- A federation configuration of a server up to AXIAM 1.7.1 reads `manages_accounts`, `allowed_client_ids`
+  and `single_use` as `false`, `[]` and `false`.
+
 ### Fixed: errors and `Sensitive` values between entries
 
 Each entry of the package has its own copy of the classes, so `instanceof` failed for an object of

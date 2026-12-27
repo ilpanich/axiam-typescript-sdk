@@ -2127,6 +2127,9 @@ export class OidcClient {
     if (params.resource !== undefined) {
       form.set('resource', params.resource);
     }
+    if (params.clientIp !== undefined) {
+      form.set('axiam_client_ip', params.clientIp);
+    }
     form.set('client_id', this.#options.clientId);
     form.set('client_secret', this.#requireClientSecret('tokenExchange'));
 

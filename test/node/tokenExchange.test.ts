@@ -104,6 +104,31 @@ describe('tokenExchange wire shape (§15.1)', () => {
   });
 });
 
+describe('the end user\'s address (§15.2 rule 11)', () => {
+  it('sends axiam_client_ip once and unchanged, and leaves it out when none was given', async () => {
+    const { forms } = mountExchange(() => exchangeResponse());
+    const { oidc } = createClient({ clientSecret: CLIENT_SECRET });
+    const params = { subjectToken: SUBJECT_TOKEN, subjectTokenType: ACCESS_TOKEN_TYPE };
+
+    await oidc.tokenExchange({ ...params, clientIp: '2001:DB8::1' });
+    await oidc.tokenExchange({ ...params, clientIp: 'not an address' });
+    await oidc.tokenExchange(params);
+
+    expect(forms.map((f) => f.getAll('axiam_client_ip'))).toEqual([['2001:DB8::1'], ['not an address'], []]);
+  });
+
+  it('is not in the error of a refused exchange', async () => {
+    const { forms } = mountExchange(() => oauthError('invalid_request'));
+    const { oidc } = createClient({ clientSecret: CLIENT_SECRET });
+    const failure = await oidc
+      .tokenExchange({ subjectToken: SUBJECT_TOKEN, subjectTokenType: ACCESS_TOKEN_TYPE, clientIp: '192.0.2.44' })
+      .catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(OAuthProtocolError);
+    expect(JSON.stringify(failure) + String((failure as Error).stack)).not.toContain('192.0.2.44');
+    expect(forms).toHaveLength(1);
+  });
+});
+
 describe('delegation vs impersonation (§15.2 rule 1)', () => {
   it('sends no actor_token when none was given, and never defaults one', async () => {
     const { forms } = mountExchange(() => exchangeResponse());

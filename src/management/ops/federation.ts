@@ -87,6 +87,9 @@ export class FederationApi {
   /**
    * `PUT /api/v1/federation-configs/{id}`
    *
+   * Setting or clearing `apple_team_id` and `apple_key_id` needs
+   * `client_secret` in the same request, else `400` (§27.17 (h)).
+   *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */

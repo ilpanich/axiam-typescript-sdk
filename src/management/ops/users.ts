@@ -96,9 +96,10 @@ export class UsersApi {
    * other update and on an administrator's update of another user, whose
    * address change clears its verification instead. A request carrying
    * `current_password` is not re-sent by the §9 refresh guard after a `401`:
-   * refresh and call again yourself. `409` for `status: Active` on an account
-   * with an open account-lock report (resolve it with `resolveLockReport`) and
-   * for any status write on a `Deleted` or `Anonymized` account.
+   * refresh and call again yourself. `409` for `status: Active` or
+   * `PendingVerification` on an account with an open account-lock report
+   * (resolve it with `resolveLockReport`) and for any status write on a
+   * `Deleted` or `Anonymized` account.
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
@@ -190,7 +191,9 @@ export class UsersApi {
    * `POST /api/v1/users/{user_id}/unlock`
    *
    * `409` while the account has an open account-lock report — resolve it with
-   * `resolveLockReport` — or when the account is a tombstone (§27.16 (c)).
+   * `resolveLockReport` — or when the account is a tombstone (§27.16 (c)). Do
+   * not take `Active` for granted after it: a directory account can come back
+   * `Inactive` (§27.17 (r)).
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.

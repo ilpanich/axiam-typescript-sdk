@@ -107,9 +107,16 @@ const EXPLICIT_NULL_CITATION = {
 // `FederationConfigResponse.allow_sha1_signatures` from a server before 1.0.0
 // is absent and reads as `false`. Every operation answering one of these types
 // runs the generated `with<Type>Defaults` over it, so the declared
-// non-optional type stays true of every value a caller receives.
+// non-optional type stays true of every value a caller receives. Contract 1.75
+// §27.17 (p) adds three members a server up to 1.7.1 omits, two of them in a
+// nested block: `{ defaultsOf: X }` runs X's own defaults over the member.
 const RESPONSE_DEFAULTS = {
-  FederationConfigResponse: { allow_sha1_signatures: 'false' },
+  FederationConfigResponse: {
+    allow_sha1_signatures: 'false',
+    manages_accounts: 'false',
+    token_exchange: { defaultsOf: 'TokenExchangeTrustResponse' },
+  },
+  TokenExchangeTrustResponse: { allowed_client_ids: '[]', single_use: 'false' },
 };
 
 // Namespaces whose responses keep **only the members their type declares**
@@ -140,13 +147,17 @@ const SPARSE_BODIES = new Set(
 // generated; keyed by the registry's namespace-qualified operation name.
 const CALL_SITE_NOTES = {
   'users.update':
-    "**Changing your own `email` requires `current_password`** (§5.2 rule 4, §27.16 (b)): without it the server answers `400`, a wrong one `401` (`AuthError`, counted against the lockout policy). It is ignored on every other update and on an administrator's update of another user, whose address change clears its verification instead. A request carrying `current_password` is not re-sent by the §9 refresh guard after a `401`: refresh and call again yourself. `409` for `status: Active` on an account with an open account-lock report (resolve it with `resolveLockReport`) and for any status write on a `Deleted` or `Anonymized` account.",
+    "**Changing your own `email` requires `current_password`** (§5.2 rule 4, §27.16 (b)): without it the server answers `400`, a wrong one `401` (`AuthError`, counted against the lockout policy). It is ignored on every other update and on an administrator's update of another user, whose address change clears its verification instead. A request carrying `current_password` is not re-sent by the §9 refresh guard after a `401`: refresh and call again yourself. `409` for `status: Active` or `PendingVerification` on an account with an open account-lock report (resolve it with `resolveLockReport`) and for any status write on a `Deleted` or `Anonymized` account.",
   'users.delete_mfa_method':
     "**Removing a factor from your own account requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard.",
   'users.reset_mfa':
     "**Resetting your own MFA requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard.",
   'users.unlock':
-    '`409` while the account has an open account-lock report — resolve it with `resolveLockReport` — or when the account is a tombstone (§27.16 (c)).',
+    '`409` while the account has an open account-lock report — resolve it with `resolveLockReport` — or when the account is a tombstone (§27.16 (c)). Do not take `Active` for granted after it: a directory account can come back `Inactive` (§27.17 (r)).',
+  'oauth2_clients.revoke_registration_token':
+    '`404`: not a token of the acting tenant, or already cleaned up. `409`: the token has been used; if a client was registered with it, delete that client. Repeating a revocation succeeds (§27.1, contract 1.75).',
+  'federation.update_config':
+    'Setting or clearing `apple_team_id` and `apple_key_id` needs `client_secret` in the same request, else `400` (§27.17 (h)).',
   'users.resolve_lock_report':
     '`outcome` decides where the password-reset mail goes and so which address the account ends up on: `restore_previous` (the report\'s `old_email`) or `reject_report` (its `new_email`). Verify the person out of band, never through either mailbox. `409` when the report is already resolved or the address is taken; `403` for an OAuth2-client token or on your own account.',
   'users.invite_provider_link':
@@ -740,15 +751,23 @@ export function roleAssignmentInherits(assignment: { inherit?: boolean }): boole
 function emitResponseDefaults(rname, defaults) {
   const members = Object.entries(defaults);
   const lines = doc(
-    `Fill the members of a decoded \`${rname}\` that a server before contract 1.60 omits: ` +
-      members.map(([m, v]) => `\`${m}\` absent reads as \`${v}\``).join(', ') +
-      ' (§27.15). A member the server sent is kept as sent. Never mutates its input.\n\n@internal — every operation answering this type runs it.',
+    `Fill the members of a decoded \`${rname}\` that an older server omits: ` +
+      members
+        .map(([m, v]) => (v.defaultsOf ? `those of \`${m}\`` : `\`${m}\` absent reads as \`${v}\``))
+        .join(', ') +
+      ' (§27.15, §27.17 (p)). A member the server sent is kept as sent. Never mutates its input.\n\n@internal — every operation answering this type runs it.',
   );
   lines.push(`export function with${rname}Defaults(value: ${rname}): ${rname} {`);
   lines.push('  const read = value as Partial<' + rname + '>;');
   lines.push('  return {');
   lines.push('    ...value,');
-  for (const [m, v] of members) lines.push(`    ${m}: read.${m} ?? ${v},`);
+  for (const [m, v] of members) {
+    lines.push(
+      v.defaultsOf
+        ? `    ${m}: value.${m} && with${pascal(v.defaultsOf)}Defaults(value.${m}),`
+        : `    ${m}: read.${m} ?? ${v},`,
+    );
+  }
   lines.push('  };');
   lines.push('}');
   lines.push('');

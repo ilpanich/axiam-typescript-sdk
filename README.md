@@ -20,7 +20,7 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-The vendored `CONTRACT.md` is **contract 1.74**. This SDK conforms to **contract 1.66** as listed
+The vendored `CONTRACT.md` is **contract 1.75**. This SDK conforms to **contract 1.66** as listed
 here, **plus the contract 1.74 obligations of §34.18 (a), (b), (d) and (e) and the §38 rows §38.6
 assigns it** (browser link, native ID-token link and `users.invite_provider_link`; see "Contract
 1.74" below), **the contract 1.73 obligations of §34.17 (a)–(d)** (§6.3 TLS 1.3 minimum; see
@@ -40,6 +40,25 @@ with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
+
+### Contract 1.75 — second round of the audit (§34.19, §27.17)
+
+`CONTRACT.md`, `openapi.json` and `management-registry.json` are re-vendored (207 operations in 29
+namespaces) and the §27 layer is regenerated. The `CHANGELOG` lists what changed in this SDK; this is
+not a statement of conformance to 1.75 as a whole. AXIAM 1.8.0 is the first server release that
+implements contract 1.75. The SDK also works with an older one, which does not have what is new:
+
+- **Initial access tokens**: `oauth2Clients.revokeRegistrationToken(tokenId)` ends one that has not been
+  used (RFC 7591). Repeating it succeeds. `404`: not a token of the tenant, or cleaned up. `409`: already
+  used; delete the client that was registered with it, if there is one. `listRegistrationTokens()` gives
+  `revoked_at`.
+- **The end user's address on a token exchange**: `clientIp`, see
+  [Token exchange](#token-exchange-axiam-sdknode-contractmd-15).
+- **Federation configurations**: `manages_accounts`, and `allowed_client_ids` and `single_use` in the
+  `token_exchange` block. From a server up to AXIAM 1.7.1, which sends none of them, they read as
+  `false`, `[]` and `false`. On an update an omitted one keeps its stored value.
+- **Webhooks**: after a change of `secret` the previous one keeps signing for `secret_grace_secs`
+  (default one day); `previous_secret_expires_at` says until when.
 
 ### Contract 1.74 — security audit 2026-12-16 remediation (§34.18, §27.16, §38)
 
@@ -467,7 +486,7 @@ browser bundle pulls in no Node-only code. §12.2 forbids splitting them across 
 the four operations contract 1.38 adds are on `OidcClient` too, with the nine that preceded
 them, even though three of them need no Node-only code at all.
 
-§27 is implemented **in full**, both halves: the 206-operation imperative surface *and*
+§27 is implemented **in full**, both halves: the 207-operation imperative surface *and*
 the §27.6 declarative manifest with its §27.7 `defineManifest` and decorator forms. The
 contract asks an SDK that ships only one half to say which; this one ships both.
 
@@ -2286,6 +2305,10 @@ Most of what this method does is refuse to be helpful, and each refusal is delib
   token; the SDK supplies none.
 - **No auto-narrowing after `invalid_scope`.** The server refuses rather than silently
   narrowing precisely so the caller finds out here.
+- **`clientIp` is a statement, not evidence** (§15.2 rule 11). Optional: the end user's address as your
+  backend saw it, one IPv4 or IPv6 address without a port. The server records it, marked as unverified,
+  in its audit and reactor events; no decision uses it. The SDK sends it as given and never takes it from
+  a request header by itself. A malformed one is `invalid_request`. AXIAM before 1.8.0 ignores it.
 - **No refresh token, ever** — `ExchangedToken` has no such field, so there is nothing to
   synthesise. Re-run the exchange.
 - **No adoption.** The issued token is handed onward in one call; adopting it would
