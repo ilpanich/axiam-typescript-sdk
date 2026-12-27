@@ -911,6 +911,9 @@ const decision = await grpcClient.checkAccess({
 grpcClient.close();
 ```
 
+Messages are protobuf, encoded by the code generated from `proto/axiam/v1`. Up to 1.7.1 the gRPC
+clients sent JSON, which no AXIAM server accepts: every call failed with `13 INTERNAL`.
+
 The gRPC channel is constructed once and reused; `UNAUTHENTICATED` responses transparently
 share the same single-flight refresh guard as the REST persona (CONTRACT.md §9).
 
@@ -3549,8 +3552,9 @@ the TypeDoc API reference to this repo's GitHub Pages site.
 ## Building from source
 
 The gRPC stubs under `src/gen/` are generated from `proto/` by
-[buf](https://buf.build) and are deliberately not committed, so a source build needs the
-`buf` CLI on `PATH`:
+[buf](https://buf.build) and ts-proto, and are deliberately not committed. Both tools are
+devDependencies pinned by `package-lock.json`, so `npm ci` is all a source build needs. Without the
+stubs the build, the type check and the gRPC tests fail:
 
 ```bash
 npm ci

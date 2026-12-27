@@ -1,20 +1,10 @@
 // gRPC AuthorizationService client — reused channel, checkAccess/batchCheck
 // (D-10/D-13, SC#2 Node half).
 //
-// The generated ts-proto stubs (`src/gen`, produced by `buf generate` at
-// build time — Phase 15 D-01/D-20) are NOT committed and are unavailable in
-// this sandbox (no `buf` CLI). Rather than importing from a path that does
-// not exist here, this module (a) defines local wire-shape interfaces that
-// exactly mirror `proto/axiam/v1/authorization.proto`, and (b) builds the
-// gRPC client dynamically via grpc-js's own `makeClientConstructor` (the
-// same primitive ts-proto's `outputServices=grpc-js` stubs are built on top
-// of) rather than importing a generated class. A buf-enabled build can swap
-// `buildAuthorizationServiceClient` below for the real ts-proto-generated
-// `AuthorizationServiceClient` from `../gen/...` with NO change to the
-// public `AuthzGrpcClient` surface, since both satisfy the same
-// `WireAuthorizationServiceClient` shape by construction (same .proto).
-// End-to-end wiring against real generated stubs is deferred to a
-// buf-enabled CI run (RESEARCH.md D-20; environment note in this plan).
+// The service clients are ts-proto's, generated from `proto/` into `src/gen` by
+// `npm run generate` (not committed: a build without them fails). They encode
+// and decode the protobuf binary format. The exported `Wire*` types below keep
+// the field names of the .proto files, which the generated messages have too.
 
 import { readFileSync } from 'node:fs';
 import { createSecureContext, type SecureContextOptions } from 'node:tls';
@@ -27,6 +17,9 @@ import { nodeTlsOptionsOf } from '../rest/session.js';
 import { authInterceptor } from './interceptor.js';
 import { callWithRefresh } from './callWithRefresh.js';
 import { sdkTlsOptions } from '../rest/pqKex.js';
+import { AuthorizationServiceClient } from '../gen/axiam/v1/authorization.js';
+import { TokenServiceClient } from '../gen/axiam/v1/token.js';
+import { UserInfoServiceClient } from '../gen/axiam/v1/userinfo.js';
 import { IpTargetChannelCredentials, isIpTarget, targetHost } from './ipTargetCredentials.js';
 
 function expose(token: Sensitive<string> | string): string {
@@ -39,7 +32,7 @@ function expose(token: Sensitive<string> | string): string {
 export type { AccessDecision };
 
 // ---------------------------------------------------------------------------
-// Wire shapes (proto/axiam/v1/authorization.proto) — mirrored, not imported.
+// Wire shapes (proto/axiam/v1/authorization.proto).
 // ---------------------------------------------------------------------------
 
 export interface WireCheckAccessRequest {
@@ -85,7 +78,7 @@ export interface WireBatchCheckAccessResponse {
 }
 
 // ---------------------------------------------------------------------------
-// Wire shapes (proto/axiam/v1/userinfo.proto) — mirrored, not imported.
+// Wire shapes (proto/axiam/v1/userinfo.proto).
 // ---------------------------------------------------------------------------
 
 /**
@@ -107,12 +100,7 @@ export interface WireGetUserInfoResponse {
 
 type UnaryCallback<T> = (error: grpc.ServiceError | null, response?: T) => void;
 
-/**
- * The subset of a ts-proto (`outputServices=grpc-js`) generated
- * `AuthorizationServiceClient` this module needs. The real generated client
- * satisfies this shape exactly (unary Node-callback methods), so a
- * buf-enabled build's generated client is a drop-in replacement here.
- */
+/** The subset of the generated `AuthorizationServiceClient` this module needs. */
 export interface WireAuthorizationServiceClient {
   checkAccess(
     request: WireCheckAccessRequest,
@@ -127,14 +115,7 @@ export interface WireAuthorizationServiceClient {
   close(): void;
 }
 
-/**
- * The subset of a ts-proto (`outputServices=grpc-js`) generated
- * `UserInfoServiceClient` this module needs. As with
- * {@link WireAuthorizationServiceClient}, the real generated client satisfies
- * this shape exactly (single unary Node-callback method), so a buf-enabled
- * build's generated `UserInfoServiceClient` from `../gen/...` is a drop-in
- * replacement.
- */
+/** The subset of the generated `UserInfoServiceClient` this module needs. */
 export interface WireUserInfoServiceClient {
   getUserInfo(
     request: WireGetUserInfoRequest,
@@ -173,7 +154,8 @@ function toWireRequest(req: CheckAccessRequest): WireCheckAccessRequest {
     subject_id: req.subjectId,
     action: req.action,
     resource_id: req.resourceId,
-    scope: req.scope,
+    // `null` from plain JavaScript is no scope; encoded, it would be the scope "null".
+    scope: req.scope ?? undefined,
   };
 }
 
@@ -233,7 +215,7 @@ function fromWireUserInfo(resp: WireGetUserInfoResponse): UserInfo {
 }
 
 // ---------------------------------------------------------------------------
-// Wire shapes (proto/axiam/v1/token.proto) — mirrored, not imported.
+// Wire shapes (proto/axiam/v1/token.proto).
 // CONTRACT.md §1.1.1 / §10.3 (contract 1.51).
 // ---------------------------------------------------------------------------
 
@@ -286,13 +268,7 @@ export interface WireIntrospectTokenResponse {
   ext_exchange_iss: string;
 }
 
-/**
- * The subset of a ts-proto (`outputServices=grpc-js`) generated
- * `TokenServiceClient` this module needs. As with {@link
- * WireAuthorizationServiceClient}, the real generated client satisfies this
- * shape exactly, so a buf-enabled build's generated `TokenServiceClient` from
- * `../gen/...` is a drop-in replacement.
- */
+/** The subset of the generated `TokenServiceClient` this module needs. */
 export interface WireTokenServiceClient {
   validateToken(
     request: WireValidateTokenRequest,
@@ -543,57 +519,13 @@ function grpcTarget(baseUrl: string): string {
   return url.port ? `${url.hostname}:${url.port}` : url.hostname;
 }
 
-const jsonCodec = <T>() => ({
-  serialize: (value: T): Buffer => Buffer.from(JSON.stringify(value)),
-  deserialize: (bytes: Buffer): T => JSON.parse(bytes.toString('utf8')) as T,
-});
-
-/**
- * Construct a real `AuthorizationServiceClient` over grpc-js's own
- * `makeClientConstructor` primitive (the same primitive ts-proto's
- * `outputServices=grpc-js` codegen target uses under the hood). This
- * transport-level client encodes/decodes with JSON as a build-independent
- * stand-in for the protobuf binary codec a buf-enabled build's generated
- * serializers would use — swap this factory for the generated
- * `AuthorizationServiceClient` once `src/gen` exists (D-20).
- */
+/** Build the generated `AuthorizationServiceClient` for `baseUrl` (protobuf over grpc-js). */
 export function buildAuthorizationServiceClient(
   baseUrl: string,
   credentials: grpc.ChannelCredentials,
   interceptors: grpc.Interceptor[],
 ): WireAuthorizationServiceClient {
-  const checkAccessCodec = jsonCodec<WireCheckAccessRequest>();
-  const checkAccessRespCodec = jsonCodec<WireCheckAccessResponse>();
-  const batchCodec = jsonCodec<WireBatchCheckAccessRequest>();
-  const batchRespCodec = jsonCodec<WireBatchCheckAccessResponse>();
-
-  const ServiceClientConstructor = grpc.makeClientConstructor(
-    {
-      checkAccess: {
-        path: '/axiam.v1.AuthorizationService/CheckAccess',
-        requestStream: false,
-        responseStream: false,
-        requestSerialize: checkAccessCodec.serialize,
-        requestDeserialize: checkAccessCodec.deserialize,
-        responseSerialize: checkAccessRespCodec.serialize,
-        responseDeserialize: checkAccessRespCodec.deserialize,
-      },
-      batchCheckAccess: {
-        path: '/axiam.v1.AuthorizationService/BatchCheckAccess',
-        requestStream: false,
-        responseStream: false,
-        requestSerialize: batchCodec.serialize,
-        requestDeserialize: batchCodec.deserialize,
-        responseSerialize: batchRespCodec.serialize,
-        responseDeserialize: batchRespCodec.deserialize,
-      },
-    },
-    'axiam.v1.AuthorizationService',
-  );
-
-  return new ServiceClientConstructor(grpcTarget(baseUrl), credentials, {
-    interceptors,
-  }) as unknown as WireAuthorizationServiceClient;
+  return new AuthorizationServiceClient(grpcTarget(baseUrl), credentials, { interceptors });
 }
 
 export type AuthorizationServiceClientFactory = (
@@ -603,14 +535,7 @@ export type AuthorizationServiceClientFactory = (
 ) => WireAuthorizationServiceClient;
 
 /**
- * Construct a real `UserInfoServiceClient` the same way
- * {@link buildAuthorizationServiceClient} builds the AuthorizationService
- * client — grpc-js's own `makeClientConstructor` primitive (the primitive
- * ts-proto's `outputServices=grpc-js` codegen sits on top of), with a JSON
- * codec as a build-independent stand-in for the protobuf binary serializers a
- * buf-enabled build would generate. Swap this factory for the generated
- * `UserInfoServiceClient` from `../gen/...` once `src/gen` exists (D-20); it
- * satisfies {@link WireUserInfoServiceClient} by construction (same .proto).
+ * Build the generated `UserInfoServiceClient` for `baseUrl` (protobuf over grpc-js).
  *
  * grpc-js pools subchannels by target + credentials, so a UserInfoService
  * client built against the same `baseUrl`/credentials as the co-located
@@ -622,27 +547,7 @@ export function buildUserInfoServiceClient(
   credentials: grpc.ChannelCredentials,
   interceptors: grpc.Interceptor[],
 ): WireUserInfoServiceClient {
-  const reqCodec = jsonCodec<WireGetUserInfoRequest>();
-  const respCodec = jsonCodec<WireGetUserInfoResponse>();
-
-  const ServiceClientConstructor = grpc.makeClientConstructor(
-    {
-      getUserInfo: {
-        path: '/axiam.v1.UserInfoService/GetUserInfo',
-        requestStream: false,
-        responseStream: false,
-        requestSerialize: reqCodec.serialize,
-        requestDeserialize: reqCodec.deserialize,
-        responseSerialize: respCodec.serialize,
-        responseDeserialize: respCodec.deserialize,
-      },
-    },
-    'axiam.v1.UserInfoService',
-  );
-
-  return new ServiceClientConstructor(grpcTarget(baseUrl), credentials, {
-    interceptors,
-  }) as unknown as WireUserInfoServiceClient;
+  return new UserInfoServiceClient(grpcTarget(baseUrl), credentials, { interceptors });
 }
 
 export type UserInfoServiceClientFactory = (
@@ -652,56 +557,15 @@ export type UserInfoServiceClientFactory = (
 ) => WireUserInfoServiceClient;
 
 /**
- * Construct a real `TokenServiceClient` the same way {@link
- * buildAuthorizationServiceClient} builds the AuthorizationService client —
- * grpc-js's own `makeClientConstructor` primitive, with a JSON codec as a
- * build-independent stand-in for the protobuf binary serializers a
- * buf-enabled build would generate. Swap this factory for the generated
- * `TokenServiceClient` from `../gen/...` once `src/gen` exists (D-20); it
- * satisfies {@link WireTokenServiceClient} by construction (same .proto).
- *
- * Pools the same way {@link buildUserInfoServiceClient} does: a
- * `TokenGrpcClient` built against the same `baseUrl`/credentials as a
- * co-located `AuthzGrpcClient`/`UserInfoGrpcClient` shares the underlying
- * connection.
+ * Build the generated `TokenServiceClient` for `baseUrl` (protobuf over grpc-js).
+ * Pools the same way {@link buildUserInfoServiceClient} does.
  */
 export function buildTokenServiceClient(
   baseUrl: string,
   credentials: grpc.ChannelCredentials,
   interceptors: grpc.Interceptor[],
 ): WireTokenServiceClient {
-  const validateReqCodec = jsonCodec<WireValidateTokenRequest>();
-  const validateRespCodec = jsonCodec<WireValidateTokenResponse>();
-  const introspectReqCodec = jsonCodec<WireIntrospectTokenRequest>();
-  const introspectRespCodec = jsonCodec<WireIntrospectTokenResponse>();
-
-  const ServiceClientConstructor = grpc.makeClientConstructor(
-    {
-      validateToken: {
-        path: '/axiam.v1.TokenService/ValidateToken',
-        requestStream: false,
-        responseStream: false,
-        requestSerialize: validateReqCodec.serialize,
-        requestDeserialize: validateReqCodec.deserialize,
-        responseSerialize: validateRespCodec.serialize,
-        responseDeserialize: validateRespCodec.deserialize,
-      },
-      introspectToken: {
-        path: '/axiam.v1.TokenService/IntrospectToken',
-        requestStream: false,
-        responseStream: false,
-        requestSerialize: introspectReqCodec.serialize,
-        requestDeserialize: introspectReqCodec.deserialize,
-        responseSerialize: introspectRespCodec.serialize,
-        responseDeserialize: introspectRespCodec.deserialize,
-      },
-    },
-    'axiam.v1.TokenService',
-  );
-
-  return new ServiceClientConstructor(grpcTarget(baseUrl), credentials, {
-    interceptors,
-  }) as unknown as WireTokenServiceClient;
+  return new TokenServiceClient(grpcTarget(baseUrl), credentials, { interceptors });
 }
 
 export type TokenServiceClientFactory = (

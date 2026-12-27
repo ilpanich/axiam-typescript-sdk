@@ -3,7 +3,7 @@
 //
 // Proves — as an end-to-end CI assertion, not config trust — that the
 // browser persona (`axiam-sdk` / `axiam-sdk/rest`) never pulls in a
-// Node-only transport (`@grpc/grpc-js`, `amqplib`) when bundled for the
+// Node-only transport (`@grpc/grpc-js` with `@bufbuild/protobuf`, `amqplib`) when bundled for the
 // browser.
 //
 // Mechanism: write a temp fixture that imports { AxiamClient } from the
@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const FORBIDDEN_PATTERN = /@grpc\/grpc-js|amqplib/;
+const FORBIDDEN_PATTERN = /@grpc\/grpc-js|amqplib|@bufbuild\/protobuf/;
 
 const REST_ENTRY = fileURLToPath(new URL('../dist/rest/index.mjs', import.meta.url));
 // `axiam-sdk/browser` is the §24.6b WebAuthn ceremony, and it is by definition

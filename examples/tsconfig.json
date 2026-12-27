@@ -11,12 +11,9 @@
     // decorators TypeScript 5 supports natively).
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
-    // The SDK is resolved via source rather than dist/ here: `npm run build`
-    // cannot complete end-to-end in environments without the `buf` CLI
-    // (src/gen is never generated — see 17-01/17-03 notes), so these
-    // examples type-check against source directly instead of the package's
-    // own `exports` map (which points at unbuilt dist/ paths). A buf-enabled
-    // CI run additionally verifies the built package resolves the same way.
+    // The SDK is resolved via source rather than dist/ here, so the examples
+    // type-check without a build (`npm run generate` is enough). The package's
+    // own `exports` map is what `npm run check-package` tests.
     "paths": {
       "axiam-sdk": ["../src/index.ts"],
       "axiam-sdk/rest": ["../src/rest/index.ts"],

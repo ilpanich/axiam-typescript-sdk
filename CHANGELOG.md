@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: gRPC calls speak protobuf
+
+- **Every gRPC call to a real server failed**, in 1.7.1 and before, with `13 INTERNAL: failed to decode
+  Protobuf message`: `AuthzGrpcClient`, `UserInfoGrpcClient` and `TokenGrpcClient` sent their messages as
+  JSON. They now use the protobuf code generated from `proto/axiam/v1`. Options, methods and types are
+  unchanged.
+- **Upgrade note:** a test double that answered these clients with JSON must answer with protobuf. The
+  package has one new dependency, `@bufbuild/protobuf`; browser bundles do not contain it.
+- A 64-bit time beyond `Number.MAX_SAFE_INTEGER` is a `NetworkError`, not a rounded number.
+- Building from source needs no `buf` on `PATH` and no network for the generation: buf and ts-proto come
+  from `package-lock.json`.
+
 ### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
 
 - **Upgrade note:** `roles.assignToUser`, `assignToGroup` and `assignToServiceAccount` with

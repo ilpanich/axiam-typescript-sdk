@@ -7,6 +7,7 @@
 //  - `require` and `import` give the same names, and at least one;
 //  - clients, errors and `Sensitive` values of one entry work with the others, `instanceof`
 //    included (check-package-entries.mjs);
+//  - the gRPC client speaks protobuf to a server of the .proto files (check-package-runtime.mjs);
 //  - strict TypeScript finds real types for each of those names, from a `.mts`, a `.cts` and a
 //    bundler project.
 //
@@ -22,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { crossEntryCases } from './check-package-entries.mjs';
+import { grpcCases } from './check-package-runtime.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Types a TypeScript consumer of these peers installs beside them. */
@@ -100,6 +102,7 @@ async function check() {
   }
 
   await checkCrossEntries(load, require);
+  await checkRuntime(load, require);
   checkTypes(entries);
 }
 
@@ -131,6 +134,23 @@ async function checkCrossEntries(load, require) {
       console.log(`${formats}: ${cases.length - wrong.length} of ${cases.length} cross-entry cases`);
     } catch (error) {
       fail(`${formats}: ${firstLine(error)}`);
+    }
+  }
+}
+
+/** The cases of check-package-runtime.mjs. */
+async function checkRuntime(load, require) {
+  for (const [name, run] of [
+    ['gRPC through import', () => grpcCases(load)],
+    ['gRPC through require', () => grpcCases(async (id) => require(id))],
+  ]) {
+    try {
+      for (const { got, want } of await run()) {
+        if (got !== want) fail(`${name}\n  got  ${got}\n  want ${want}`);
+        else console.log(`${name}: ${got}`);
+      }
+    } catch (error) {
+      fail(`${name}: ${firstLine(error)}`);
     }
   }
 }

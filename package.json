@@ -128,6 +128,7 @@
     "gen-management:check": "node scripts/gen-management.mjs --check"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
     "@grpc/grpc-js": "^1.14.6",
     "amqplib": "^2.4.0",
     "axios": "^1.21.0",
@@ -167,6 +168,8 @@
     }
   },
   "devDependencies": {
+    "@bufbuild/buf": "^1.76.0",
+    "@grpc/proto-loader": "^0.8.1",
     "@nestjs/common": "^12.6.0",
     "@nestjs/core": "^12.6.0",
     "@types/amqplib": "^2.2.1",

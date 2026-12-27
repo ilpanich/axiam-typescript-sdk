@@ -39,12 +39,6 @@ jobs:
           node-version: ${{ matrix.node }}
           registry-url: 'https://registry.npmjs.org'
 
-      # buf generate (below) needs the buf CLI.
-      - name: Install buf
-        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6  # v1.7.0
-        with:
-          setup_only: true
-
       # No dependency lifecycle scripts: esbuild resolves its binary through its
       # optional platform package, and protobufjs's postinstall is only a notice.
       - name: Install dependencies
@@ -63,7 +57,8 @@ jobs:
         run: npm ls amqplib
 
       # src/gen stays gitignored (Phase 15 D-01); buf generate runs here as the
-      # CI-time codegen step (buf.gen.yaml targets src/gen from the local
+      # CI-time codegen step, with buf and ts-proto from the lockfile and without
+      # a download (buf.gen.yaml targets src/gen from the local
       # proto/ module with outputServices=grpc-js).
       - name: Generate proto stubs (buf generate)
         run: npm run generate
@@ -278,11 +273,6 @@ jobs:
           echo "    this repository, .github/workflows/sdk-ci-typescript.yml and the"
           echo "    'production' environment. The OIDC claim carries all three, and a"
           echo "    mismatch surfaces as an authentication error, not a config error."
-
-      - name: Install buf
-        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6  # v1.7.0
-        with:
-          setup_only: true
 
       # No dependency lifecycle scripts: esbuild resolves its binary through its
       # optional platform package, and protobufjs's postinstall is only a notice.
