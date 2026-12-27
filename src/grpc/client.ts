@@ -411,6 +411,13 @@ function fromWireIntrospection(wire: WireIntrospectTokenResponse): TokenIntrospe
   };
 }
 
+/** Refuse, without a wire call, an operation of a session that holds neither a cookie session nor an adopted bearer token. */
+function requireCaller(session: NodeSession, operation: string, reason: string): void {
+  if (session.bearerToken === undefined && session.tokenManager.cachedAccessToken() === null) {
+    throw new AuthError(`${operation} requires a prior successful login() (${reason})`);
+  }
+}
+
 function promisifyUnary<TReq, TResp>(
   call: (req: TReq, metadata: grpc.Metadata, callback: UnaryCallback<TResp>) => grpc.ClientUnaryCall,
   request: TReq,
@@ -683,16 +690,14 @@ export class UserInfoGrpcClient {
    * caller's identity claims; the request is empty (identity comes from the
    * bearer token in the interceptor-injected metadata).
    *
-   * Pre-flight (§1.1.3): with no cached access token this raises `AuthError`
-   * client-side, WITHOUT a wire call — the same synchronous cached-token view
-   * the auth interceptor reads. A gRPC `UNAUTHENTICATED` response otherwise
+   * Pre-flight (§1.1.3): with neither a cached access token nor an adopted
+   * bearer token this raises `AuthError` client-side, WITHOUT a wire call — the
+   * same credentials the auth interceptor reads. A gRPC `UNAUTHENTICATED` response otherwise
    * drives exactly one shared-guard refresh + one retry (§9.3), identical to
    * {@link AuthzGrpcClient.checkAccess}.
    */
   async getUserInfo(): Promise<UserInfo> {
-    if (this.#session.tokenManager.cachedAccessToken() === null) {
-      throw new AuthError('getUserInfo requires a prior successful login() (no access token present)');
-    }
+    requireCaller(this.#session, 'getUserInfo', 'no access token present');
     const response = await callWithRefresh(this.#session, () =>
       promisifyUnary(this.#inner.getUserInfo.bind(this.#inner), {} as WireGetUserInfoRequest),
     );
@@ -769,9 +774,7 @@ export class TokenGrpcClient {
    * (§9.3), identical to {@link AuthzGrpcClient.checkAccess}.
    */
   async validateToken(accessToken: Sensitive<string> | string): Promise<TokenValidation> {
-    if (this.#session.tokenManager.cachedAccessToken() === null) {
-      throw new AuthError('validateToken requires a prior successful login() (no caller access token present)');
-    }
+    requireCaller(this.#session, 'validateToken', 'no caller access token present');
     const wireRequest: WireValidateTokenRequest = { access_token: expose(accessToken) };
     const response = await callWithRefresh(this.#session, () =>
       promisifyUnary(this.#inner.validateToken.bind(this.#inner), wireRequest),
@@ -785,9 +788,7 @@ export class TokenGrpcClient {
    * separation as {@link validateToken}; see its doc.
    */
   async introspectToken(accessToken: Sensitive<string> | string): Promise<TokenIntrospection> {
-    if (this.#session.tokenManager.cachedAccessToken() === null) {
-      throw new AuthError('introspectToken requires a prior successful login() (no caller access token present)');
-    }
+    requireCaller(this.#session, 'introspectToken', 'no caller access token present');
     const wireRequest: WireIntrospectTokenRequest = { access_token: expose(accessToken) };
     const response = await callWithRefresh(this.#session, () =>
       promisifyUnary(this.#inner.introspectToken.bind(this.#inner), wireRequest),

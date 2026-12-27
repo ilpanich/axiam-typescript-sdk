@@ -10,7 +10,7 @@ import * as grpc from '@grpc/grpc-js';
 import { loadSync } from '@grpc/proto-loader';
 import { CookieJar } from 'tough-cookie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthError, AuthzError, NetworkError, resetRefreshGuard } from '../../src/core/index.js';
+import { AuthError, AuthzError, NetworkError, resetRefreshGuard, Sensitive } from '../../src/core/index.js';
 import { AuthzGrpcClient, TokenGrpcClient, UserInfoGrpcClient } from '../../src/grpc/client.js';
 import { ACCESS_COOKIE } from '../../src/node/cookieJar.js';
 import { createVerifier } from '../../src/node/jwks.js';
@@ -81,9 +81,9 @@ async function rawServer(answer: Buffer): Promise<{ url: string; received: Buffe
   return { url, received };
 }
 
-async function connect(url: string) {
+async function connect(url: string, cookieToken = 'caller-token') {
   const jar = new CookieJar();
-  await jar.setCookie(`${ACCESS_COOKIE}=caller-token; Path=/`, url);
+  if (cookieToken) await jar.setCookie(`${ACCESS_COOKIE}=${cookieToken}; Path=/`, url);
   const options = { baseUrl: url, tenantSlug: 'acme' };
   const base = createSession(options);
   const tokenManager = new TokenManager(jar, url, base.tenantHeaderValue);
@@ -243,6 +243,30 @@ describe('gRPC clients against a server of the .proto files', () => {
       iat: 5_000_000_000,
       permissions: [{ resourceId: RESOURCE, resourceScopes: [], exp: 5_000_000_001 }],
     });
+  });
+
+  it('a service account signed in without a cookie session: userinfo, validate and introspect', async () => {
+    const callers: unknown[] = [];
+    const answer = (message: object) => (call: grpc.ServerUnaryCall<unknown, unknown>, callback: grpc.sendUnaryData<unknown>) => {
+      callers.push(...call.metadata.get('authorization'));
+      callback(null, message);
+    };
+    const url = await start((server) => {
+      server.addService(services.axiam.v1.UserInfoService.service, { GetUserInfo: answer({ sub: SUBJECT }) });
+      server.addService(services.axiam.v1.TokenService.service, {
+        ValidateToken: answer({ valid: true }),
+        IntrospectToken: answer({ active: true }),
+      });
+    });
+    const { session, userInfo, token } = await connect(url, '');
+    await expect(token.validateToken('t')).rejects.toBeInstanceOf(AuthError); // no credential at all
+    expect(callers).toEqual([]);
+
+    session.clientAccessToken = new Sensitive('service-account-token');
+    await expect(userInfo.getUserInfo()).resolves.toMatchObject({ sub: SUBJECT });
+    await expect(token.validateToken('t')).resolves.toMatchObject({ valid: true });
+    await expect(token.introspectToken('t')).resolves.toMatchObject({ active: true });
+    expect(callers).toEqual(Array(3).fill('Bearer service-account-token'));
   });
 
   it.each([

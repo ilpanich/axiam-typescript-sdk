@@ -983,7 +983,9 @@ tokenClient.close();
   disagree about whether a token is a bearer token (§10.3 rule 1).
 - **Boundness comes from `cnf` alone, never `token_type`** — a certificate-bound token is
   reported `"Bearer"` too.
-- With no caller token, both calls raise `AuthError` client-side, with zero wire calls.
+- The caller may be a user's session or an adopted bearer token, such as that of
+  `loginClientCredentials({ adoptAsCredential: true })`. With neither, both calls raise `AuthError`
+  client-side, with zero wire calls.
 
 ### Node — AMQP consumer (`axiam-sdk/amqp`)
 

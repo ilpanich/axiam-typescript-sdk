@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A 64-bit time beyond `Number.MAX_SAFE_INTEGER` is a `NetworkError`, not a rounded number.
 - Building from source needs no `buf` on `PATH` and no network for the generation: buf and ts-proto come
   from `package-lock.json`.
+- **`getUserInfo`, `validateToken` and `introspectToken` are sent with an adopted bearer token**, of a service
+  account (`loginClientCredentials({ adoptAsCredential: true })`) or a device. Before, they threw
+  `AuthError` and sent nothing; only `checkAccess` and `batchCheck` accepted such a session.
+  AXIAM 1.8.0 itself answers `getUserInfo` of a service account with `UNAUTHENTICATED`.
 
 ### Fixed: OPAQUE is available in Node
 
