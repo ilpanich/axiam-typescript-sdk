@@ -233,6 +233,48 @@ describe('answers', () => {
     expect(missing.firstPassword).toBeUndefined();
     expect(missing.links[0]!.canStepUp).toBeUndefined();
   });
+
+  it('managed: true, false, and false for a server that does not send it', async () => {
+    for (const [wire, expected] of [[{ managed: true }, true], [{ managed: false }, false], [{}, false], [{ managed: null }, false]] as const) {
+      mount('get', LINKS, 200, { links: [linkWire], providers: [], step_up: 'password', ...wire });
+      expect((await client().listMyProviderLinks()).managed).toBe(expected);
+    }
+  });
+
+  it('managed refuses nothing here: a start with an invitation is still sent', async () => {
+    mount('get', LINKS, 200, { links: [linkWire], providers: [], step_up: 'password', managed: true });
+    mount('post', `${LINKS}/start`, 200, started);
+    const c = client();
+    expect((await c.listMyProviderLinks()).managed).toBe(true);
+    await c.startProviderLink(CONFIG_ID, CALLBACK, new Sensitive(freshSecret()), new Sensitive(freshSecret()));
+    expect(seen.map((r) => r.path)).toEqual([LINKS, `${LINKS}/start`]);
+    expect(seen[1]!.json).toHaveProperty('invitation_token');
+  });
+
+  // A proxy's page, or JSON of another shape, with status 200.
+  it('a 200 that is not the expected answer is a NetworkError without the body', async () => {
+    const s = freshSecrets();
+    const ops = [
+      ...operations(s),
+      { name: 'list', method: 'get' as const, path: LINKS, ok: {}, call: (c: AxiamClient) => c.listMyProviderLinks() },
+      { name: 'start', method: 'post' as const, path: `${LINKS}/start`, ok: started,
+        call: (c: AxiamClient) => c.startProviderLink(CONFIG_ID, CALLBACK, s.password) },
+      { name: 'complete', method: 'post' as const, path: `${LINKS}/complete`, ok: linked,
+        call: (c: AxiamClient) => c.completeProviderLink('s1', s.code) },
+    ].filter((op) => op.ok !== undefined);
+    const marker = freshId();
+    for (const op of ops) {
+      const bodies: string[] = [`<html>${marker}</html>`, 'null', `["${marker}"]`];
+      if (op.name !== 'list') bodies.push('{}', JSON.stringify({ ...op.ok, ...Object.fromEntries(Object.keys(op.ok!).map((k) => [k, null])), x: marker }));
+      for (const body of bodies) {
+        server.use(http[op.method](`${BASE_URL}${op.path}`, () => new HttpResponse(body, { status: 200, headers: { 'Content-Type': 'text/html' } })));
+        const err = await op.call(client()).then(() => undefined, (e: unknown) => e);
+        expect(err, `${op.name} ${body.slice(0, 5)}`).toBeInstanceOf(NetworkError);
+        expect(exhaustiveErrorRenderings(err).includes(marker), op.name).toBe(false);
+        server.resetHandlers();
+      }
+    }
+  });
 });
 
 const REFUSALS: Array<{ status: number; type: new (...args: never[]) => Error; body: Record<string, unknown> }> = [
@@ -241,7 +283,7 @@ const REFUSALS: Array<{ status: number; type: new (...args: never[]) => Error; b
   { status: 401, type: AuthError, body: { error: 'authentication_failed', message: 'gone', reason_code: 'link_offer_invalid' } },
   { status: 403, type: AuthzError, body: { error: 'step_up_required', message: 'Sign in again.' } },
   { status: 403, type: AuthzError, body: { error: 'step_up_required', message: 'Enter it.', reason_code: 'current_password' } },
-  ...['provider_cannot_prove_sign_in', 'sign_in_time_missing', 'sign_in_too_old'].map((reason_code) => ({
+  ...['provider_cannot_prove_sign_in', 'sign_in_time_missing', 'sign_in_too_old', 'managed_by_provider'].map((reason_code) => ({
     status: 403,
     type: AuthzError,
     body: { error: 'step_up_unavailable', message: 'Not with this provider.', reason_code },

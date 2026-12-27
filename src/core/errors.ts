@@ -167,6 +167,8 @@ export class AuthzError extends AxiamError {
   /**
    * The body's `reason_code`, as the server spelled it, or `undefined`. The
    * vocabulary is **open**: branch on the values you know, never on `message`.
+   * One of them is `managed_by_provider` (§38 rule 19): a provider manages the
+   * account, and only an administrator changes its links.
    */
   readonly reasonCode?: string;
   /** The body's `message` alone, a text for the person. */

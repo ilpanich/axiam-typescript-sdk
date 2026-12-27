@@ -153,6 +153,13 @@ export interface MyProviderLinks {
   stepUp?: LinkStepUpKind;
   /** Only with `stepUp` `unavailable`: how the account can get a password. */
   firstPassword?: FirstPasswordKind;
+  /**
+   * Whether a provider manages the account (§38.1 rule 19). `listMyProviderLinks` always sets it;
+   * `false` when an older server does not say. Then only an administrator can change the links, or
+   * invite the person to add one: any other change is a `403` with `reasonCode`
+   * `managed_by_provider`, whatever `stepUp` and `canStepUp` say. Leave the decision to the server.
+   */
+  managed?: boolean;
 }
 
 /** `start_provider_link`'s answer (`StartFederationLinkResponse`). */
@@ -304,6 +311,7 @@ interface MyLinksWire {
   providers?: LinkableProviderWire[];
   step_up?: string | null;
   first_password?: string | null;
+  managed?: boolean | null;
 }
 interface StartWire {
   authorize_url: string;
@@ -343,13 +351,14 @@ interface OfferWire {
 /** `GET /api/v1/users/me/federation-links` (§38, row 1). */
 export async function listMyProviderLinks(client: AxiamClient): Promise<MyProviderLinks> {
   client.ensureOpen();
-  const wire = await send<MyLinksWire>(client, 'listMyProviderLinks', { method: 'GET', url: LINKS });
+  const wire = readable('listMyProviderLinks', await send<MyLinksWire>(client, 'listMyProviderLinks', { method: 'GET', url: LINKS }));
   const out: MyProviderLinks = {
-    links: (wire?.links ?? []).map(linkFromWire),
-    providers: (wire?.providers ?? []).map(providerFromWire),
+    links: listOf<LinkedProviderWire>('listMyProviderLinks', wire.links).map(linkFromWire),
+    providers: listOf<LinkableProviderWire>('listMyProviderLinks', wire.providers).map(providerFromWire),
+    managed: wire.managed === true,
   };
-  if (typeof wire?.step_up === 'string') out.stepUp = wire.step_up;
-  if (typeof wire?.first_password === 'string') out.firstPassword = wire.first_password;
+  if (typeof wire.step_up === 'string') out.stepUp = wire.step_up;
+  if (typeof wire.first_password === 'string') out.firstPassword = wire.first_password;
   return out;
 }
 
@@ -392,7 +401,7 @@ async function startLink(
   };
   // §38.5 test 1: omitted, never `null`, when not given.
   if (invitationToken !== undefined) body.invitation_token = expose(invitationToken);
-  return startFromWire(await send<StartWire>(client, operation, {
+  return startFromWire(operation, await send<StartWire>(client, operation, {
     method: 'POST',
     url: LINK_START,
     data: body,
@@ -410,7 +419,7 @@ export async function startProviderLinkStepUp(
   redirectUri: string,
 ): Promise<ProviderLinkStart> {
   client.ensureOpen();
-  return startFromWire(await send<StartWire>(client, 'startProviderLinkStepUp', {
+  return startFromWire('startProviderLinkStepUp', await send<StartWire>(client, 'startProviderLinkStepUp', {
     method: 'POST',
     url: STEP_UP_START,
     data: { link_id: linkId, redirect_uri: redirectUri },
@@ -433,6 +442,7 @@ export async function completeProviderLinkStepUp(
     withCredentials: true,
     [NO_REFRESH_REPLAY]: true,
   });
+  readable('completeProviderLinkStepUp', wire, ['step_up_token'], ['expires_in_secs']);
   return { stepUpToken: new Sensitive(wire.step_up_token), expiresInSecs: wire.expires_in_secs };
 }
 
@@ -450,7 +460,7 @@ export async function completeProviderLink(
     // §38.1 rule 10: refused `401` without the cookie `start` set.
     withCredentials: true,
   });
-  return resultFromWire(wire);
+  return resultFromWire('completeProviderLink', wire);
 }
 
 /** `DELETE /api/v1/users/me/federation-links/{link_id}` with a JSON body (§38, row 1). */
@@ -498,6 +508,7 @@ export async function startNativeProviderLink(client: AxiamClient, provider: str
     data: { provider },
     [NO_REFRESH_REPLAY]: true,
   });
+  readable('startNativeProviderLink', wire, ['state', 'nonce', 'nonce_sha256'], ['expires_in_secs']);
   return {
     state: wire.state,
     nonce: new Sensitive(wire.nonce),
@@ -542,7 +553,7 @@ async function linkIdToken(
     },
     [NO_REFRESH_REPLAY]: true,
   });
-  return resultFromWire(wire);
+  return resultFromWire(operation, wire);
 }
 
 /** `POST /api/v1/auth/federation/link-offer` (§38.1 rule 17). Needs no session. */
@@ -559,6 +570,12 @@ export async function getProviderLinkOffer(
     withCredentials: true,
     [NO_REFRESH_REPLAY]: true,
   });
+  readable(
+    'getProviderLinkOffer',
+    wire,
+    ['provider_name', 'provider_kind', 'federation_config_id', 'external_account', 'email', 'org_slug'],
+    ['expires_in_secs'],
+  );
   const out: ProviderLinkOffer = {
     providerName: wire.provider_name,
     providerKind: wire.provider_kind,
@@ -599,7 +616,7 @@ export async function acceptProviderLinkOffer(
     withCredentials: true,
     [NO_REFRESH_REPLAY]: true,
   });
-  return resultFromWire(wire);
+  return resultFromWire('acceptProviderLinkOffer', wire);
 }
 
 // ---------------------------------------------------------------------------
@@ -613,6 +630,36 @@ function expose(value: Sensitive<string> | string): string {
 function rawNonce(nonce: RawProviderNonce): Sensitive<string> | string {
   if (typeof nonce === 'string' || nonce instanceof Sensitive) return nonce;
   return nonce.raw;
+}
+
+/**
+ * `wire`, if it is an object with these text and number members. A `200` of something in front of
+ * the server is not an answer; the error does not carry it.
+ */
+function readable<T extends object>(
+  operation: string,
+  wire: T,
+  texts: readonly (keyof T)[] = [],
+  numbers: readonly (keyof T)[] = [],
+): T {
+  if (
+    typeof wire !== 'object' ||
+    wire === null ||
+    Array.isArray(wire) ||
+    texts.some((name) => typeof wire[name] !== 'string') ||
+    numbers.some((name) => typeof wire[name] !== 'number')
+  ) {
+    throw new NetworkError(`${operation}: the server's answer could not be read`);
+  }
+  return wire;
+}
+
+/** A list of objects; empty when the member is absent. */
+function listOf<T extends object>(operation: string, wire: T[] | null | undefined): T[] {
+  if (wire !== undefined && wire !== null && !Array.isArray(wire)) {
+    throw new NetworkError(`${operation}: the server's answer could not be read`);
+  }
+  return (wire ?? []).map((item) => readable(operation, item));
 }
 
 function linkFromWire(w: LinkedProviderWire): LinkedProvider {
@@ -629,7 +676,8 @@ function linkFromWire(w: LinkedProviderWire): LinkedProvider {
   return out;
 }
 
-function startFromWire(w: StartWire): ProviderLinkStart {
+function startFromWire(operation: string, w: StartWire): ProviderLinkStart {
+  readable(operation, w, ['authorize_url', 'state'], ['expires_in_secs']);
   return { authorizeUrl: w.authorize_url, state: w.state, expiresInSecs: w.expires_in_secs };
 }
 
@@ -644,7 +692,8 @@ function providerFromWire(w: LinkableProviderWire): LinkableProvider {
   };
 }
 
-function resultFromWire(w: ResultWire): ProviderLinkResult {
+function resultFromWire(operation: string, w: ResultWire): ProviderLinkResult {
+  readable(operation, readable(operation, w).link, ['id', 'federation_config_id', 'provider_name', 'provider_kind', 'external_account', 'created_at']);
   return { link: linkFromWire(w.link), alreadyLinked: w.already_linked === true };
 }
 

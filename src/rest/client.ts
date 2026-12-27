@@ -808,7 +808,8 @@ export class AxiamClient {
    * the providers of the tenant they could link.
    *
    * `protocol` and `providerKind` are open sets: a value this SDK does not list
-   * reaches you as itself. A provider with `linkableInBrowser: false` (SAML,
+   * reaches you as itself. With `managed: true` a provider manages the account
+   * and refuses its changes (§38.1 rule 19). A provider with `linkableInBrowser: false` (SAML,
    * Sign in with Apple) cannot go through {@link startProviderLink}; one with
    * `linkableWithNativeToken: true` can go through {@link linkProviderIdToken}.
    */
@@ -918,7 +919,8 @@ export class AxiamClient {
    *
    * Send the browser to `authorizeUrl`; at `redirectUri` compare `state`, then
    * pass it and `code` to {@link completeProviderLinkStepUp}. The provider may
-   * return `error` instead of `code`.
+   * return `error` instead of `code`, an open set (`another_identity`,
+   * `sign_in_time_missing`, `sign_in_too_old`, `provider_error`, its own codes).
    *
    * `403` `step_up_unavailable`: this provider cannot prove a new sign-in, which
    * can happen for a link whose `canStepUp` is `true` too. `400`: the account has
@@ -934,7 +936,8 @@ export class AxiamClient {
    * native link, unlink or accept.
    *
    * `403` `step_up_unavailable` with `reasonCode` `sign_in_time_missing` or
-   * `sign_in_too_old`; only the second is worth another try. `401` when the
+   * `sign_in_too_old`: for the second, sign out at the provider and try again;
+   * for the first, use another linked provider or a password. `401` when the
    * person signed in with another identity, or on another client.
    */
   completeProviderLinkStepUp(state: string, code: Sensitive<string> | string): Promise<linkMethods.ProviderLinkStepUp> {
@@ -945,10 +948,12 @@ export class AxiamClient {
    * {@link startProviderLink} with a proof of either kind (§38.1 rule 15).
    *
    * `403` `step_up_required`: sign in again at a linked provider. `403`
-   * `step_up_unavailable`: that is not possible. Whether an account without a
-   * password can set one by "forgot password" depends on its providers. Show the
-   * server's message (`serverMessage`), or use `firstPassword` of
-   * {@link listMyProviderLinks}; do not add advice of your own.
+   * `step_up_unavailable`: that is not possible; with `reasonCode`
+   * `managed_by_provider` only an administrator can change the links, or invite
+   * the person (`invitationToken`). Whether an account without a password can set
+   * one by "forgot password" depends on its providers. Show the server's message
+   * (`serverMessage`), or use `firstPassword` of {@link listMyProviderLinks}; do
+   * not add advice of your own.
    */
   startProviderLinkWithProof(
     federationConfigId: string,

@@ -51,6 +51,11 @@ Additive; the released operations send the same requests.
   and `ssoCompleteHandoff`; `getProviderLinkOffer`, `declineProviderLinkOffer` and
   `acceptProviderLinkOffer(offer, proof?)`.
 - `listMyProviderLinks` answers `stepUp` and `firstPassword`, and each link `canStepUp`; all optional.
+- **`managed`** of `listMyProviderLinks`: a provider manages the account, so the person cannot change its
+  links (`403` with `reasonCode` `managed_by_provider`) unless an administrator invited them. `false` for
+  an older server. The SDK refuses nothing by itself.
+- A `200` whose body is not the expected answer, such as a proxy's page, is a `NetworkError` without the
+  body. The link operations returned results full of `undefined`, or threw a `TypeError`.
 - `AuthzError` has the optional members `error`, `reasonCode` and `serverMessage`, `AuthError` has
   `reasonCode`. New types: `ProviderLinkStepUp`, `NativeProviderLinkStart`, `ProviderLinkOffer`,
   `LinkStepUpKind`, `FirstPasswordKind`, `AuthzErrorDetails`.

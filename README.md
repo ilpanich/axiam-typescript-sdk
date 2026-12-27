@@ -49,7 +49,7 @@ namespaces) and regenerated the §27 layer.
 | Clause | What it does here |
 |---|---|
 | (a) own-account step-up (§5.2 rule 4) | `users.update` carries `current_password` as a `Sensitive<string>` (required by the server when you change your **own** email). `users.deleteMfaMethod(userId, methodId, currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional `Sensitive<string>`: given, the body is exactly `{"current_password": …}`; not given, no body and no `Content-Type`. `mfaConfirm(totpCode, currentPassword?)` and `webauthnRegisterFinish(…, currentPassword?)` gain an optional trailing argument, omitted from the body when not given. A request carrying a password or a single-use proof (a TOTP code, a WebAuthn or setup state token, a link `state`, a reset token) is **not replayed by the §9 refresh guard** after its `401` (every wrong attempt counts against the lockout policy): the `401` is an `AuthError` at once — refresh and call again yourself if it was the session. In Node an access token known to be expired is refreshed before such a request is sent. No redirect is followed for any request other than `GET` or `HEAD` (Node; a browser follows redirects itself). |
-| (b) account-lock reports | `users.listLockReports(status?, page)` / `listLockReportsAll`, `users.getLockReport(id)`, `users.resolveLockReport(id, { outcome, resolution_note? })`; `AccountLockReport`, `UnlockRequest`, `UnlockResponse`, and the open enums `AccountLockReportStatus`, `UnlockOutcome`. `users.update` / `users.unlock` answer `409` (`ConflictError`) while a report is open. |
+| (b) account-lock reports | `users.listLockReports(status?, page)` / `listLockReportsAll`, `users.getLockReport(id)`, `users.resolveLockReport(id, { outcome, resolution_note? })`; `AccountLockReport`, `UnlockRequest`, `UnlockResponse`, and the open enums `AccountLockReportStatus`, `UnlockOutcome`. `users.update` (also to `PendingVerification`) and `users.unlock` answer `409` (`ConflictError`) while a report is open. After resolving one, read `account_status` of the answer: an account that was `Inactive` or `Locked` before keeps that status, so do not take `Active` for granted. |
 | (c) provider linking (§38) | see "Linking a sign-in provider" below; `users.inviteProviderLink(userId, { federation_config_id })` is generated. |
 | (d) role sources | `users.listRoles` answers `UserRoleAssignment[]` — every `RoleAssignment` member plus `source` (open enum `"direct"` \| `"group"`), `group_id?`, `group_name?`. **Source-breaking** for code that named `RoleAssignment[]` as this call's type. |
 | (e) legacy OIDC link pair | `federation.oidcAuthorize`: `current_password` (`Sensitive<string>`), `state` optional and ignored, response gains the server's `state`; `federation.oidcCallback` answers `external_account`. Console sign-in only. |
@@ -108,10 +108,23 @@ show(`Linked ${result.link.externalAccount}`); // alreadyLinked: true is a succe
 
   `LinkProof.password(…)` is the other proof; `unlinkProviderWithProof` and
   `linkProviderIdTokenWithProof` take one too. The SDK never chooses a proof or starts a step-up.
+  At the callback the provider can return `error` instead of `code`: `another_identity`,
+  `sign_in_time_missing`, `sign_in_too_old`, `provider_error` or a code of its own (an open set).
 - **`403`** is an `AuthzError` with `error` (`step_up_required`, `step_up_unavailable`), `reasonCode` and
-  `serverMessage`. Whether an account without a password can set one by "forgot password" depends on
-  its providers. Show the server's message, or use `firstPassword` of `listMyProviderLinks()`; do not
-  add advice of your own.
+  `serverMessage`. Show the server's message; do not add advice of your own. What helps after
+  `step_up_unavailable`, by `reasonCode` (an open set):
+
+  | `reasonCode` | What helps |
+  |---|---|
+  | `sign_in_too_old` | sign out at the provider, then try again |
+  | `sign_in_time_missing`, `provider_cannot_prove_sign_in` | another linked provider, or a password (`firstPassword` of `listMyProviderLinks()` says how to get one) |
+  | `managed_by_provider` | only an administrator can change the links |
+
+- **An account managed by its provider** (rule 19): `managed` of `listMyProviderLinks()` is `true`
+  (`false` from a server that does not send it). Its links are changed by an administrator only; every
+  change by the person is `403` `managed_by_provider`, whatever `stepUp` and `canStepUp` say. The SDK refuses
+  nothing by itself, and an application should not either: an administrator's invitation
+  (`invitationToken`) still works. Do not offer "forgot password" as a way out.
 - **Native link, new code** (rule 16): `startNativeProviderLink(provider)` first. Give `nonceSha256` to
   the provider's SDK, ask for a new sign-in, then
   `linkProviderIdTokenWithProof(provider, idToken, start.nonce, proof, start.state)`.
@@ -148,7 +161,7 @@ return to your callback page instead, with `error=account_exists`, `state` and `
 compare `state` before you use the offer.
 
 Tests: `test/rest/federationLinks.test.ts` (the five §38.5 tests, the native variant included),
-`test/rest/federationLinkProofs.test.ts` (rules 14-18),
+`test/rest/federationLinkProofs.test.ts` (rules 14-19),
 `test/management/contract174.test.ts` (§27.16 (a), (b), (d), (f), lock reports),
 `test/rest/stepUp174.test.ts` (`mfaConfirm`, `webauthnRegisterFinish`).
 
@@ -388,7 +401,7 @@ TypeScript:
 | §31 `expected_updated_at` | §31.3 rule 4 | On `ScimTargetInput`, sent exactly as given and only when set; `scimTargetInputFrom` carries the read's `updated_at`, so a read-modify-write of a target written since is `409`. |
 | §27.15 `window_minutes` | §27.15 note 1 | On the `notificationRules` models, sent as given (never clamped) and only when set. |
 | §27.15 `allow_sha1_signatures`, `idp_metadata_signing_cert_pem` | notes 6, 7 | On the three federation configuration models, sent only when set; a response without `allow_sha1_signatures` (a server before 1.0.0) reads `false`. |
-| §27.15 note 8 | §27.4 rule 5 | `federation.updateConfig`: each of the ten nullable members of `UpdateFederationConfigRequest` is cleared by `null` and left unchanged when `undefined`, and the body carries exactly the members you set. |
+| §27.15 note 8 | §27.4 rule 5 | `federation.updateConfig`: each of the ten nullable members of `UpdateFederationConfigRequest` is cleared by `null` and left unchanged when `undefined`, and the body carries exactly the members you set. Setting or clearing `apple_team_id` and `apple_key_id` needs `client_secret` in the same request (`400` otherwise). |
 | §12.1 refresh `scope` | §12.1 | An `oidcRefresh` result's `scope` is the refresh response's, which may be narrower than the grant's. |
 | §21.5 discovery | §21.5, §12.1 | `OidcConfiguration` carries the four revocation and introspection auth members, all optional; a document without them decodes. |
 
@@ -789,6 +802,10 @@ not expired, never that the session behind it still exists. A logout or a role r
 does not reach a token already in a caller's hands until it expires — up to fifteen
 minutes. The documented answer has been "route the decision through gRPC introspection
 instead", which is correct and costs a round trip **per request**.
+
+A deployment whose gRPC checks run with strict revocation (`AXIAM__GRPC__STRICT_REVOCATION=true`)
+refuses there, with `UNAUTHENTICATED`, what REST refuses: a user's token whose session is over or
+cannot be read, and a user's token that names no session, such as one of the device grant.
 
 A deployment can publish `GET /oauth2/revocations`: the hashed ids of sessions revoked
 within the last access-token lifetime. Attach a poller and the guard rejects a revoked
@@ -1477,6 +1494,11 @@ A relying party that already knows which provider its user should use can send t
 straight there. `idpHint` takes a provider's UUID, its `provider_slug` or a branded kind name
 (`google`, `apple`, …) and is emitted once as `axiam_idp_hint`; there is no `kc_idp_hint`.
 
+For a client registered `honour`, a request with `prompt=login`, `consent` or `select_account`, or with
+`max_age=0`, is completed only in the browser that started it and after the interaction took place;
+otherwise the callback gets `login_required`. Do not repeat it automatically, and never add
+`axiam_login_hop` or `axiam_consent_hop`: those are the server's own parameters.
+
 ```ts
 const request = oidc.oidcBegin({ configuration, redirectUri, idpHint: 'corp-okta' });
 // under PAR the hint rides the pushed body, never the redirect:
@@ -1729,6 +1751,9 @@ at all, it fails closed exactly as before. `mode` is **not** downgrade
 protection: a hostile server that wanted the plaintext could answer `404` and
 get the fallback above regardless. `required` is what closes that, server-side,
 by refusing `/auth/login` for every principal in the tenant.
+
+Under `"optional"`, one mistyped password of a user who has a record counts as **two** failed attempts
+at the server: the OPAQUE exchange, then the password sign-in.
 
 ### What this buys, and what it does not
 
@@ -3207,7 +3232,8 @@ as-is. Three consequences worth knowing:
 tenant is ordinary or its organization's own scope, and is absent on a row written before
 that scope existed. `MtlsTrustAnchorResponse.trusted_anchors` is absent when nothing was
 reloaded — which is *not* zero: "the listener trusts no CAs" and "there was no listener to
-ask" are different states, and only one is a problem. `Certificate.bound_service_account_id`
+ask" are different states, and only one is a problem. `restart_required` can be `true` beside a
+number, so do not derive one from the other. `Certificate.bound_service_account_id`
 is resolved by `certificates.list()` and absent from `get`; the SDK does not issue a second
 request to fill it in.
 
