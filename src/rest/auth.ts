@@ -307,8 +307,8 @@ export async function refresh(client: AxiamClient): Promise<void> {
 /**
  * `POST /api/v1/auth/logout` (§1).
  *
- * Clears session csrf/auth state regardless of the response outcome once
- * the request has been sent successfully.
+ * Clears the session here before anything is sent. Only a `204` is a success; see
+ * {@link AxiamClient.logout}.
  */
 export async function logout(client: AxiamClient): Promise<void> {
   // §18.1 rule 4: use-after-close is an error, not a reconnect.

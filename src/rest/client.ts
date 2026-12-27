@@ -496,7 +496,12 @@ export class AxiamClient {
     return authMethods.refresh(this);
   }
 
-  /** `POST /api/v1/auth/logout` (§1). Clears session csrf/auth state. */
+  /**
+   * `POST /api/v1/auth/logout` (§1, §9 rule 9). This client forgets the session first, whatever
+   * follows; the call succeeds only when the server answers `204`. After a failure the session may
+   * still be live: do not tell the person that they are signed out. In a browser, where the cookies
+   * can still be valid, they may still be signed in.
+   */
   logout(): Promise<void> {
     return authMethods.logout(this);
   }

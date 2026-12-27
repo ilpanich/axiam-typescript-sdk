@@ -165,9 +165,13 @@ Additive; the released operations send the same requests.
   nobody in.
 - **`logout()` clears first and then sends**, so it cannot end a session signed in meanwhile.
 - **`logout()` ends the session at the server once the access token has expired** (or is answered
-  `401`): one refresh, then one logout. A refresh refused with `401` is success; other failures are
-  thrown. It waits for a refresh already in flight and uses its result. In a browser, once another
+  `401`): one refresh, then one logout. It waits for a refresh already in flight and uses its result;
+  if that one fails, the logout is sent once with the access token held. In a browser, once another
   sign-in has replaced the cookies nothing more is sent and the call is `AuthError`.
+- **Only a `204` of the logout is a success** (CONTRACT §9 rule 9, contract 1.75). Everything else is
+  thrown, a refresh refused with `401` included: it does not prove that the session is over.
+  **Upgrade note:** catch the error of `logout()`, and do not tell the person that they are signed out
+  after one.
 - **Sign-in, refresh and logout have a total deadline** (`requestTimeoutMs`) that covers the
   response body, so a server that trickles bytes no longer holds them open.
 - **`listAll` and manifest `plan`/`apply` stop** with `AuthError` before their next request when the

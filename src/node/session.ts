@@ -19,6 +19,7 @@ import type { AxiamClientOptions } from '../core/index.js';
 import {
   buildPlainNodeAgents,
   createSession,
+  requireNoContent,
   resolveNodeTlsOptions,
   SharedSession,
   type Detached,
@@ -244,12 +245,14 @@ export class NodeSession extends SharedSession {
       },
       refresh: () => this.#postRefresh(body, headersFor(refreshUrl), { axiamDetached: true }),
       send: async () => {
-        await this.axios.post(LOGOUT_PATH, {}, {
-          ...this.noCredentialsConfig(),
-          ...this.deadlineConfig(),
-          headers: headersFor(logoutUrl),
-          axiamDetached: true,
-        } as AxiosRequestConfig);
+        requireNoContent(
+          await this.axios.post(LOGOUT_PATH, {}, {
+            ...this.noCredentialsConfig(),
+            ...this.deadlineConfig(),
+            headers: headersFor(logoutUrl),
+            axiamDetached: true,
+          } as AxiosRequestConfig),
+        );
       },
     };
   }

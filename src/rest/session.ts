@@ -61,6 +61,13 @@ export interface Detached {
   send(): Promise<void>;
 }
 
+/** Only a `204` says that the session ended (§9 rule 9). @internal */
+export function requireNoContent(response: AxiosResponse): void {
+  if (response.status !== 204) {
+    throw new NetworkError(`the logout was answered ${response.status} instead of 204`);
+  }
+}
+
 /** Whether `err` is the server's `401`, mapped by the interceptor or not. */
 function isUnauthorized(err: unknown): boolean {
   if (err instanceof AuthError) return true;
@@ -581,7 +588,7 @@ export class SharedSession {
       },
       send: async () => {
         requireSameCookies();
-        await this.axios.post(LOGOUT_PATH, {}, { headers: actingHeaders, ...this.deadlineConfig() });
+        requireNoContent(await this.axios.post(LOGOUT_PATH, {}, { headers: actingHeaders, ...this.deadlineConfig() }));
       },
     };
   }
@@ -605,8 +612,7 @@ export class SharedSession {
       try {
         detached.absorb(await detached.inflight);
       } catch (err) {
-        if (isUnauthorized(err)) return;
-        failure = err;
+        failure = err; // the logout is still sent, with the access token held
       }
     }
     if (detached.canSend() || (!refreshed && !detached.canRefresh())) {
@@ -620,12 +626,8 @@ export class SharedSession {
     } else if (refreshed) {
       throw failure ?? new AuthError('the session could not be logged out: no access token was left');
     }
-    try {
-      detached.absorb(await detached.refresh());
-    } catch (err) {
-      if (isUnauthorized(err)) return; // the session is already over at the server
-      throw err;
-    }
+    // A refusal is reported too: it does not prove that the session is over.
+    detached.absorb(await detached.refresh());
     await detached.send();
   }
 

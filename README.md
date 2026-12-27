@@ -864,6 +864,12 @@ refresh needs come from the sign-in response (password, MFA, OPAQUE, passkey set
 as the client object. After a page reload, or after a passkey or federation sign-in, configure
 `tenantId` and `orgId`, or sign in again.
 
+**Two tabs that share the cookies** can refresh at the same moment. The refresh token is used once, so
+one of the two is refused and its call ends with an `AuthError`, although the other tab has just renewed
+the session. The SDK does not repeat the request by itself. After an `AuthError` from a refused refresh
+the application may send **its own request once more** before it signs the person out; if that fails
+too, the session is over.
+
 ### Node — gRPC authz (`axiam-sdk/grpc`)
 
 ```typescript
@@ -3051,9 +3057,21 @@ so a `close()` that logged out would silently end every user's session on each d
 
 **`logout()` ends the session at both ends.** The client holds nothing of it from the start of the
 call, whatever the server answers. If the access token has expired, or is refused, the SDK
-refreshes once, privately, and logs out with the result; a refused refresh means the session is
-already over and `logout()` succeeds. Any other failure is thrown, because the session may still
-be live at the server.
+refreshes once, privately, and logs out with the result. Only a `204` of the logout is a success;
+everything else is thrown, a refused refresh included, because the session may still be live at the
+server. **After a failed `logout()` do not tell the person that they are signed out.** Say that the
+sign-out could not be confirmed; in a browser, where the cookies can still be valid, the person may
+still be signed in. (An adopted client-credentials or device-certificate token names no session:
+`logout()` discards it, sends nothing and succeeds.)
+
+```ts
+try {
+  await client.logout();
+  showSignedOut();
+} catch {
+  showSignOutNotConfirmed(); // in a browser, `logout()` can be called again
+}
+```
 
 **One client, one session at a time.** A sign-in, `logout()` or `close()` overtakes everything sent
 before it: late answers are not stored (on Node; a browser's cookies are the platform's), their

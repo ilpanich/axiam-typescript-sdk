@@ -11,7 +11,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { CookieJar } from 'tough-cookie';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthError, Sensitive } from '../../src/core/index.js';
+import { AuthError, NetworkError, Sensitive } from '../../src/core/index.js';
 import { __resetOpaqueModuleForTests, __setOpaqueModuleForTests } from '../../src/core/opaque.js';
 import { createOidcClient } from '../../src/node/oidc.js';
 import { GrpcStatus } from '../../src/core/index.js';
@@ -695,10 +695,11 @@ describe('row 17: logout once the access cookie has expired', () => {
     await assertHoldsNothing(c);
   });
 
-  it('succeeds when the refresh is refused: the session is already over', async () => {
+  // A refused refresh does not prove that the session is over (§9 rule 9, contract 1.75).
+  it('reports a refused refresh and sends no logout', async () => {
     const c = await expired();
     script('/api/v1/auth/refresh', (res) => send(res, 401, {}));
-    await c.logout();
+    await expect(c.logout()).rejects.toBeInstanceOf(AuthError);
 
     expect(paths()).toEqual(['/api/v1/auth/refresh']);
     await assertHoldsNothing(c);
@@ -721,6 +722,15 @@ describe('row 17: logout once the access cookie has expired', () => {
     expect(paths()).toEqual(['/api/v1/auth/logout', '/api/v1/auth/refresh', '/api/v1/auth/logout']);
   });
 
+  it.each([200, 202, 302])('a logout answered %i is not a success', async (status) => {
+    const c = await signedIn();
+    script('/api/v1/auth/logout', (res) => send(res, status, {}, { location: '/elsewhere' }));
+    await expect(c.logout()).rejects.toBeInstanceOf(NetworkError);
+
+    expect(paths()).toEqual(['/api/v1/auth/logout']);
+    await assertHoldsNothing(c);
+  });
+
   it.each([200, 401, 500])('waits for a refresh on the wire and uses its %i', async (status) => {
     const c = await signedIn();
     script('/api/v1/auth/refresh', 'hold');
@@ -736,23 +746,36 @@ describe('row 17: logout once the access cookie has expired', () => {
     if (status === 200) {
       expect(outcome).toBe('resolved');
       expect(seen.at(-1)!.headers.cookie).toContain(token('a', 2));
-    } else if (status === 401) {
-      expect(outcome).toBe('resolved');
-      expect(count('/api/v1/auth/logout')).toBe(0);
     } else {
-      // The access token is still usable, so the session is ended with it all the same.
+      // The access token is still held, so the session is ended with it all the same.
       expect(outcome).toBe('resolved');
       expect(count('/api/v1/auth/logout')).toBe(1);
+      expect(seen.at(-1)!.headers.cookie).toContain(token('a', 1));
     }
   });
 
-  it('reports a failed in-flight refresh once the access token has expired', async () => {
+  it.each([401, 500])('a refresh on the wire answered %i, then the logout 401: a failure', async (status) => {
+    const c = await signedIn();
+    script('/api/v1/auth/refresh', 'hold');
+    script('/api/v1/auth/logout', (res) => send(res, 401, {}));
+    const refresh = settle(c.refresh());
+    const answer = await arrived('/api/v1/auth/refresh');
+    const ending = settle(c.logout());
+    answer((res) => send(res, status, {}));
+
+    expect(await ending).toBeInstanceOf(Error);
+    await refresh;
+    expect(count('/api/v1/auth/refresh')).toBe(1);
+    expect(count('/api/v1/auth/logout')).toBe(1);
+  });
+
+  it.each([401, 500])('reports an in-flight refresh answered %i once the access token has expired', async (status) => {
     const c = await expired();
     script('/api/v1/auth/refresh', 'hold');
     const refresh = settle(c.refresh());
     const answer = await arrived('/api/v1/auth/refresh');
     const ending = settle(c.logout());
-    answer((res) => send(res, 500, {}));
+    answer((res) => send(res, status, {}));
 
     expect(await ending).toBeInstanceOf(Error);
     await refresh;
@@ -965,7 +988,7 @@ describe('the browser persona (no jar: the platform owns the cookies)', () => {
 
   it.each([
     [200, 'resolved'],
-    [401, 'resolved'],
+    [401, 'error'],
     [500, 'error'],
   ])('row 17: logout answered 401, refresh answered %i', async (status, expected) => {
     const c = await signedInBrowser();
@@ -979,17 +1002,18 @@ describe('the browser persona (no jar: the platform owns the cookies)', () => {
     expect(c.session.authenticated).toBe(false);
   });
 
-  it('row 17: logout waits for the refresh on the wire and does not send a second one', async () => {
+  it.each([200, 401, 500])('row 17: logout waits for the refresh on the wire (%i) and does not send a second one', async (status) => {
     const c = await signedInBrowser();
     script('/api/v1/auth/refresh', 'hold');
     const refresh = settle(c.refresh());
     const answer = await arrived('/api/v1/auth/refresh');
     const ending = settle(c.logout());
-    answer((res) => send(res, 200, {}));
+    answer((res) => send(res, status, {}));
 
     expect(await ending).toBe('resolved');
     await refresh;
     expect(count('/api/v1/auth/refresh')).toBe(1);
+    expect(count('/api/v1/auth/logout')).toBe(1);
   });
 });
 
