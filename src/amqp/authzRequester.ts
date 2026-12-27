@@ -207,17 +207,17 @@ interface Pending {
  * may be outstanding at once. Build it with {@link createAuthzRequester} or
  * {@link connectAuthzRequester}.
  *
- * The AMQP authorization requester requires an AXIAM server of 1.68 or later
+ * The AMQP authorization requester requires AXIAM 1.4.0 or later
  * (contract 1.68). Such a server signs every authorization response with the
  * tenant's AMQP subkey and answers on the requester's private `reply_to`
- * queue. A server older than 1.68 ignores `reply_to` and answers, unsigned,
+ * queue. An older server ignores `reply_to` and answers, unsigned,
  * only on the shared `axiam.authz.response` queue, which this requester never
  * reads: against it every check times out. There is no option to accept
  * unsigned responses (CONTRACT.md §8, contract 1.69): no AXIAM server sends
  * one to a reply queue, so an unsigned response can only have been published
  * by someone else, and it is discarded and logged. During a rolling upgrade
- * from a pre-1.68 server, use REST or gRPC authorization until every replica
- * runs 1.68 or later.
+ * from an older server, use REST or gRPC authorization until every replica
+ * runs AXIAM 1.4.0 or later.
  */
 export class AuthzRequester {
   readonly #channel: AuthzRequesterChannel;

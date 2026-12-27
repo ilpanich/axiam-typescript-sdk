@@ -1043,14 +1043,14 @@ verified answer it rejects with `NetworkError` at the timeout. A deny is a decis
 (`allowed: false`, `reasonCode`), not an error. `createAuthzRequester(channel, options)` takes an
 existing amqplib channel instead.
 
-The AMQP authorization requester requires an AXIAM server of 1.68 or later (contract 1.68). Such a
+The AMQP authorization requester requires AXIAM 1.4.0 or later (contract 1.68). Such a
 server signs every authorization response with the tenant's AMQP subkey and answers on the
-requester's private `reply_to` queue. A server older than 1.68 ignores `reply_to` and answers,
+requester's private `reply_to` queue. An older server ignores `reply_to` and answers,
 unsigned, only on the shared `axiam.authz.response` queue, which this requester never reads:
 against it every check times out. There is no option to accept unsigned responses (CONTRACT 1.69
 §8): no AXIAM server sends one to a reply queue, so an unsigned response can only have been
-published by someone else, and it is discarded and logged. During a rolling upgrade from a pre-1.68
-server, use REST or gRPC authorization until every replica runs 1.68 or later.
+published by someone else, and it is discarded and logged. During a rolling upgrade from an older
+server, use REST or gRPC authorization until every replica runs AXIAM 1.4.0 or later.
 
 Every discarded answer logs one warning on `axiam_sdk.security` carrying `timestamp`, `exchange`
 (`""` for the default exchange), `routingKey` (the requester's reply queue), `tenantId` (the
@@ -3386,8 +3386,7 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
     When they differ, `plan` throws `ValidationError`: make that one with `roles.assignTo*`. A role
     the subject does not hold yet is assigned without one, which in an organization's scope reaches
     every tenant of the organization.
-  - **Moving a role or giving it a second scope needs an AXIAM server that implements contract
-    1.75.** An older server answers `409` to the `create`; `apply` stops there, unassigns nothing,
+  - **Moving a role or giving it a second scope needs AXIAM 1.8.0 or later.** An older server answers `409` to the `create`; `apply` stops there, unassigns nothing,
     and the subject keeps what it had.
 - **`serviceAccounts`** reconciles by `name`, which the server does not enforce as unique —
   `plan()` fails client-side, before any write, if more than one existing account matches.

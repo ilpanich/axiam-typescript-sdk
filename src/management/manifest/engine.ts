@@ -1433,8 +1433,8 @@ function failureMessage(step: Step, err: unknown): string {
   }
   if (step.kind === 'assign-role' && step.holdsRole && err instanceof ConflictError) {
     return (
-      `${message} (holding one role on several scopes needs an AXIAM server that implements ` +
-      'contract 1.75; nothing was unassigned)'
+      `${message} (holding one role on several scopes needs AXIAM 1.8.0 or later; ` +
+      'nothing was unassigned)'
     );
   }
   return message;

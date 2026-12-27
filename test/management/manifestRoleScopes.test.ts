@@ -1,4 +1,4 @@
-// CONTRACT.md §27.6.1 and §27.9 (contract 1.75 draft, RS-1): one role on several scopes, for each
+// CONTRACT.md §27.6.1 and §27.9 (contract 1.75, RS-1): one role on several scopes, for each
 // subject kind the manifest binds.
 
 import { http, HttpResponse } from 'msw';
@@ -191,7 +191,7 @@ describe.each(Object.keys(SUBJECTS) as Array<keyof typeof SUBJECTS>)('one role o
     const state = tenant(kind, [{ resource_id: A }], { assign: 409 });
     const report = await api().apply(manifest(kind, [on('b')]));
     expect(state.log).toEqual([`assign ${B}`]);
-    expect(failure(report)!.message).toMatch(/contract 1\.75/);
+    expect(failure(report)!.message).toMatch(/needs AXIAM 1\.8\.0 or later/);
   });
 
   it('the list is complete: tenant-wide is removed first, and other roles are left alone', async () => {
@@ -270,7 +270,7 @@ describe.each(Object.keys(SUBJECTS) as Array<keyof typeof SUBJECTS>)('one role o
   });
 });
 
-// S2-R6: a 1.75 server answers 404 to an unassign that removed nothing.
+// S2-R6: AXIAM 1.8.0 answers 404 to an unassign that removed nothing.
 describe.each(Object.keys(SUBJECTS) as Array<keyof typeof SUBJECTS>)('404 on unassign: %s', (kind) => {
   const api = () => managementClient().manifest;
 

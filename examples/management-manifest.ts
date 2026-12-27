@@ -71,7 +71,7 @@ const desired = defineManifest({
       email: 'alice@example.com',
       initialPassword: new Sensitive('correct horse battery staple'),
       groups: ['staff'],
-      // One role on several scopes (contract 1.75, needs a 1.75 server). The
+      // One role on several scopes (needs AXIAM 1.8.0 or later). The
       // listed scopes are the complete list for this user and role: apply
       // removes an assignment of `contractor` on any other scope.
       roles: [
