@@ -5,88 +5,88 @@
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
-  "main": "./dist/index.js",
+  "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "import": {
-        "types": "./dist/index.d.mts",
+        "types": "./dist/index.d.ts",
         "default": "./dist/index.mjs"
       },
       "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.js"
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
       }
     },
     "./rest": {
       "import": {
-        "types": "./dist/rest/index.d.mts",
+        "types": "./dist/rest/index.d.ts",
         "default": "./dist/rest/index.mjs"
       },
       "require": {
-        "types": "./dist/rest/index.d.ts",
-        "default": "./dist/rest/index.js"
+        "types": "./dist/rest/index.d.cts",
+        "default": "./dist/rest/index.cjs"
       }
     },
     "./browser": {
       "import": {
-        "types": "./dist/browser/index.d.mts",
+        "types": "./dist/browser/index.d.ts",
         "default": "./dist/browser/index.mjs"
       },
       "require": {
-        "types": "./dist/browser/index.d.ts",
-        "default": "./dist/browser/index.js"
+        "types": "./dist/browser/index.d.cts",
+        "default": "./dist/browser/index.cjs"
       }
     },
     "./node": {
       "import": {
-        "types": "./dist/node/index.d.mts",
+        "types": "./dist/node/index.d.ts",
         "default": "./dist/node/index.mjs"
       },
       "require": {
-        "types": "./dist/node/index.d.ts",
-        "default": "./dist/node/index.js"
+        "types": "./dist/node/index.d.cts",
+        "default": "./dist/node/index.cjs"
       }
     },
     "./grpc": {
       "import": {
-        "types": "./dist/grpc/index.d.mts",
+        "types": "./dist/grpc/index.d.ts",
         "default": "./dist/grpc/index.mjs"
       },
       "require": {
-        "types": "./dist/grpc/index.d.ts",
-        "default": "./dist/grpc/index.js"
+        "types": "./dist/grpc/index.d.cts",
+        "default": "./dist/grpc/index.cjs"
       }
     },
     "./amqp": {
       "import": {
-        "types": "./dist/amqp/index.d.mts",
+        "types": "./dist/amqp/index.d.ts",
         "default": "./dist/amqp/index.mjs"
       },
       "require": {
-        "types": "./dist/amqp/index.d.ts",
-        "default": "./dist/amqp/index.js"
+        "types": "./dist/amqp/index.d.cts",
+        "default": "./dist/amqp/index.cjs"
       }
     },
     "./middleware": {
       "import": {
-        "types": "./dist/middleware/index.d.mts",
+        "types": "./dist/middleware/index.d.ts",
         "default": "./dist/middleware/index.mjs"
       },
       "require": {
-        "types": "./dist/middleware/index.d.ts",
-        "default": "./dist/middleware/index.js"
+        "types": "./dist/middleware/index.d.cts",
+        "default": "./dist/middleware/index.cjs"
       }
     },
     "./nestjs": {
       "import": {
-        "types": "./dist/nestjs/index.d.mts",
+        "types": "./dist/nestjs/index.d.ts",
         "default": "./dist/nestjs/index.mjs"
       },
       "require": {
-        "types": "./dist/nestjs/index.d.ts",
-        "default": "./dist/nestjs/index.js"
+        "types": "./dist/nestjs/index.d.cts",
+        "default": "./dist/nestjs/index.cjs"
       }
     },
     "./package.json": "./package.json"
@@ -122,6 +122,7 @@
     "coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "bundle-grep": "node scripts/bundle-grep.mjs",
+    "check-package": "node scripts/check-package.mjs",
     "docs": "typedoc",
     "gen-management": "node scripts/gen-management.mjs",
     "gen-management:check": "node scripts/gen-management.mjs --check"

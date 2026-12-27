@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: `require('axiam-sdk')` and the types of ES module projects
+
+- **`require` of every entry works.** The CommonJS build was in `.js` files, which Node reads as ES
+  modules in this package: `require` gave an empty object or a `ReferenceError`. It is now in `.cjs`
+  files. `/node`, `/grpc` and, with NestJS 12, `/nestjs` need Node 22.12 or later for `require`.
+- **ES module and bundler projects get the types.** The `import` types named files that are not in the
+  package, so TypeScript reported `TS7016` or, without `noImplicitAny`, used `any`.
+- **Upgrade note:** import paths are unchanged. Type errors that `any` was hiding may now appear in
+  your code. With `skipLibCheck` off, `/grpc` and `/middleware` also need `express`, its types and
+  `fastify`.
+
 ### Added: provider linking without a password, and link offers (CONTRACT §38, contract 1.75)
 
 Additive; the released operations send the same requests.

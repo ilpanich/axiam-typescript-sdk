@@ -555,6 +555,15 @@ type in a **minor** release (a new management namespace, an optional request mem
 union); **a removal waits for 2.0.0**. Releases are published on npm's `latest`
 dist-tag, so a bare `npm install axiam-sdk` resolves the newest one.
 
+Every entry works with `import` and with `require('axiam-sdk')`, and has types for both (TypeScript
+`moduleResolution` `nodenext`, `node16` or `bundler`; the older `node` finds the main entry only).
+`require` of `/node`, `/grpc` and, with NestJS 12, `/nestjs` needs Node 22.12 or later, because these
+entries depend on packages that are ES modules only. Up to 1.7.1 `require` gave an empty object or an
+error, and ES module projects got no types.
+
+Each entry carries its own copy of the classes. An error of a client made with `createNodeClient` of
+`axiam-sdk/node` is not an `instanceof` the `AuthError` of `axiam-sdk`; compare `error.name` there.
+
 ## Supported Node versions
 
 | | Version | Why this one |
@@ -567,7 +576,7 @@ Node 24 (Active LTS) sits between the two and is supported.
 **The SDK is built against the floor, and runs on everything up to the newest.**
 Those are two different claims, and CI proves each separately: the gating
 matrix in `sdk-ci-typescript.yml` runs `build`, `typecheck`, the full test
-suite and the CommonJS-require smoke tests on **22 and on 26**. The floor leg
+suite and the package check (`require`, `import` and the types of every entry) on **22 and on 26**. The floor leg
 is what stops a Node 24-only built-in from slipping in; the newest leg is what
 catches a removal, and is the runtime `tsc` is typechecking against. A line
 between two green legs is interpolation, which is why the matrix is two legs
