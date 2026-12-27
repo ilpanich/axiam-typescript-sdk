@@ -2,6 +2,7 @@
  * Reconciling a manifest against a live tenant — CONTRACT.md §27.6.
  */
 
+import { byCodeUnit } from '../../core/compare.js';
 import { NetworkError } from '../../core/errors.js';
 import { ConflictError, ValidationError, NotFoundError } from '../errors.js';
 import type { Sensitive } from '../../core/sensitive.js';
@@ -830,7 +831,7 @@ export class ManifestApi {
 
       const tenantScope = creates.length ? commonTenantScope(existing, subjectLabel, roleKey) : undefined;
       for (const { summary, resource, inherit } of creates) {
-        const carried = tenantScope ? ` (tenant_scope ${[...tenantScope].sort().join(', ')})` : '';
+        const carried = tenantScope ? ` (tenant_scope ${[...tenantScope].sort(byCodeUnit).join(', ')})` : '';
         push('create', target, specKey, summary + carried, {
           kind: 'assign-role',
           subjectKind,
@@ -853,7 +854,7 @@ export class ManifestApi {
         });
       }
       // `sort` would put the tenant-wide `undefined` last, so it sorts as `''`.
-      const ids = [...unlisted.keys()].map((id) => id ?? '').sort();
+      const ids = [...unlisted.keys()].map((id) => id ?? '').sort(byCodeUnit);
       for (const resourceId of ids.map((id) => id || undefined)) {
         const scope = scopeName(resolved, resourceId);
         push('remove', target, specKey, `${head} ${scope}`, {
@@ -1409,7 +1410,7 @@ function bySubject<T extends { resource_id?: string | null; inherit?: boolean; t
  * @throws ValidationError
  */
 function commonTenantScope(held: ExistingBinding[], subjectLabel: string, role: string): string[] | undefined {
-  const distinct = new Set(held.map((h) => JSON.stringify(h.tenantScope && [...new Set(h.tenantScope)].sort())));
+  const distinct = new Set(held.map((h) => JSON.stringify(h.tenantScope && [...new Set(h.tenantScope)].sort(byCodeUnit))));
   if (distinct.size > 1) {
     const message =
       `${subjectLabel}, role ${JSON.stringify(role)}: the existing assignments have different ` +

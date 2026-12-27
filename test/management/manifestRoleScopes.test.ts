@@ -234,6 +234,14 @@ describe.each(Object.keys(SUBJECTS) as Array<keyof typeof SUBJECTS>)('one role o
     expect([...(state.bodies[0]!.tenant_scope as string[])].sort()).toEqual([T1, T2]);
   });
 
+  it('prints the tenant_scope in code unit order, the same on every machine', async () => {
+    tenant('users', [{ resource_id: A, tenant_scope: ['é', 'b', 'Z', 'a'] }]);
+    const plan = await api().plan(manifest('users', [{ role: 'c', resource: 'a' }, { role: 'c', resource: 'b' }]));
+    expect(plan.actions.filter((x) => x.change === 'create').map((x) => x.summary)).toEqual([
+      expect.stringContaining('(tenant_scope Z, a, b, é)'),
+    ]);
+  });
+
   it('held scopes without a tenant_scope give the new one no tenant_scope key', async () => {
     const state = tenant(kind, [{ resource_id: A }]);
     await api().apply(manifest(kind, [on('a'), on('b')]));
