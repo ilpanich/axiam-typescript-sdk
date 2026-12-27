@@ -11,6 +11,7 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach } from 'vitest';
 
 import registry from '../management-registry.json' with { type: 'json' };
+import { Sensitive } from '../src/core/sensitive.js';
 import { AxiamClient } from '../src/rest/client.js';
 
 /** The origin every management test's mock server answers on. */
@@ -61,22 +62,50 @@ export function anonymousClient(overrides: Record<string, unknown> = {}): AxiamC
   } as ConstructorParameters<typeof AxiamClient>[0]);
 }
 
-/** Mount one canned JSON response for `method` at `path`. */
+/** One request a {@link mountJson} handler answered. */
+export interface SentRequest {
+  method: string;
+  path: string;
+  /** The query parameters, last value of each name. */
+  query: Record<string, string>;
+  /** The body parsed as JSON, `undefined` when none was sent. */
+  json: unknown;
+}
+
+/** Mount one canned JSON response for `method` at `path`. The result collects the requests it answers. */
 export function mountJson(
   target: typeof server,
   method: string,
   path: string,
   status: number,
   body: unknown,
-): void {
+): SentRequest[] {
+  const sent: SentRequest[] = [];
   const verb = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
   target.use(
-    http[verb](`${BASE_URL}${path}`, () =>
-      body === undefined
+    http[verb](`${BASE_URL}${path}`, async ({ request }) => {
+      const url = new URL(request.url);
+      const text = await request.text();
+      sent.push({
+        method: request.method,
+        path: url.pathname,
+        query: Object.fromEntries(url.searchParams),
+        json: text ? JSON.parse(text) : undefined,
+      });
+      return body === undefined
         ? new HttpResponse(null, { status })
-        : HttpResponse.json(body as Record<string, unknown>, { status }),
-    ),
+        : HttpResponse.json(body as Record<string, unknown>, { status });
+    }),
   );
+  return sent;
+}
+
+/** `value` with every `Sensitive` in it replaced by what it holds, to compare with what is on the wire. */
+export function exposed(value: unknown): unknown {
+  if (value instanceof Sensitive) return value.expose();
+  if (Array.isArray(value)) return value.map(exposed);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, exposed(member)]));
 }
 
 /**

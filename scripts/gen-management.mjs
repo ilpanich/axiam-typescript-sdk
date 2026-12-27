@@ -1737,6 +1737,9 @@ function callArguments(namespace, opname, op, secrets) {
   if (optionalQ.length > 2) args.push('{}');
   else for (const _ of optionalQ) args.push('undefined');
   if (op.paginated) args.push('{ limit: 50 }');
+  const query = Object.fromEntries(requiredQ.map((q) => [q.name, isIntegerParam(q) ? '1' : 'example']));
+  if (op.paginated) Object.assign(query, { limit: '50', offset: '0' });
+  const withoutBody = args.length;
   if (op.request_body === 'schema' && PRECHECK_TEST_BODIES[`${namespace}.${opname}`]) {
     args.push(PRECHECK_TEST_BODIES[`${namespace}.${opname}`]);
   } else if (op.request_body === 'schema') {
@@ -1746,7 +1749,7 @@ function callArguments(namespace, opname, op, secrets) {
   } else if (op.request_body === 'untyped') {
     args.push('{}');
   }
-  return { args, route };
+  return { args, route, query, sentBody: args[withoutBody] };
 }
 
 function emitTest() {
@@ -1757,8 +1760,8 @@ function emitTest() {
     '/**',
     ' * Generated §27 surface conformance: every operation is reached once.',
     ' *',
-    ' * Per operation: the SDK issues the registry\'s method against the registry\'s',
-    ' * path, and parses the response shape `openapi.json` declares. Semantics that',
+    ' * Per operation: the SDK sends one request with the registry\'s method, path,',
+    ' * query and body, and returns the response shape `openapi.json` declares. Semantics that',
     ' * are not per-operation — sparse-update key sets, secret redaction, error',
     ' * mapping, pagination walks, the manifest — are tested by hand in the other',
     ' * `test/management.*.test.ts` files.',
@@ -1766,7 +1769,7 @@ function emitTest() {
     '',
     "import { describe, expect, it } from 'vitest';",
     '',
-    "import { EXAMPLE_ID, ORG_ID, TENANT_ID, expectedSurface, mountJson, withServer } from './managementSupport.js';",
+    "import { EXAMPLE_ID, ORG_ID, TENANT_ID, expectedSurface, exposed, mountJson, withServer } from './managementSupport.js';",
     "import { Sensitive } from '../src/core/sensitive.js';",
     '',
   ];
@@ -1776,21 +1779,26 @@ function emitTest() {
     for (const [opname, op] of Object.entries(nsdef.operations)) {
       const canonical = `${namespace}.${opname}`;
       all.push(canonical);
-      const { args, route } = callArguments(namespace, opname, op, secrets);
-      const body = exampleResponse(op);
+      const { args, route, query, sentBody } = callArguments(namespace, opname, op, secrets);
+      const call = `client.${camel(namespace)}.${camel(opname)}`;
       lines.push(`  it('${canonical}', async () => {`);
       lines.push('    await withServer(async (server, client) => {');
+      lines.push(`      const path = \`${route}\`;`);
+      lines.push(`      const answer = ${exampleResponse(op)};`);
+      lines.push(`      const sent = mountJson(server, '${op.method}', path, ${op.response.status}, answer);`);
+      lines.push(`      const result = await ${call}(${args.join(', ')});`);
+      const json = sentBody === undefined ? 'undefined' : `exposed(${sentBody})`;
+      lines.push(`      expect(sent).toEqual([{ method: '${op.method}', path, query: ${JSON.stringify(query)}, json: ${json} }]);`);
       lines.push(
-        `      mountJson(server, '${op.method}', \`${route}\`, ${op.response.status}, ${body});`,
-      );
-      lines.push(
-        `      await client.${camel(namespace)}.${camel(opname)}(${args.join(', ')});`,
+        exampleResponse(op) === 'undefined'
+          ? '      expect(result).toBeUndefined();'
+          : '      expect(exposed(result)).toMatchObject(answer);',
       );
       if (op.paginated) {
         const lead = args.filter((a) => a !== '{ limit: 50 }');
-        lines.push(
-          `      await client.${camel(namespace)}.${camel(opname)}All(${[...lead, '{ limit: 50 }'].join(', ')});`,
-        );
+        lines.push(`      const all = await ${call}All(${[...lead, '{ limit: 50 }'].join(', ')});`);
+        lines.push('      expect(exposed(all)).toMatchObject(answer.items);');
+        lines.push('      expect(sent).toHaveLength(2);');
       }
       lines.push('    });');
       lines.push('  });');
