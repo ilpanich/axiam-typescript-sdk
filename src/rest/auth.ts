@@ -46,6 +46,7 @@ export function userInfoFromWire(user: LoginUserInfoWire): AxiamUserInfo {
     // `undefined` leaking into a truthiness check somewhere downstream.
     organizationLevel: user.organization_level ?? false,
     tenantId: user.tenant_id,
+    tenantName: user.tenant_name ?? undefined,
     // §5.2.2 rule 1: absent means equal. A server older than contract 1.34
     // omits this and cannot switch the acting tenant either, so falling back
     // to `tenant_id` is not a guess — it is the only value it could have had.

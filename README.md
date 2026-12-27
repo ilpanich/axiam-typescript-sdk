@@ -57,6 +57,8 @@ implements contract 1.75. The SDK also works with an older one, which does not h
 - **Federation configurations**: `manages_accounts`, and `allowed_client_ids` and `single_use` in the
   `token_exchange` block. From a server up to AXIAM 1.7.1, which sends none of them, they read as
   `false`, `[]` and `false`. On an update an omitted one keeps its stored value.
+- **`AxiamUserInfo.tenantName`**: the display name of the acting tenant. A label to show; never compare it
+  or send it as a tenant. `undefined` when the server does not send it.
 - **Webhooks**: after a change of `secret` the previous one keeps signing for `secret_grace_secs`
   (default one day); `previous_secret_expires_at` says until when.
 

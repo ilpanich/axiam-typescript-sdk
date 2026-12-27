@@ -18,6 +18,8 @@ Vendors `CONTRACT.md` 1.75 with its `openapi.json` and `management-registry.json
 - New model members: `manages_accounts` of a federation configuration; `allowed_client_ids` and `single_use`
   of its `token_exchange` block; `secret_grace_secs` and `previous_secret_expires_at` of a webhook;
   `previous_status` of an account-lock report.
+- `AxiamUserInfo.tenantName`: the display name of the acting tenant, a label only. `undefined` when the
+  server does not send it.
 - A federation configuration of a server up to AXIAM 1.7.1 reads `manages_accounts`, `allowed_client_ids`
   and `single_use` as `false`, `[]` and `false`.
 

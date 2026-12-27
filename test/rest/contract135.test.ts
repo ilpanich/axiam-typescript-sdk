@@ -146,6 +146,21 @@ describe('§5.2.2 acting tenant vs principal tenant', () => {
     expect(result.user.orgId).toBe(orgId);
   });
 
+  it('surfaces tenant_name as a label, and nothing when the server sends none (contract 1.75)', async () => {
+    const tenant_id = '44444444-4444-4444-8444-444444444444';
+    server.use(loginReturning({ tenant_id, tenant_name: 'Acme Production' }));
+    const named = await client().login('alice@example.com', PASSWORD);
+    if (named.status !== 'authenticated') throw new Error('expected authenticated');
+    expect(named.user.tenantName).toBe('Acme Production');
+
+    for (const body of [{ tenant_id }, { tenant_id, tenant_name: null }]) {
+      server.use(loginReturning(body));
+      const unnamed = await client().login('alice@example.com', PASSWORD);
+      if (unnamed.status !== 'authenticated') throw new Error('expected authenticated');
+      expect(unnamed.user.tenantName).toBeUndefined();
+    }
+  });
+
   it('surfaces reachable_tenant_ids alongside organization_level, not instead of it', async () => {
     const reachable = '77777777-7777-4777-8777-777777777777';
     server.use(

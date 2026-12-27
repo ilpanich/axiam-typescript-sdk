@@ -33,6 +33,8 @@ export interface LoginUserInfoWire {
    * as unknown.
    */
   principal_tenant_id?: string;
+  /** CONTRACT.md §5.2.2 (contract 1.75) — display name of `tenant_id`. */
+  tenant_name?: string | null;
   /** CONTRACT.md §5.2.2 — slug of `principal_tenant_id`. */
   principal_tenant_slug?: string | null;
   /** CONTRACT.md §5.2.2 — the caller's organization, as a UUID. */
@@ -117,6 +119,13 @@ export interface AxiamUserInfo {
    * switch the acting tenant, so the two cannot differ.
    */
   principalTenantId?: string;
+  /**
+   * Display name of the acting tenant, {@link AxiamUserInfo.tenantId} — CONTRACT.md §5.2.2.
+   *
+   * A label to show: never compare it, and never send it as a tenant. `undefined`
+   * when the server does not send it (AXIAM before 1.8.0, or no such tenant).
+   */
+  tenantName?: string;
   /**
    * Slug of {@link AxiamUserInfo.principalTenantId} — `"organization"` for an
    * organization-level principal.
