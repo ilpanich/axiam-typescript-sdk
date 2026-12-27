@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`getUserInfo`, `validateToken` and `introspectToken` are sent with an adopted bearer token**, of a service
   account (`loginClientCredentials({ adoptAsCredential: true })`) or a device. Before, they threw
   `AuthError` and sent nothing; only `checkAccess` and `batchCheck` accepted such a session.
-  AXIAM 1.8.0 itself answers `getUserInfo` of a service account with `UNAUTHENTICATED`.
+  The server itself refuses `getUserInfo` of a service account with `UNAUTHENTICATED`.
 
 ### Fixed: OPAQUE is available in Node
 
