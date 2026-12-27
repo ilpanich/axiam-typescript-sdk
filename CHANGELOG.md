@@ -7,12 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed: the session of a sign-in (contract 1.75)
+### Fixed: the session of a sign-in, and the tenant of the login routes (contract 1.75)
 
 - **A sign-in no longer sends the previous session** (Node): the `axiam_access`, `axiam_refresh` and
   `axiam_csrf` cookies and `X-CSRF-Token` stay behind; the provider sign-in's binding cookie is still sent.
 - **A late challenge is refused**: an MFA challenge or a required MFA setup that answers a `login` or
   `loginOpaque` after a logout, or after a later sign-in was adopted, is an `AuthError`.
+- **`oidcLoginHandlers` / `oidcLoginPlugin` take `tenantId`**, the tenant of the code exchange. Without it a
+  client built with a tenant slug now uses the tenant an earlier login resolved. With neither, the login
+  route answers `500 configuration_error` before it redirects; before, the user signed in and the callback
+  answered `401`. The `/oauth2` operations of `OidcClient` use the resolved tenant too.
 
 ### Added: contract 1.75 management surface, and the end user's address on a token exchange
 

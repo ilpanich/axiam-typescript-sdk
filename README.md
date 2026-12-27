@@ -1662,6 +1662,7 @@ const { login, callback } = oidcLoginHandlers({
   store: new MemoryOidcStateStore(),
   redirectUri: 'https://app.example.com/auth/callback',
   scope: 'openid profile email',
+  // tenantId: '…-uuid-…',  // needed when `oidc` was built with a tenant slug and never signed in
   // Establishing YOUR app session is your decision — the SDK validates the login
   // and hands you the token set, the consumed entry and the request.
   onSuccess: (tokens, _entry, req) => establishMySession(req, String(tokens.idClaims?.sub)),
@@ -1676,6 +1677,10 @@ callbackPath }))`. Both are thin adapters over the shared `beginOidcLogin`/`comp
 core, so they cannot drift. Failure mapping is identical: `400` malformed callback, `401`
 authentication failure (unknown/expired/replayed state, IdP error, ID-token failure, OAuth2
 protocol error), `503` when AXIAM is unreachable — never a silent success.
+
+**The tenant of the exchange (§12.8 rule 5).** The code exchange names the tenant by UUID: `tenantId` of
+these options, else the UUID the client was built with, else the one an earlier login on the client
+resolved. With none of them the login route answers `500 configuration_error` and does not redirect.
 
 **Browser binding (contract 1.68, §12.8; C7).** The login route sets an
 `__Host-axiam_oidc_bind` cookie (`HttpOnly; Secure; SameSite=Lax; Path=/`, ten minutes) and the

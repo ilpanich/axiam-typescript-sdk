@@ -3073,15 +3073,26 @@ export class OidcClient {
     return url.toString();
   }
 
+  #tenantCandidate(explicit: string | undefined): string | undefined {
+    return explicit ?? this.#options.tenantId ?? this.#session.tenantId ?? this.#session.resolvedTenantId;
+  }
+
+  /** The tenant UUID a `/oauth2` call would name, or `undefined` when it would be refused. @internal */
+  resolveTenant(explicit?: string): string | undefined {
+    const candidate = this.#tenantCandidate(explicit);
+    return candidate !== undefined && UUID_RE.test(candidate) ? candidate : undefined;
+  }
+
   /**
    * Resolve the tenant UUID for the `tenant_id` query parameter (§12.3
    * rule 4): the explicit argument, else the client-level `tenantId`, else the
-   * session's `tenantId` — and only ever a UUID. A slug-only client raises the
-   * taxonomy error client-side, with no wire call, rather than sending a slug
-   * where the server requires a UUID.
+   * session's `tenantId`, else the tenant an earlier login resolved — and only
+   * ever a UUID. A slug-only client that never signed in raises the taxonomy
+   * error client-side, with no wire call, rather than sending a slug where the
+   * server requires a UUID.
    */
   #resolveTenantId(explicit: string | undefined): string {
-    const candidate = explicit ?? this.#options.tenantId ?? this.#session.tenantId;
+    const candidate = this.#tenantCandidate(explicit);
     if (!candidate) {
       throw new AuthError(
         'this operation requires a tenant_id UUID for the /oauth2 query parameter: pass tenantId explicitly, ' +
