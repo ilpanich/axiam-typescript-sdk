@@ -353,7 +353,7 @@ describe('one cookie jar, a real loopback server', () => {
         const headers: Record<string, string | string[]> = { 'content-type': 'application/json' };
         if (path.endsWith('/start')) headers['set-cookie'] = `${BINDING}; Path=/; HttpOnly; SameSite=Strict`;
         if (path === '/api/v1/auth/login') {
-          headers['set-cookie'] = [`axiam_access=${freshSecret()}; Path=/; HttpOnly`, `axiam_csrf=${freshSecret()}; Path=/`];
+          headers['set-cookie'] = ['axiam_access=a1; Path=/; HttpOnly', 'axiam_csrf=x1; Path=/'];
         }
         const [code, body] = path === '/api/v1/auth/federation/oidc/callback'
           ? [409, { error: 'conflict', message: 'an account with this address exists', link_offer: offer }]
@@ -398,7 +398,7 @@ describe('one cookie jar, a real loopback server', () => {
     await c.login('ada', freshSecret());
     await c.acceptProviderLinkOffer(token);
     expect(cookies[`${LINKS}/offer/complete`]).toContain(BINDING);
-    expect(cookies[`${LINKS}/offer/complete`]).toContain('axiam_access=');
+    expect(cookies[`${LINKS}/offer/complete`]).toContain('axiam_access=a1');
     await c.declineProviderLinkOffer(token);
     expect(cookies[`${OFFER}/decline`]).toContain(BINDING);
   });
