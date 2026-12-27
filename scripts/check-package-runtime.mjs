@@ -1,5 +1,7 @@
-// The cases of check-package.mjs that need something outside the package: a gRPC server.
+// The cases of check-package.mjs that need something outside the package: a gRPC server, and the
+// optional peer `@axiam/opaque-wasm`.
 
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import { loadSync } from '@grpc/proto-loader';
@@ -41,4 +43,16 @@ export async function grpcCases(load) {
     console.warn = warn;
     server.forceShutdown();
   }
+}
+
+/** `opaqueAvailable()` of both formats, each in a process of its own: the loader keeps its result. */
+export function opaqueCases(cwd, want) {
+  const body = 'opaqueAvailable().then((available) => console.log(available))';
+  return [
+    ['module', `import { opaqueAvailable } from 'axiam-sdk'; ${body}`],
+    ['commonjs', `const { opaqueAvailable } = require('axiam-sdk'); ${body}`],
+  ].map(([type, code]) => {
+    const { stdout, stderr } = spawnSync(process.execPath, [`--input-type=${type}`, '-e', code], { cwd, encoding: 'utf8' });
+    return { got: `${type}: ${stdout.trim() || stderr}`, want: `${type}: ${want}` };
+  });
 }

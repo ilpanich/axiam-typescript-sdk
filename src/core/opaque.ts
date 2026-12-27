@@ -15,7 +15,7 @@
  * `@axiam/opaque-wasm` is an **optional peer dependency**, resolved at runtime.
  * An installation that never touches the OPAQUE path should not be made to
  * carry a WebAssembly module, and a checkout without it must still build. When
- * it is absent, {@link opaqueAvailable} reports `false` and callers fall back
+ * it is absent or does not start, {@link opaqueAvailable} reports `false` and callers fall back
  * to password login — the posture §23.1 requires of an SDK whose native
  * artifact failed to load, and the reason it must *report* rather than throw at
  * login time.
@@ -26,7 +26,10 @@ import { NetworkError } from './errors.js';
 
 type OpaqueModule = typeof import('@axiam/opaque-wasm');
 
-let modulePromise: Promise<OpaqueModule | null> | null = null;
+/** The module, or why there is none: `cause` is set when the package is installed and did not start. */
+type Loaded = { mod: OpaqueModule } | { mod: null; cause?: unknown };
+
+let modulePromise: Promise<Loaded> | null = null;
 
 /**
  * The package specifier, held in a variable so bundlers do not try to resolve
@@ -39,6 +42,32 @@ let modulePromise: Promise<OpaqueModule | null> | null = null;
  */
 const WASM_PACKAGE = '@axiam/opaque-wasm';
 
+/** The one runtime import: for the package and, in Node, for the built-ins a browser bundle must not name. */
+const importByName = (name: string): Promise<unknown> => import(/* @vite-ignore */ name);
+let importPackage = importByName;
+
+/** Node itself. Bun and Deno have `process.versions.node` too, and load the module as a browser does. */
+function isNode(): boolean {
+  const versions = (globalThis as { process?: { versions?: Record<string, string | undefined> } }).process?.versions;
+  return versions?.node !== undefined && versions.bun === undefined && versions.deno === undefined;
+}
+
+/** The package's `.wasm` file. Its own loader would `fetch` the `file:` URL, which Node refuses. */
+async function readWasm(): Promise<Uint8Array> {
+  const { createRequire } = (await importByName('node:module')) as typeof import('node:module');
+  const { readFile } = (await importByName('node:fs/promises')) as typeof import('node:fs/promises');
+  const { dirname, join } = (await importByName('node:path')) as typeof import('node:path');
+  // The CommonJS build has `__filename` and no `import.meta.url`, the ES module build the reverse.
+  const here = typeof __filename === 'string' ? __filename : import.meta.url;
+  return readFile(join(dirname(createRequire(here).resolve(WASM_PACKAGE)), 'axiam_opaque_bg.wasm'));
+}
+
+/** Whether a failed `import()` of the package means that it is not there. A browser's error has no code. */
+function isMissing(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND' || !isNode();
+}
+
 /**
  * Load the WASM module once per process.
  *
@@ -47,14 +76,19 @@ const WASM_PACKAGE = '@axiam/opaque-wasm';
  * that is not installed on every login would be a per-request cost for a file
  * that is not going to appear.
  */
-async function loadModule(): Promise<OpaqueModule | null> {
+async function loadModule(): Promise<Loaded> {
   modulePromise ??= (async () => {
+    let mod: OpaqueModule;
     try {
-      const mod = (await import(/* @vite-ignore */ WASM_PACKAGE)) as OpaqueModule;
-      await mod.default();
-      return mod;
-    } catch {
-      return null;
+      mod = (await importPackage(WASM_PACKAGE)) as OpaqueModule;
+    } catch (error) {
+      return isMissing(error) ? { mod: null } : { mod: null, cause: error };
+    }
+    try {
+      await (isNode() ? mod.default({ module_or_path: await readWasm() }) : mod.default());
+      return { mod };
+    } catch (error) {
+      return { mod: null, cause: error };
     }
   })();
   return modulePromise;
@@ -63,6 +97,12 @@ async function loadModule(): Promise<OpaqueModule | null> {
 /** Reset the memoized module. Test-only. */
 export function __resetOpaqueModuleForTests(): void {
   modulePromise = null;
+  importPackage = importByName;
+}
+
+/** Replace the import of the package, keeping the loader around it. Test-only. */
+export function __setOpaqueImportForTests(load: typeof importByName): void {
+  importPackage = load;
 }
 
 /**
@@ -72,7 +112,7 @@ export function __resetOpaqueModuleForTests(): void {
  * build time, which also puts it out of reach of `vi.mock`.
  */
 export function __setOpaqueModuleForTests(mod: unknown): void {
-  modulePromise = Promise.resolve(mod as OpaqueModule);
+  modulePromise = Promise.resolve({ mod: mod as OpaqueModule });
 }
 
 /**
@@ -82,7 +122,7 @@ export function __setOpaqueModuleForTests(mod: unknown): void {
  * before attempting a login rather than discovering it mid-exchange.
  */
 export async function opaqueAvailable(): Promise<boolean> {
-  const mod = await loadModule();
+  const { mod } = await loadModule();
   return mod !== null && mod.opaqueAvailable();
 }
 
@@ -164,7 +204,10 @@ function buildKsf(mod: OpaqueModule, fields: OpaqueKsfFields) {
 }
 
 /**
- * Raised when `@axiam/opaque-wasm` is not installed.
+ * Raised when `@axiam/opaque-wasm` is not installed, or did not start.
+ *
+ * `cause` tells the two apart: it is the loader's error when the package is
+ * installed and could not be loaded, and `undefined` when it is not installed.
  *
  * A `NetworkError` subclass on purpose: §2 puts "this client cannot do the
  * thing" in the network/configuration bucket, never the credential one, so a
@@ -173,8 +216,13 @@ function buildKsf(mod: OpaqueModule, fields: OpaqueKsfFields) {
  * disabled" still can.
  */
 export class OpaqueUnavailableError extends NetworkError {
-  constructor() {
-    super('OPAQUE is not available: install the optional peer dependency `@axiam/opaque-wasm`');
+  constructor(cause?: unknown) {
+    super(
+      cause === undefined
+        ? 'OPAQUE is not available: install the optional peer dependency `@axiam/opaque-wasm`'
+        : 'OPAQUE is not available: `@axiam/opaque-wasm` is installed but could not be loaded, see `cause`',
+      cause,
+    );
     this.name = 'OpaqueUnavailableError';
     // Re-set AFTER `super`, which pins the prototype to `NetworkError.prototype`
     // to survive transpilation to ES5. That is correct for `NetworkError` and
@@ -188,9 +236,9 @@ export class OpaqueUnavailableError extends NetworkError {
 entryClass(OpaqueUnavailableError, 'OpaqueUnavailableError');
 
 async function requireModule(): Promise<OpaqueModule> {
-  const mod = await loadModule();
-  if (mod === null) throw new OpaqueUnavailableError();
-  return mod;
+  const loaded = await loadModule();
+  if (loaded.mod === null) throw new OpaqueUnavailableError(loaded.cause);
+  return loaded.mod;
 }
 
 /** One in-flight registration. */

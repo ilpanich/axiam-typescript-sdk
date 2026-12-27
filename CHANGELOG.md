@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Building from source needs no `buf` on `PATH` and no network for the generation: buf and ts-proto come
   from `package-lock.json`.
 
+### Fixed: OPAQUE is available in Node
+
+- **`opaqueAvailable()` was `false` in Node with `@axiam/opaque-wasm` installed**, in 1.7.1 and before,
+  and `loginOpaque` was refused: the package fetches its `.wasm` file, and Node's `fetch` refuses `file:`
+  URLs. In Node the SDK now reads the file itself. Browsers load it as before.
+- **`OpaqueUnavailableError.cause`** says why an installed package did not load. It is `undefined` when
+  the package is not installed.
+- **Upgrade note:** in Node, code that falls back to `login()` when OPAQUE is not available starts to use
+  OPAQUE where the package is installed and the tenant offers it.
+
 ### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
 
 - **Upgrade note:** `roles.assignToUser`, `assignToGroup` and `assignToServiceAccount` with

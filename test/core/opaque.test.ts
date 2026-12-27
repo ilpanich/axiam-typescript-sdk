@@ -4,8 +4,8 @@
  * Deliberately short. Its predecessor, `srp.test.ts`, was 272 lines because
  * `core/srp.ts` contained the protocol and had to be checked against the
  * cross-language vectors. `core/opaque.ts` contains no cryptography — §23.1
- * forbids it — so what is left to test is the loader's own decisions: that a
- * missing optional peer degrades rather than throws, that the module is
+ * forbids it — so what is left to test is the loader's own decisions: that the
+ * real package loads, that a missing optional peer degrades rather than throws, that the module is
  * instantiated once, and that the KSF the server names is honoured exactly.
  */
 
@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   OpaqueUnavailableError,
   __resetOpaqueModuleForTests,
+  __setOpaqueImportForTests,
   __setOpaqueModuleForTests,
   opaqueAvailable,
   startLogin,
@@ -59,20 +60,68 @@ function moduleMock() {
   };
 }
 
+/** What `import('@axiam/opaque-wasm')` gives, or throws, from here on. */
+function installPackage(load: () => unknown): void {
+  __setOpaqueImportForTests(async () => load());
+}
+
 beforeEach(() => {
   __resetOpaqueModuleForTests();
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   __resetOpaqueModuleForTests();
 });
 
 describe('availability', () => {
+  it('loads the installed package in Node, without fetch', async () => {
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    await expect(opaqueAvailable()).resolves.toBe(true);
+    expect((await startLogin('pw')).ke1).toMatch(/^[0-9a-f]{192}$/);
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it('leaves the loading to the package where the runtime is not Node', async () => {
+    // A browser has no `process`; Bun and Deno have one, and fetch `file:` URLs themselves.
+    for (const process of [undefined, { versions: { node: '24.0.0', bun: '1.3.0' } }, { versions: { node: '24.0.0', deno: '2.5.0' } }]) {
+      vi.stubGlobal('process', process);
+      const { mod } = moduleMock();
+      installPackage(() => mod);
+      await expect(opaqueAvailable()).resolves.toBe(true);
+      expect(mod.default).toHaveBeenCalledExactlyOnceWith();
+      __resetOpaqueModuleForTests();
+    }
+  });
+
   it('reports false rather than throwing when the optional peer is absent', async () => {
     // The posture §23.1 requires: an installation that skipped the peer must be
-    // able to *answer* the capability question, not fail at login time. The
-    // specifier is unresolvable here, so this exercises the real path.
+    // able to *answer* the capability question, not fail at login time.
+    installPackage(() => {
+      throw Object.assign(new Error("Cannot find package '@axiam/opaque-wasm'"), { code: 'ERR_MODULE_NOT_FOUND' });
+    });
     await expect(opaqueAvailable()).resolves.toBe(false);
+    const error = await startLogin('pw').catch((e: unknown) => e as OpaqueUnavailableError);
+    expect(error).toMatchObject({ message: expect.stringMatching(/install the optional peer/), cause: undefined });
+  });
+
+  it('says why an installed package could not start', async () => {
+    const failure = new Error('CompileError: bad magic number');
+    const { mod } = moduleMock();
+    mod.default.mockRejectedValue(failure);
+    installPackage(() => mod);
+    await expect(opaqueAvailable()).resolves.toBe(false);
+    const error = await startLogin('pw').catch((e: unknown) => e as OpaqueUnavailableError);
+    expect(error).toBeInstanceOf(OpaqueUnavailableError);
+    expect(error).toMatchObject({ message: expect.stringMatching(/installed but could not be loaded/), cause: failure });
+
+    __resetOpaqueModuleForTests();
+    const syntax = new SyntaxError('Unexpected token');
+    installPackage(() => {
+      throw syntax;
+    });
+    await expect(startLogin('pw')).rejects.toMatchObject({ cause: syntax });
   });
 
   it('reports true once a module is present', async () => {
@@ -92,6 +141,9 @@ describe('availability', () => {
   it('raises a distinguishable error when an exchange starts without a module', async () => {
     // A NetworkError subclass, never an AuthError: a caller must be able to
     // fall back to password login rather than report a wrong password.
+    installPackage(() => {
+      throw Object.assign(new Error('not found'), { code: 'ERR_MODULE_NOT_FOUND' });
+    });
     await expect(startLogin('pw')).rejects.toBeInstanceOf(OpaqueUnavailableError);
     await expect(startLogin('pw')).rejects.toBeInstanceOf(NetworkError);
     await expect(startLogin('pw')).rejects.not.toBeInstanceOf(AuthError);

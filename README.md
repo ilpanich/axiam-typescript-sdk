@@ -1837,6 +1837,15 @@ if (!(await client.opaqueAvailable())) {
 }
 ```
 
+In Node the SDK reads the `.wasm` file from the installed package, so nothing is fetched. In a
+browser the package fetches it from beside its own script. Bun and Deno are treated as a browser is,
+because they fetch `file:` URLs themselves; that is not tested. Up to 1.7.1 `opaqueAvailable()` was
+`false` in Node even with the package installed.
+
+When the package is installed and still does not load, `opaqueAvailable()` is `false` as well, and
+the `OpaqueUnavailableError` of `loginOpaque` has the reason in `cause`. Without the package `cause`
+is `undefined`.
+
 It is imported lazily and memoized, so a consumer who never calls OPAQUE does
 not pay the wasm payload at module-load time, and two concurrent logins do not
 instantiate it twice.

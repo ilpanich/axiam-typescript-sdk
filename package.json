@@ -168,6 +168,7 @@
     }
   },
   "devDependencies": {
+    "@axiam/opaque-wasm": "^1.7.1",
     "@bufbuild/buf": "^1.76.0",
     "@grpc/proto-loader": "^0.8.1",
     "@nestjs/common": "^12.6.0",

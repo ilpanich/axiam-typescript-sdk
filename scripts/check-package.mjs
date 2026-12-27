@@ -7,7 +7,8 @@
 //  - `require` and `import` give the same names, and at least one;
 //  - clients, errors and `Sensitive` values of one entry work with the others, `instanceof`
 //    included (check-package-entries.mjs);
-//  - the gRPC client speaks protobuf to a server of the .proto files (check-package-runtime.mjs);
+//  - the gRPC client speaks protobuf to a server of the .proto files, and OPAQUE is available
+//    exactly when `@axiam/opaque-wasm` is installed (check-package-runtime.mjs);
 //  - strict TypeScript finds real types for each of those names, from a `.mts`, a `.cts` and a
 //    bundler project.
 //
@@ -23,7 +24,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { crossEntryCases } from './check-package-entries.mjs';
-import { grpcCases } from './check-package-runtime.mjs';
+import { grpcCases, opaqueCases } from './check-package-runtime.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Types a TypeScript consumer of these peers installs beside them. */
@@ -138,11 +139,14 @@ async function checkCrossEntries(load, require) {
   }
 }
 
-/** The cases of check-package-runtime.mjs. */
+/** The cases of check-package-runtime.mjs. The last one removes the optional peer from the project. */
 async function checkRuntime(load, require) {
+  const peer = join(work, 'node_modules', '@axiam', 'opaque-wasm');
   for (const [name, run] of [
     ['gRPC through import', () => grpcCases(load)],
     ['gRPC through require', () => grpcCases(async (id) => require(id))],
+    ['OPAQUE, peer installed', () => opaqueCases(work, true)],
+    ['OPAQUE, no peer', () => (rmSync(peer), opaqueCases(work, false))],
   ]) {
     try {
       for (const { got, want } of await run()) {

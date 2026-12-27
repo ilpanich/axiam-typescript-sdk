@@ -13,8 +13,11 @@
  * cross-repo drift gate covers the Rust source, not this declaration.
  */
 declare module '@axiam/opaque-wasm' {
-  /** Instantiate the module. Must be awaited before anything else. */
-  export default function init(): Promise<unknown>;
+  /**
+   * Instantiate the module, from the given bytes or, without them, by fetching
+   * the `.wasm` file beside it. Must be awaited before anything else.
+   */
+  export default function init(source?: { module_or_path: Uint8Array }): Promise<unknown>;
 
   /** True when the module instantiated. See CONTRACT §23.2. */
   export function opaqueAvailable(): boolean;
