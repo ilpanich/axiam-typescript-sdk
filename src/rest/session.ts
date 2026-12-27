@@ -41,6 +41,8 @@ export interface SignIn {
 export interface SessionRequestMarks {
   /** The sign-in this request completes; its answer is adopted whole, or not at all. */
   axiamSignIn?: SignIn & { readonly needs: string };
+  /** An earlier request of a sign-in: like it, it carries nothing of the previous session. */
+  axiamSignInStart?: boolean;
   /** A logout's own request: it carries the detached credentials and stores nothing. */
   axiamDetached?: boolean;
 }

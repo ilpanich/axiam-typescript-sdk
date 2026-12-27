@@ -18,8 +18,9 @@ import {
   type OpaqueKsfFields,
 } from '../core/opaque.js';
 import { login, mfaSetupRequired } from './auth.js';
+import type { AxiosRequestConfig } from 'axios';
 import type { AxiamClient } from './client.js';
-import type { SignIn } from './session.js';
+import type { SessionRequestMarks, SignIn } from './session.js';
 import { recordPrincipalScope, userInfoFromWire } from './auth.js';
 import type { LoginResult, LoginSuccessResponseWire, MfaRequiredResponseWire } from './types.js';
 
@@ -176,6 +177,7 @@ export async function loginOpaque(
     const response = await client.session.axios.post<LoginStartWire>(
       OPAQUE_LOGIN_START_PATH,
       body,
+      { axiamSignInStart: true } satisfies SessionRequestMarks as AxiosRequestConfig,
     );
     started = response.data;
   } catch (err) {

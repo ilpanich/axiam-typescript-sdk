@@ -1052,10 +1052,13 @@ describe.each(SIGN_INS)('the request of a sign-in: %s', (_name, run) => {
     seen = [];
     await run(c);
 
-    const headers = seen.find((r) => SIGN_IN_PATHS.includes(r.path))!.headers;
-    expect(headers.authorization).toBeUndefined();
-    expect(headers.cookie ?? '').not.toMatch(/axiam_(access|refresh|csrf)=/);
-    expect(headers['x-csrf-token']).toBeUndefined();
+    expect(seen.map((r) => r.path)).toContain(pathOf());
+    // Every request of it: OPAQUE makes two.
+    for (const { headers } of seen) {
+      expect(headers.authorization).toBeUndefined();
+      expect(headers.cookie ?? '').not.toMatch(/axiam_(access|refresh|csrf)=/);
+      expect(headers['x-csrf-token']).toBeUndefined();
+    }
   });
 });
 

@@ -125,7 +125,7 @@ export function installCsrfInterceptor(axiosInstance: AxiosInstance, session: Sh
       typeof document !== 'undefined' ? csrfHeaderForMethod(method, cookieString) : csrfHeaderForMethod(method, session.csrfToken ? `axiam_csrf=${session.csrfToken}` : '');
 
     // §9 rule 10: a sign-in carries nothing of the previous session.
-    if (csrfToken && !(marks.axiamSignIn && session.ownsCookies)) {
+    if (csrfToken && !((marks.axiamSignIn || marks.axiamSignInStart) && session.ownsCookies)) {
       config.headers = config.headers ?? {};
       config.headers['X-CSRF-Token'] = csrfToken;
     }
@@ -269,8 +269,8 @@ export function installDeviceTokenInterceptor(axiosInstance: AxiosInstance, sess
   axiosInstance.interceptors.request.use((config) => {
     // A sign-in and a logout choose their own credentials.
     const marks = config as RetryableRequestConfig;
-    if (marks.axiamSignIn || marks.axiamDetached) {
-      if (marks.axiamSignIn) session.withholdSession(config);
+    if (marks.axiamSignIn || marks.axiamSignInStart || marks.axiamDetached) {
+      if (marks.axiamSignIn || marks.axiamSignInStart) session.withholdSession(config);
       return config;
     }
     const deviceToken = session.deviceAccessToken ?? session.clientAccessToken;
