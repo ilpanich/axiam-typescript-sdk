@@ -10,10 +10,13 @@ import { describe, expect, it } from 'vitest';
 import { AxiamClient } from '../../src/rest/client.js';
 import { SharedSession } from '../../src/rest/session.js';
 import {
+  negotiatedGroupFor,
   negotiatedGroupOf,
   pqEcdhCurve,
   postQuantumKexAvailable,
   probePqEcdhCurve,
+  recordNegotiatedGroup,
+  registerSdkAgent,
 } from '../../src/rest/pqKex.js';
 import { buildAmqpConnectOptions } from '../../src/amqp/transport.js';
 import { grpcSecureContextOptions } from '../../src/grpc/client.js';
@@ -98,8 +101,41 @@ describe('§6.2 negotiated group naming (rule 5)', () => {
   });
 
   it('does not guess a hybrid group: Node 22 reports an empty object for all three', () => {
-    expect(negotiatedGroupOf(socket({}))).toBeUndefined();
-    expect(negotiatedGroupOf(socket(null, null))).toBeUndefined();
+    expect(negotiatedGroupOf(socket({}))).toBe('unknown');
+    expect(negotiatedGroupOf(socket(null, null))).toBe('unknown');
+    expect(negotiatedGroupOf({ getEphemeralKeyInfo: () => { throw new Error('gone'); } })).toBe('unknown');
+  });
+
+  describe('describes the latest connection', () => {
+    const agent = registerSdkAgent({}, true);
+    const X25519 = { type: 'ECDH', name: 'X25519', size: 253 };
+    const tlsSocket = (info: object | null, authorized = true) => ({ ...socket(info), authorized });
+
+    it('is undefined before a connection, "unknown" replaces a name, and a name "unknown"', () => {
+      const owner = {};
+      expect(negotiatedGroupFor(owner)).toBeUndefined();
+      recordNegotiatedGroup(owner, agent, { socket: tlsSocket(X25519) }, true);
+      expect(negotiatedGroupFor(owner)).toBe('x25519');
+      recordNegotiatedGroup(owner, agent, { socket: tlsSocket({}) }, true);
+      expect(negotiatedGroupFor(owner)).toBe('unknown');
+      recordNegotiatedGroup(owner, agent, { socket: tlsSocket(X25519) }, true);
+      expect(negotiatedGroupFor(owner)).toBe('x25519');
+    });
+
+    it('a request that failed before its handshake finished is no connection', () => {
+      const owner = {};
+      recordNegotiatedGroup(owner, agent, { socket: tlsSocket({}, false) }, false);
+      expect(negotiatedGroupFor(owner)).toBeUndefined();
+      recordNegotiatedGroup(owner, agent, { socket: tlsSocket(X25519) }, true);
+      recordNegotiatedGroup(owner, agent, { socket: tlsSocket(null, false) }, false);
+      expect(negotiatedGroupFor(owner)).toBe('x25519');
+    });
+
+    it('a request that failed after its handshake is one', () => {
+      const owner = {};
+      recordNegotiatedGroup(owner, agent, { socket: tlsSocket(null) }, false);
+      expect(negotiatedGroupFor(owner)).toBe('unknown');
+    });
   });
 });
 

@@ -5,7 +5,7 @@
 //
 // 1. Hybrid-only server: asserted according to the capability query. Where it
 //    says `true` the handshake succeeds (REST also reads the negotiated group
-//    as X25519MLKEM768, where Node names a hybrid group at all); where it says
+//    as X25519MLKEM768, or "unknown" where Node does not name it); where it says
 //    `false` the handshake fails. So the file is correct in a runtime with
 //    OpenSSL >= 3.5 and in one without.
 // 2. X25519-only server: the handshake succeeds everywhere.
@@ -14,7 +14,9 @@
 
 import { Sensitive } from '../../src/core/index.js';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import https from 'node:https';
+import type { AddressInfo } from 'node:net';
 import tls from 'node:tls';
 import { CookieJar } from 'tough-cookie';
 import amqp from 'amqplib';
@@ -27,7 +29,7 @@ import { createVerifier } from '../../src/node/jwks.js';
 import { AuthzGrpcClient } from '../../src/grpc/client.js';
 import { buildAmqpConnectOptions } from '../../src/amqp/transport.js';
 import { postQuantumKexAvailable } from '../../src/rest/pqKex.js';
-import { eventually, generatePki, NODE_GROUP, startPqServer, type Pki, type PqServer, type ServerGroup } from './pqServer.js';
+import { eventually, generatePki, NODE_GROUP, nodeCanServe, startPqServer, type Pki, type PqServer, type ServerGroup } from './pqServer.js';
 
 function snapshotGlobalTls(): Record<string, unknown> {
   return {
@@ -102,7 +104,7 @@ async function restRoundTrip(server: PqServer): Promise<{ ok: boolean; group: st
  * The name this Node gives `group`, read off a socket of its own, without the SDK. Either it is the
  * group's own name, or Node reports nothing at all (Node 22, for a hybrid): anything else fails.
  */
-async function nameNodeReports(server: PqServer, group: ServerGroup): Promise<string | undefined> {
+async function nameNodeReports(server: Pick<PqServer, 'port'>, group: ServerGroup): Promise<string | undefined> {
   const socket = tls.connect({ host: '127.0.0.1', port: server.port, ca: pki.caCert, ecdhCurve: NODE_GROUP[group] });
   try {
     await once(socket, 'secureConnect');
@@ -162,8 +164,8 @@ describe('§6.2 required test 1 — hybrid-only server', () => {
     const server = serverOr('hybrid', (note) => ctx.skip(note));
     const { ok, group } = await restRoundTrip(server);
     expect(ok).toBe(available.rest);
-    // Exactly the group where this Node names it, exactly nothing where it does not.
-    expect(group).toBe(available.rest ? await nameNodeReports(server, 'hybrid') : undefined);
+    // Exactly the group where this Node names it, exactly "unknown" where it does not.
+    expect(group).toBe(available.rest ? ((await nameNodeReports(server, 'hybrid')) ?? 'unknown') : undefined);
   }, 30_000);
 
   it.each(['p256hybrid', 'p384hybrid'] as const)('REST: a %s-only server is named the same way', async (kind) => {
@@ -174,9 +176,39 @@ describe('§6.2 required test 1 — hybrid-only server', () => {
     try {
       const { ok, group } = await restRoundTrip(server);
       expect(ok).toBe(true);
-      expect(group).toBe(await nameNodeReports(server, kind));
+      expect(group).toBe((await nameNodeReports(server, kind)) ?? 'unknown');
     } finally {
       await server.close();
+    }
+  }, 30_000);
+
+  it('REST: a resumed session is named like a new one', async () => {
+    expect(nodeCanServe('hybrid')).toBe(available.rest);
+    if (!available.rest) return;
+    let resumed = 0;
+    const server = https.createServer(
+      { cert: readFileSync(pki.certPath), key: readFileSync(pki.keyPath), ecdhCurve: NODE_GROUP.hybrid, minVersion: 'TLSv1.3' },
+      (req, res) => {
+        if ((req.socket as tls.TLSSocket).isSessionReused()) resumed += 1;
+        res.end('{}');
+      },
+    );
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    const client = createNodeClient({ baseUrl: `https://127.0.0.1:${port}`, tenantSlug: 'acme', customCa: pki.caCert });
+    try {
+      expect(client.negotiatedKeyExchangeGroup()).toBeUndefined();
+      const expected = (await nameNodeReports({ port }, 'hybrid')) ?? 'unknown';
+      for (let i = 0; i < 3; i += 1) {
+        await client.session.axios.get('/api/v1/health');
+        expect(client.negotiatedKeyExchangeGroup()).toBe(expected);
+      }
+      expect(resumed).toBe(2);
+    } finally {
+      (client.session.axios.defaults.httpsAgent as https.Agent).destroy();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
     }
   }, 30_000);
 

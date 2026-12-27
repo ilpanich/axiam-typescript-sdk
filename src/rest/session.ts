@@ -1072,12 +1072,12 @@ export function createSession(options: AxiamClientOptions): SharedSession {
   // response or error passes through unchanged.
   axiosInstance.interceptors.response.use(
     (response) => {
-      recordNegotiatedGroup(axiosInstance, response.config?.httpsAgent, response.request);
+      recordNegotiatedGroup(axiosInstance, response.config?.httpsAgent, response.request, true);
       return response;
     },
     (error: unknown) => {
-      const e = error as { config?: { httpsAgent?: unknown }; request?: unknown } | null;
-      recordNegotiatedGroup(axiosInstance, e?.config?.httpsAgent, e?.request);
+      const e = error as { config?: { httpsAgent?: unknown }; request?: unknown; response?: unknown } | null;
+      recordNegotiatedGroup(axiosInstance, e?.config?.httpsAgent, e?.request, e?.response !== undefined);
       return Promise.reject(error);
     },
   );

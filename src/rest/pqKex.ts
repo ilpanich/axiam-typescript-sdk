@@ -206,6 +206,9 @@ interface EphemeralKeyInfoSocket {
   getEphemeralKeyInfo(): { type?: string; name?: string; size?: number } | object | null;
 }
 
+/** §6.2 rule 5: what a connection reads as when the runtime does not name its group. */
+const UNKNOWN_GROUP = 'unknown';
+
 const OPENSSL_TO_NAMED_GROUP: Record<string, string> = {
   X25519: 'x25519',
   X448: 'x448',
@@ -216,28 +219,28 @@ const OPENSSL_TO_NAMED_GROUP: Record<string, string> = {
 
 /**
  * The `NamedGroup` name (CONTRACT.md §6.2 rule 5) a connected client TLS
- * socket negotiated, or `undefined` when it cannot be established.
+ * socket negotiated, or `"unknown"` when the runtime does not name it.
  *
  * Node reports the ephemeral key through `getEphemeralKeyInfo()`, which names
  * classical groups (`X25519`, `prime256v1`, ...) by their OpenSSL names. An
  * ML-KEM hybrid it names as the contract does (Node 26: `X25519MLKEM768`, ...),
  * or not at all: Node 22 returns an empty object. The SDK offers three hybrids,
- * so an empty report does not say which one it is, and the answer is `undefined`.
+ * so an empty report does not say which one it is.
  *
  * @internal
  */
-export function negotiatedGroupOf(socket: EphemeralKeyInfoSocket): string | undefined {
+export function negotiatedGroupOf(socket: EphemeralKeyInfoSocket): string {
   let info: { type?: string; name?: string; size?: number };
   try {
     info = (socket.getEphemeralKeyInfo() ?? {}) as { type?: string; name?: string; size?: number };
   } catch {
-    return undefined;
+    return UNKNOWN_GROUP;
   }
   if (typeof info.name === 'string' && info.name !== '') {
     return OPENSSL_TO_NAMED_GROUP[info.name] ?? info.name;
   }
   if (info.type === 'DH' && typeof info.size === 'number') return `ffdhe${info.size}`;
-  return undefined;
+  return UNKNOWN_GROUP;
 }
 
 /**
@@ -257,21 +260,22 @@ export function registerSdkAgent<T extends object>(agent: T, offersHybrid: boole
  * Record, against `owner` (the session's axios instance), the group the TLS
  * socket behind a finished request negotiated — read from the request's own
  * socket after the response, so no agent or socket is wrapped. Requests sent
- * through an agent this SDK did not build are not recorded.
+ * through an agent this SDK did not build are not recorded, nor is one that
+ * failed (`answered` is false) before its handshake finished: `authorized` is
+ * true from then on, also after the socket closed.
  *
  * @internal
  */
-export function recordNegotiatedGroup(owner: object, agent: unknown, request: unknown): void {
+export function recordNegotiatedGroup(owner: object, agent: unknown, request: unknown, answered: boolean): void {
   if (typeof agent !== 'object' || agent === null || !sdkAgents.has(agent)) return;
   const socket = (request as { socket?: unknown } | null | undefined)?.socket as
-    | Partial<EphemeralKeyInfoSocket>
+    | (Partial<EphemeralKeyInfoSocket> & { authorized?: boolean })
     | null
     | undefined;
   if (typeof socket?.getEphemeralKeyInfo !== 'function') return;
-  const group = negotiatedGroupOf(socket as EphemeralKeyInfoSocket);
-  // An unknown group clears an earlier answer: it must describe the latest connection.
-  if (group === undefined) negotiatedGroups.delete(owner);
-  else negotiatedGroups.set(owner, group);
+  if (!answered && socket.authorized !== true) return;
+  // `"unknown"` replaces an earlier name: the answer describes the latest connection.
+  negotiatedGroups.set(owner, negotiatedGroupOf(socket as EphemeralKeyInfoSocket));
 }
 
 /** @internal The group the most recent recorded REST connection of `owner` negotiated. */
