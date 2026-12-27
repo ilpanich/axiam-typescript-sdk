@@ -25,7 +25,7 @@ import { join } from 'node:path';
 import { createSecureContext, type SecureVersion } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
-export type ServerGroup = 'hybrid' | 'p256hybrid' | 'x25519';
+export type ServerGroup = 'hybrid' | 'p256hybrid' | 'p384hybrid' | 'x25519';
 
 export interface Pki {
   dir: string;
@@ -68,9 +68,11 @@ export function generatePki(san = 'IP:127.0.0.1,DNS:localhost'): Pki {
   };
 }
 
-const NODE_GROUP: Record<ServerGroup, string> = {
+/** The groups by their OpenSSL names, which for the hybrids are the `NamedGroup` names of §6.2. */
+export const NODE_GROUP: Record<ServerGroup, string> = {
   hybrid: 'X25519MLKEM768',
   p256hybrid: 'SecP256r1MLKEM768',
+  p384hybrid: 'SecP384r1MLKEM1024',
   x25519: 'X25519',
 };
 
@@ -206,7 +208,7 @@ export async function startPqServer(group: ServerGroup, pki: Pki): Promise<PqSer
   // AXIAM_PQ_TEST_SERVER=go forces the Go helper, to exercise it where Node could serve too.
   if (process.env.AXIAM_PQ_TEST_SERVER !== 'go' && nodeCanServe(group)) return startNodeServer(group, pki);
   // The Go helper serves the two groups of §6.2 tests 1 and 2 only.
-  if (group !== 'p256hybrid' && goAvailable()) return startGoServer(group, pki);
+  if ((group === 'hybrid' || group === 'x25519') && goAvailable()) return startGoServer(group, pki);
   return undefined;
 }
 

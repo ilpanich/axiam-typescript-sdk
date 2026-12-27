@@ -274,9 +274,9 @@ describes only the connections the SDK dials itself (`connectAuthzRequester`, `c
 `reactorServe`).
 
 **Negotiated group (rule 5).** `client.negotiatedKeyExchangeGroup()` returns the `NamedGroup` name
-(`"x25519"`, `"secp256r1"`, …) of the most recent REST connection when it used a classical group.
-Node's `getEphemeralKeyInfo()` returns nothing for the ML-KEM hybrids, and three are offered, so a
-hybrid connection (and no connection yet) reads `undefined`.
+(`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, …) of the most recent REST connection, as far as
+Node reports it. Node 26 names every group. Node 22 names the classical ones only, and three hybrids
+are offered, so a hybrid connection reads `undefined` there, as does a client with no connection yet.
 **gRPC and AMQP do not expose it:** grpc-js gives no access to the channel's TLS socket, and the
 AMQP connections the SDK opens are private to the requester/consumer it returns.
 

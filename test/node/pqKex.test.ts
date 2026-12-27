@@ -5,13 +5,15 @@
 //
 // 1. Hybrid-only server: asserted according to the capability query. Where it
 //    says `true` the handshake succeeds (REST also reads the negotiated group
-//    as X25519MLKEM768); where it says `false` the handshake fails. So the
-//    file is correct in a runtime with OpenSSL >= 3.5 and in one without.
+//    as X25519MLKEM768, where Node names a hybrid group at all); where it says
+//    `false` the handshake fails. So the file is correct in a runtime with
+//    OpenSSL >= 3.5 and in one without.
 // 2. X25519-only server: the handshake succeeds everywhere.
 // 3. No global state: Node's process-wide TLS defaults and `https.globalAgent`
 //    are the same after the SDK built its clients and completed handshake 1.
 
 import { Sensitive } from '../../src/core/index.js';
+import { once } from 'node:events';
 import https from 'node:https';
 import tls from 'node:tls';
 import { CookieJar } from 'tough-cookie';
@@ -25,7 +27,7 @@ import { createVerifier } from '../../src/node/jwks.js';
 import { AuthzGrpcClient } from '../../src/grpc/client.js';
 import { buildAmqpConnectOptions } from '../../src/amqp/transport.js';
 import { postQuantumKexAvailable } from '../../src/rest/pqKex.js';
-import { eventually, generatePki, startPqServer, type Pki, type PqServer, type ServerGroup } from './pqServer.js';
+import { eventually, generatePki, NODE_GROUP, startPqServer, type Pki, type PqServer, type ServerGroup } from './pqServer.js';
 
 function snapshotGlobalTls(): Record<string, unknown> {
   return {
@@ -96,6 +98,23 @@ async function restRoundTrip(server: PqServer): Promise<{ ok: boolean; group: st
   }
 }
 
+/**
+ * The name this Node gives `group`, read off a socket of its own, without the SDK. Either it is the
+ * group's own name, or Node reports nothing at all (Node 22, for a hybrid): anything else fails.
+ */
+async function nameNodeReports(server: PqServer, group: ServerGroup): Promise<string | undefined> {
+  const socket = tls.connect({ host: '127.0.0.1', port: server.port, ca: pki.caCert, ecdhCurve: NODE_GROUP[group] });
+  try {
+    await once(socket, 'secureConnect');
+    const info = socket.getEphemeralKeyInfo() as { name?: string };
+    if (info.name === undefined) expect(info).toEqual({});
+    else expect(info.name).toBe(NODE_GROUP[group]);
+    return info.name;
+  } finally {
+    socket.destroy();
+  }
+}
+
 /** One gRPC call; true when it reached the server (which answers UNIMPLEMENTED). */
 async function grpcRoundTrip(server: PqServer): Promise<boolean> {
   // An IP literal, as for REST and AMQP: the SDK sends no ServerName for it
@@ -143,8 +162,22 @@ describe('§6.2 required test 1 — hybrid-only server', () => {
     const server = serverOr('hybrid', (note) => ctx.skip(note));
     const { ok, group } = await restRoundTrip(server);
     expect(ok).toBe(available.rest);
-    // Node cannot say which of the three hybrids a connection used (see negotiatedGroupOf).
-    if (available.rest) expect(group).toBeUndefined();
+    // Exactly the group where this Node names it, exactly nothing where it does not.
+    expect(group).toBe(available.rest ? await nameNodeReports(server, 'hybrid') : undefined);
+  }, 30_000);
+
+  it.each(['p256hybrid', 'p384hybrid'] as const)('REST: a %s-only server is named the same way', async (kind) => {
+    const server = await startPqServer(kind, pki);
+    // The same OpenSSL serves and offers it; the Go helper does not serve these two.
+    expect(server !== undefined).toBe(available.rest && process.env.AXIAM_PQ_TEST_SERVER !== 'go');
+    if (server === undefined) return;
+    try {
+      const { ok, group } = await restRoundTrip(server);
+      expect(ok).toBe(true);
+      expect(group).toBe(await nameNodeReports(server, kind));
+    } finally {
+      await server.close();
+    }
   }, 30_000);
 
   it('gRPC: the call reaches the server iff the query says grpc', async (ctx) => {

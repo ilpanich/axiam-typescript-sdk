@@ -318,8 +318,9 @@ Additive; the released operations send the same requests.
 - Contract 1.75 §27.6.1: a manifest binds one role to one subject on several resources and
   tenant-wide; `plan` reads every assignment, creates before it removes, and carries `tenant_scope`.
 - Contract 1.75 §6.2 rule 7: `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` are offered after
-  `X25519MLKEM768`, on Node with OpenSSL 3.5 or newer. `negotiatedKeyExchangeGroup()` now answers
-  `undefined` for a hybrid connection, because Node cannot say which of the three it used.
+  `X25519MLKEM768`, on Node with OpenSSL 3.5 or newer. `negotiatedKeyExchangeGroup()` names
+  the hybrid where Node does (Node 26). On Node 22, which does not, it now answers `undefined` for a
+  hybrid connection, because it could be any of the three.
 - §6.2 rule 8: `preferStrongestKex` (client options and AMQP `tls`), off by default, puts
   `SecP384r1MLKEM1024` first. A browser has no such setting, because the platform owns TLS.
 

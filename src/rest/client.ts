@@ -180,8 +180,9 @@ export class AxiamClient {
    * CONTRACT.md §6.2 rule 5 — the TLS key-exchange group (`NamedGroup` name,
    * e.g. `"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`) the most recent REST
    * connection of this client negotiated, for diagnostics; `undefined` before
-   * the first HTTPS connection, in a browser, or when the session's agent is
-   * not one this SDK built. Not a secret.
+   * the first HTTPS connection, in a browser, when the session's agent is not
+   * one this SDK built, or when Node does not name the group (Node 22 does not
+   * name the hybrid ones, Node 26 does). Not a secret.
    */
   negotiatedKeyExchangeGroup(): string | undefined {
     return negotiatedGroupFor(this.session.axios);

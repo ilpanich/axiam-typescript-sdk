@@ -93,7 +93,11 @@ describe('§6.2 negotiated group naming (rule 5)', () => {
     expect(negotiatedGroupOf(socket({ type: 'DH', size: 2048 }))).toBe('ffdhe2048');
   });
 
-  it('does not name a hybrid group: Node reports an empty object for all three', () => {
+  it.each(['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024'])('keeps the name Node 26 gives %s', (name) => {
+    expect(negotiatedGroupOf(socket({ type: 'TLSGroup', name }))).toBe(name);
+  });
+
+  it('does not guess a hybrid group: Node 22 reports an empty object for all three', () => {
     expect(negotiatedGroupOf(socket({}))).toBeUndefined();
     expect(negotiatedGroupOf(socket(null, null))).toBeUndefined();
   });

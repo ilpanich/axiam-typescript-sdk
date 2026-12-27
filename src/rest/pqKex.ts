@@ -219,9 +219,10 @@ const OPENSSL_TO_NAMED_GROUP: Record<string, string> = {
  * socket negotiated, or `undefined` when it cannot be established.
  *
  * Node reports the ephemeral key through `getEphemeralKeyInfo()`, which names
- * classical groups (`X25519`, `prime256v1`, ...) but returns an empty object
- * for an ML-KEM hybrid. The SDK offers three of those, so it cannot tell which
- * one an empty report stands for, and answers `undefined`.
+ * classical groups (`X25519`, `prime256v1`, ...) by their OpenSSL names. An
+ * ML-KEM hybrid it names as the contract does (Node 26: `X25519MLKEM768`, ...),
+ * or not at all: Node 22 returns an empty object. The SDK offers three hybrids,
+ * so an empty report does not say which one it is, and the answer is `undefined`.
  *
  * @internal
  */
