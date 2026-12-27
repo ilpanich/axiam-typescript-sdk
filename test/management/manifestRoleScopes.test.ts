@@ -72,7 +72,7 @@ const SUBJECTS = {
 };
 
 /** A tenant holding one subject and `rows` of its assignments, which assign and unassign change. */
-function tenant(kind: keyof typeof SUBJECTS, rows: Row[], refuse: { assign?: number; unassign?: number } = {}) {
+function tenant(kind: keyof typeof SUBJECTS, rows: Row[], refuse: { assign?: number; unassign?: number; unassignBody?: string | null } = {}) {
   const server = mockServer();
   const subject = SUBJECTS[kind];
   const state = { rows: [...rows], log: [] as string[], bodies: [] as Array<Record<string, unknown>> };
@@ -111,7 +111,11 @@ function tenant(kind: keyof typeof SUBJECTS, rows: Row[], refuse: { assign?: num
     http.delete(`${BASE_URL}/api/v1/roles/:id/${subject.path}/:subject`, ({ request }) => {
       const scope = new URL(request.url).searchParams.get('resource_id') ?? undefined;
       state.log.push(`unassign ${scope ?? 'tenant'}`);
-      if (refuse.unassign) return HttpResponse.json({ error: 'refused' }, { status: refuse.unassign });
+      if (refuse.unassignBody !== undefined) return new HttpResponse(refuse.unassignBody, { status: refuse.unassign });
+      if (refuse.unassign) {
+        const error = refuse.unassign === 404 ? 'not_found' : 'refused';
+        return HttpResponse.json({ error }, { status: refuse.unassign });
+      }
       state.rows = state.rows.filter((r) => r.resource_id !== scope);
       return new HttpResponse(null, { status: 204 });
     }),
@@ -292,6 +296,27 @@ describe.each(Object.keys(SUBJECTS) as Array<keyof typeof SUBJECTS>)('404 on una
     expect(state.log).toEqual([`unassign ${A}`, `assign ${A}`]);
     expect(failure(report)).toBeDefined();
     expect(report.steps.at(-1)!.outcome.status).toBe('failed');
+    expect(failure(report)!.message).toContain(
+      'the previous assignment was already gone; the subject holds no such binding',
+    );
+  });
+
+  it.each([
+    ['a gateway page', '<html>default backend - 404</html>'],
+    ['an empty body', null],
+    ['another JSON body', '{"error":"no_route"}'],
+    ['a JSON array', '["not_found"]'],
+  ])('a 404 that is not the server own (%s) fails the step', async (_name, unassignBody) => {
+    const removal = tenant(kind, [{ resource_id: A }, {}], { unassign: 404, unassignBody });
+    const removed = await api().apply(manifest(kind, [on('a')]));
+    expect(removal.log).toEqual(['unassign tenant']);
+    expect(failure(removed)).toBeDefined();
+    expect(isComplete(removed)).toBe(false);
+
+    const update = tenant(kind, [{ resource_id: A, inherit: true }], { unassign: 404, unassignBody });
+    const updated = await api().apply(manifest(kind, [on('a', false)]));
+    expect(update.log).toEqual([`unassign ${A}`]);
+    expect(failure(updated)).toBeDefined();
   });
 
   it('any other error on an unassign is still reported', async () => {

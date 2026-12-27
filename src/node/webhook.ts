@@ -68,7 +68,8 @@ export interface VerifiedWebhookEvent {
   /**
    * The event type. After `v2` it is the signed `X-Axiam-Event` value; after
    * `v1` it is the string member `event` of the (signed) JSON body, or
-   * `undefined`.
+   * `undefined`. AXIAM's user events have no such member, so expect `undefined`
+   * after `v1`; do not read the unsigned header in its place.
    */
   event?: string;
   /**

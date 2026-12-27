@@ -2449,23 +2449,36 @@ try {
 
   // Deduplicate on (this webhook, deliveryId), from a v2 result only.
   const key = signatureVersion === 'v2' ? `orders-webhook:${deliveryId}` : undefined;
-  if (!key || !(await seen.has(key))) {
-    await handle(event);
-    if (key) await seen.add(key, { ttlHours: 24 }); // only after the work succeeded
+  if (key) {
+    // Claim the key in one atomic step (SET key NX EX 60): of two copies, one does the work.
+    const claim = await seen.claim(key, { leaseSeconds: 60 }); // 'claimed' | 'in-progress' | 'done'
+    if (claim === 'done') return res.status(204).end();
+    if (claim === 'in-progress') return res.status(503).end(); // AXIAM sends it again
   }
+  try {
+    await handle(event);
+  } catch (err) {
+    if (key) await seen.release(key); // let the retry do the work
+    throw err;
+  }
+  if (key) await seen.complete(key, { ttlHours: 24 }); // only after the work succeeded
   res.status(204).end();
 } catch (err) {
-  if (err instanceof WebhookVerifyError) {
-    res.status(400).end();   // err.reason is a stable code; err.message never
+  if (!(err instanceof WebhookVerifyError)) throw err; // your own failure: answer 500 and log it
+  res.status(400).end();     // err.reason is a stable code; err.message never
                              // contains the secret or the expected signature
-  }
 }
 ```
 
 **Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryId`, only from a
 result verified with `v2`; keep it at least as long as the webhook retries and never less than
-24 hours; mark it done after the work succeeded. Never key on the signature, `t` or the body. With
-a `v1` result there is no safe key. Give each webhook its own secret.
+24 hours. Claim it atomically before the work (set if absent, with a lease longer than the work
+takes), extend it to 24 hours after the work succeeded, and release it after a failure: a check
+followed later by a mark lets two copies that arrive together both do the work. Never key on the
+signature, `t` or the body. With a `v1` result there is no safe key. Give each webhook its own secret.
+
+**After `v1`, `event` is `undefined` for AXIAM's user events:** their body has no `event` member. Do
+not read the `X-Axiam-Event` header in its place, `v1` does not cover it. Upgrade the server first.
 
 An empty secret rejects every delivery (anyone can compute an HMAC with an empty key), and a
 `tolerance` that is not finite is a `ValidationError`.
@@ -3251,8 +3264,9 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
   subject with no `roles`.
   - Moving a role is a `create` and a `remove`, and the new assignment is made first, so nothing
     both states give is lost in between. If the unassign fails, both remain and the message says
-    which; run `apply` again. A `404` on an unassign means the assignment is already gone: it counts
-    as removed. A direct `roles.unassignFrom*` call still fails with `NotFoundError`.
+    which; run `apply` again. AXIAM's own `404` on an unassign (`error` is `not_found`) means the
+    assignment is already gone: it counts as removed. Any other `404`, a gateway's for example, fails
+    the step. A direct `roles.unassignFrom*` call still fails with `NotFoundError`.
   - A changed `inherit` on one scope is `unassign` then `assign`; a failed re-assign restores the
     previous binding and reports both outcomes as a `'rebind-failed'` step.
     If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role that carries a `deny` grant widens access meanwhile.

@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `manifest.apply` counts that as removed (for a `Remove` and for the first half of an `Update`) and
   goes on; other errors are reported as before. A direct `roles.unassignFrom*` call still fails
   with `NotFoundError`.
+- Only AXIAM's own `404` counts: its body says `"error": "not_found"`. A `404` of a gateway, or one
+  without a body, fails the step. New optional member `NotFoundError.error`.
+- When an `Update` finds the old assignment gone and the new one fails, the message says that the
+  subject holds neither.
 
 ### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
 
@@ -23,8 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result members `signatureVersion` and `deliveryId`; new type `WebhookSignatureVersion`. A header
   with only `v2` is accepted.
 - **Behaviour changes:** `id` is the body's member and not the delivery id; do not deduplicate on
-  it, use `deliveryId` (set after `v2` only; key on webhook plus delivery id, keep at least 24 hours,
-  mark done after the work succeeded). After `v2`, `event` is the signed `X-Axiam-Event` value. `t`
+  it, use `deliveryId` (set after `v2` only; key on webhook plus delivery id, claim it atomically with
+  a short lease before the work, extend it to at least 24 hours after success). After `v2`, `event`
+  is the signed `X-Axiam-Event` value. After `v1` it is the body's `event` member, which AXIAM's user
+  events do not have: expect `undefined`, and do not use the header in its place. `t`
   must be digits only, and a stale delivery is now reported as stale before its signature is checked.
 - Upgrade order: the server, then the SDK, pass the two headers, then switch `requireV2` on.
 

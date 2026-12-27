@@ -904,22 +904,12 @@ export class ManifestApi {
         // the next planned step would blindly build on a subject whose
         // binding is not in the state the plan assumed (restored to the
         // OLD shape, or — if the restore itself failed too — in neither).
-        if (outcome.status === 'rebind-failed') {
+        if (outcome.status === 'rebind-failed' || outcome.status === 'failed') {
           stopped = true;
         }
       } catch (err) {
         stopped = true;
-        // §27.6.2 item 5: a `409` is that action's failure and exposes its
-        // `reason_code`, so a caller branches on it rather than on `message`.
-        const reasonCode = err instanceof ConflictError ? err.reasonCode : undefined;
-        out.push({
-          action,
-          outcome: {
-            status: 'failed',
-            message: failureMessage(step, err),
-            ...(reasonCode === undefined ? {} : { reasonCode }),
-          },
-        });
+        out.push({ action, outcome: failedOutcome(step, err) });
       }
     }
     return { steps: out };
@@ -1111,18 +1101,18 @@ export class ManifestApi {
   }
 
   /**
-   * {@link #unassign} for `apply` (contract 1.75, S2-R6): a `404` says the
-   * subject no longer holds what the plan wanted gone, so it counts as done and
-   * yields `false`. Every other error is thrown. The `404` body names no more
-   * than `not_found`, so an unknown role or subject cannot be told apart from
-   * an assignment already removed; either way there is nothing left to remove.
+   * {@link #unassign} for `apply` (contract 1.75, S2-R6): AXIAM's own `404`
+   * (`error` is `not_found`) says the subject no longer holds what the plan
+   * wanted gone, so it counts as done and yields `false`. Every other error is
+   * thrown, a `404` of something in front of the server included. An unknown
+   * role or subject answers `not_found` too; there is nothing to remove then.
    */
   async #unassignForPlan(...args: [BindingSubjectKind, string, string, string | undefined]): Promise<boolean> {
     try {
       await this.#unassign(...args);
       return true;
     } catch (err) {
-      if (err instanceof NotFoundError) return false;
+      if (err instanceof NotFoundError && err.error === 'not_found') return false;
       throw err;
     }
   }
@@ -1182,7 +1172,9 @@ export class ManifestApi {
       return { status: 'updated' };
     } catch (err) {
       // Nothing was removed by this run, so there is nothing to restore.
-      if (!removed) throw err;
+      if (!removed) {
+        return failedOutcome(step, err, '; the previous assignment was already gone; the subject holds no such binding');
+      }
       const message = err instanceof Error ? err.message : String(err);
       try {
         await this.#assignExplicit(
@@ -1204,6 +1196,19 @@ export class ManifestApi {
       }
     }
   }
+}
+
+/**
+ * §27.6.2 item 5: a `409` is that action's failure and exposes its
+ * `reason_code`, so a caller branches on it rather than on `message`.
+ */
+function failedOutcome(step: Step, err: unknown, more = ''): StepOutcome {
+  const reasonCode = err instanceof ConflictError ? err.reasonCode : undefined;
+  return {
+    status: 'failed',
+    message: `${failureMessage(step, err)}${more}`,
+    ...(reasonCode === undefined ? {} : { reasonCode }),
+  };
 }
 
 /**

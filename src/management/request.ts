@@ -166,6 +166,7 @@ function mapManagementError(operation: string, err: unknown): unknown {
     return new NotFoundError(
       operation,
       `${operation}: not found (or not visible to this tenant)${detail}`,
+      errorCodeOf(body),
     );
   }
   if (status === 409) {
@@ -190,6 +191,12 @@ function mapManagementError(operation: string, err: unknown): unknown {
   // The body rides along so a `403` surfaces the `action` and `resource_id` the
   // server named (§2's SDK-Q02 members; §36.3 rule 1) on the `AuthzError`.
   return mapHttpStatusToError(status, `${operation}${detail}`, { cause: err, body });
+}
+
+/** The `error` member of a JSON object body. */
+function errorCodeOf(body: unknown): string | undefined {
+  const code = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+  return typeof code === 'string' ? code : undefined;
 }
 
 function describe(body: unknown): string {

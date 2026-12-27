@@ -32,11 +32,18 @@ export interface FieldError {
 export class NotFoundError extends AuthzError {
   /** The registry operation that found nothing, e.g. `"users.get"`. */
   readonly operation: string;
+  /**
+   * The body's `error` code. AXIAM's own `404` says `not_found`; `undefined`
+   * when the body is not a JSON object with that member, for example the `404`
+   * of a gateway that has no such route.
+   */
+  readonly error?: string;
 
-  constructor(operation: string, message: string) {
+  constructor(operation: string, message: string, error?: string) {
     super(message);
     this.name = 'NotFoundError';
     this.operation = operation;
+    this.error = error;
     Object.setPrototypeOf(this, NotFoundError.prototype);
   }
 }
