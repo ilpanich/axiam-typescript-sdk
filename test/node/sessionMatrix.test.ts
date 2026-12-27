@@ -1036,7 +1036,61 @@ async function nextCall(c: AxiamClient) {
   return seen.at(-1)!.headers;
 }
 
+// -- a sign-in request carries nothing of the session before it (§9 rule 10) --------------------
+
+const deviceToken = (c: AxiamClient) =>
+  c.session.changeCredentials(async (signIn) => c.session.adoptBearer(signIn, new Sensitive('device-token')));
+
+describe.each(SIGN_INS)('the request of a sign-in: %s', (_name, run) => {
+  it.each([
+    ['a password login', async () => undefined],
+    ['an adopted client-credentials token', (c: AxiamClient) => (script('/oauth2/token', ccToken), adopt(c))],
+    ['an adopted device token', deviceToken],
+  ])('after %s it carries no credential of the earlier session', async (_before, change) => {
+    const c = await signedIn();
+    await change(c);
+    seen = [];
+    await run(c);
+
+    const headers = seen.find((r) => SIGN_IN_PATHS.includes(r.path))!.headers;
+    expect(headers.authorization).toBeUndefined();
+    expect(headers.cookie ?? '').not.toMatch(/axiam_(access|refresh|csrf)=/);
+    expect(headers['x-csrf-token']).toBeUndefined();
+  });
+});
+
+it('a sign-in still carries the federation binding cookie', async () => {
+  const c = await signedIn();
+  script('/api/v1/auth/federation/oauth2/start', (res) =>
+    send(res, 200, { authorization_url: 'https://idp.example.test/', state: 's' }, {
+      'set-cookie': 'axiam_fed_bind=bound; HttpOnly; SameSite=Strict; Path=/',
+    }),
+  );
+  await oidc(c).ssoStartOauth2({ federationConfigId: 'f', redirectUri: 'https://app.example.test/cb' });
+  seen = [];
+  await oidc(c).ssoCompleteOauth2({ state: 's', code: 'c' });
+  expect(seen[0].headers.cookie).toBe('axiam_fed_bind=bound');
+});
+
 describe('adopting a bearer credential', () => {
+  it.each([
+    ['logout', (c: AxiamClient) => settle(c.logout())],
+    ['close', async (c: AxiamClient) => c.close()],
+    ['a later login', (c: AxiamClient) => c.login('b@example.test', 'pw')],
+  ])('a device token goes out alone, and no more after %s', async (_end, end) => {
+    const c = await signedIn();
+    await deviceToken(c);
+    const headers = await nextCall(c);
+    expect(headers.authorization).toBe('Bearer device-token');
+    expect(headers.cookie ?? '').not.toContain('axiam_');
+    expect(headers['x-csrf-token']).toBeUndefined();
+
+    seen = [];
+    await end(c);
+    await settle(c.users.list());
+    expect(seen.map((r) => r.headers.authorization).filter(Boolean)).toEqual([]);
+  });
+
   it('leaves nothing of the earlier session beside it', async () => {
     const c = await signedIn();
     script('/oauth2/token', ccToken);
@@ -1117,6 +1171,19 @@ describe.each(SIGN_INS)('order of sign-ins: %s', (_name, run) => {
 });
 
 describe('order of sign-ins', () => {
+  it('a challenge that arrives after a later login was adopted changes nothing', async () => {
+    const c = client();
+    script('/api/v1/auth/login', 'hold');
+    const outcome = settle(c.login('a@example.test', 'pw'));
+    const answer = await arrived('/api/v1/auth/login');
+    nextUser = ['b'];
+    await c.login('b@example.test', 'pw');
+    answer((res) => send(res, 202, { mfa_required: true, challenge_token: 'late', available_methods: ['totp'] }));
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    await assertHolds(c, 'b');
+  });
+
   it('an adoption overtaken by a later login changes nothing', async () => {
     const c = client();
     script('/oauth2/token', 'hold');

@@ -181,6 +181,7 @@ export async function login(
       client.session.signInConfig(signIn, 'user'),
     );
     if (response.status === 202) {
+      client.session.requireLive(signIn);
       return mfaRequiredToResult(response.data as MfaRequiredResponseWire);
     }
     client.session.requireLive(signIn);
@@ -197,7 +198,10 @@ export async function login(
     // interceptor pre-maps only 401 on a SKIP_REFRESH url, so an
     // `mfa_setup_required` 403 still arrives here as a raw AxiosError.
     const setup = mfaSetupRequired(err);
-    if (setup) return setup;
+    if (setup) {
+      client.session.requireLive(signIn);
+      return setup;
+    }
 
     // Already an SDK error: the response interceptor mapped it. LOGIN_PATH is
     // a SKIP_REFRESH url, so a 401 here has ALREADY become an AuthError

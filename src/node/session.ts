@@ -162,9 +162,9 @@ export class NodeSession extends SharedSession {
     return new URL(`${this.baseUrl.replace(/\/+$/, '')}${path}`).toString();
   }
 
-  /** The URL a response's cookies are scoped by. */
-  #urlOf(response: AxiosResponse): string {
-    const url = response.config.url ?? '';
+  /** The URL a request's or response's cookies are scoped by. */
+  #urlOf(config: AxiosRequestConfig): string {
+    const url = config.url ?? '';
     return /^https?:\/\//i.test(url) ? url : this.#url(url);
   }
 
@@ -181,13 +181,28 @@ export class NodeSession extends SharedSession {
   override storeResponseCookies(epoch: number, response: AxiosResponse): void {
     const setCookie = response.headers['set-cookie'];
     if (!setCookie || epoch !== this.credentialEpoch || this.closed) return;
-    this.#store(this.#jar, setCookie, this.#urlOf(response));
+    this.#store(this.#jar, setCookie, this.#urlOf(response.config));
     const csrf = this.#cookie(this.#jar, this.baseUrl, CSRF_COOKIE);
     if (csrf !== undefined) this.csrfToken = csrf;
   }
 
+  override get ownsCookies(): boolean {
+    return true;
+  }
+
+  override withholdSession(config: AxiosRequestConfig): void {
+    // A sign-in that already chose the jar-free agents sends no cookie at all.
+    if (this.isForeignHost(config.url) || config.httpsAgent !== this.axios.defaults.httpsAgent) return;
+    const cookies = this.#jar
+      .getCookiesSync(this.#urlOf(config))
+      .filter((c) => !isSessionCookie(c.key))
+      .map((c) => c.cookieString());
+    Object.assign(config, this.noCredentialsConfig());
+    if (cookies.length > 0) config.headers = Object.assign(config.headers ?? {}, { Cookie: cookies.join('; ') });
+  }
+
   protected override adoptCookies(response: AxiosResponse): void {
-    const url = this.#urlOf(response);
+    const url = this.#urlOf(response.config);
     const setCookie = response.headers['set-cookie'] ?? [];
     const received = createJar();
     this.#store(received, setCookie, url);
@@ -199,7 +214,7 @@ export class NodeSession extends SharedSession {
     // One session is replaced by another: nothing of the previous one's cookies stays.
     for (const cookie of this.#jar.serializeSync()?.cookies ?? []) {
       const name = cookie.key as string;
-      if (name === ACCESS_COOKIE || name === REFRESH_COOKIE || name === CSRF_COOKIE) {
+      if (isSessionCookie(name)) {
         this.#jar.store.removeCookie(cookie.domain as string, cookie.path as string, name, () => undefined);
       }
     }
@@ -302,6 +317,9 @@ export class NodeSession extends SharedSession {
     this.csrfToken = await extractCookieValue(this.#jar, this.baseUrl, CSRF_COOKIE);
   }
 }
+
+const isSessionCookie = (name: string): boolean =>
+  name === ACCESS_COOKIE || name === REFRESH_COOKIE || name === CSRF_COOKIE;
 
 /** `jar` for a cookie agent that must not store by itself. */
 function sendingOnly(jar: CookieJar): CookieJar {

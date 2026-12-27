@@ -397,6 +397,20 @@ export class SharedSession {
       : {};
   }
 
+  /** Whether the SDK, not a browser, decides which cookies a request carries. @internal */
+  get ownsCookies(): boolean {
+    return false;
+  }
+
+  /**
+   * Keep the previous session's cookies off a sign-in request (§9 rule 10). A browser sends its
+   * own, which the server ignores at sign-in; `NodeSession` overrides it.
+   * @internal
+   */
+  withholdSession(config: AxiosRequestConfig): void {
+    void config;
+  }
+
   /** The config of a request that completes a sign-in; `needs` names a member its body has. @internal */
   signInConfig(signIn: SignIn, needs: string): AxiosRequestConfig {
     return { axiamSignIn: { ...signIn, needs }, ...this.deadlineConfig() } as AxiosRequestConfig;

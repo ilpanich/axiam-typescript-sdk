@@ -109,7 +109,8 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
 export function installCsrfInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
   axiosInstance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     // Host-isolation (3A): never echo the CSRF token to an off-origin host.
-    if (session.isForeignHost(config.url) || (config as RetryableRequestConfig).axiamDetached) {
+    const marks = config as RetryableRequestConfig;
+    if (session.isForeignHost(config.url) || marks.axiamDetached) {
       return config;
     }
     // CONTRACT.md §6.1 rule 11, §12.1 rule 3, §14.6 (contract 1.63): no
@@ -123,7 +124,8 @@ export function installCsrfInterceptor(axiosInstance: AxiosInstance, session: Sh
     const csrfToken =
       typeof document !== 'undefined' ? csrfHeaderForMethod(method, cookieString) : csrfHeaderForMethod(method, session.csrfToken ? `axiam_csrf=${session.csrfToken}` : '');
 
-    if (csrfToken) {
+    // §9 rule 10: a sign-in carries nothing of the previous session.
+    if (csrfToken && !(marks.axiamSignIn && session.ownsCookies)) {
       config.headers = config.headers ?? {};
       config.headers['X-CSRF-Token'] = csrfToken;
     }
@@ -268,6 +270,7 @@ export function installDeviceTokenInterceptor(axiosInstance: AxiosInstance, sess
     // A sign-in and a logout choose their own credentials.
     const marks = config as RetryableRequestConfig;
     if (marks.axiamSignIn || marks.axiamDetached) {
+      if (marks.axiamSignIn) session.withholdSession(config);
       return config;
     }
     const deviceToken = session.deviceAccessToken ?? session.clientAccessToken;

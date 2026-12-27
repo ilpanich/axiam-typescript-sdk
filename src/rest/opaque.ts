@@ -235,7 +235,10 @@ export async function loginOpaque(
     // §25.2 rule 1 — this endpoint answers the same `403 mfa_setup_required`
     // as `POST /api/v1/auth/login`, and it is the same outcome here.
     const setup = mfaSetupRequired(err);
-    if (setup) return setup;
+    if (setup) {
+      client.session.requireLive(signIn);
+      return setup;
+    }
 
     const status = axiosStatus(err);
     if (status !== undefined) {
@@ -245,6 +248,7 @@ export async function loginOpaque(
   }
 
   if (response.status === 202) {
+    client.session.requireLive(signIn);
     const wire = response.data as MfaRequiredResponseWire;
     return {
       status: 'mfa_required',
