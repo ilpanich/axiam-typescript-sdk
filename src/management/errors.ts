@@ -11,6 +11,7 @@
  * working, and a caller who needs the distinction narrows further.
  */
 
+import { entryClass } from '../core/entryClass.js';
 import { AuthzError, NetworkError, type AuthzErrorDetails } from '../core/errors.js';
 
 /** One field-level complaint inside a {@link ValidationError}. */
@@ -40,6 +41,7 @@ export class NotFoundError extends AuthzError {
     Object.setPrototypeOf(this, NotFoundError.prototype);
   }
 }
+entryClass(NotFoundError, 'NotFoundError');
 
 /**
  * HTTP 409 — a uniqueness or state conflict, such as a role name already taken.
@@ -73,6 +75,7 @@ export class ConflictError extends AuthzError {
     Object.setPrototypeOf(this, ConflictError.prototype);
   }
 }
+entryClass(ConflictError, 'ConflictError');
 
 /**
  * HTTP 400/422 — the request was rejected.
@@ -101,6 +104,7 @@ export class ValidationError extends NetworkError {
     Object.setPrototypeOf(this, ValidationError.prototype);
   }
 }
+entryClass(ValidationError, 'ValidationError');
 
 /**
  * Pull field-level detail out of an error body, on a best-effort basis.

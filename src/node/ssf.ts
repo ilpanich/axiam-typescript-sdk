@@ -22,6 +22,7 @@
 
 import { createPublicKey, verify as verifySignature, type KeyObject } from 'node:crypto';
 import type { AxiosResponse } from 'axios';
+import { entryClass } from '../core/entryClass.js';
 import { hasValidTimeClaims } from '../core/guardPolicy.js';
 import { AuthError, AxiamError, mapHttpStatusToError, NetworkError } from '../core/index.js';
 import type { SsfUnjudgedCategory } from '../core/telemetry.js';
@@ -151,6 +152,7 @@ export class SetRefusedError extends AuthError {
     Object.setPrototypeOf(this, SetRefusedError.prototype);
   }
 }
+entryClass(SetRefusedError, 'SetRefusedError');
 
 /**
  * Remembers the `jti`s already accepted, for step 9.

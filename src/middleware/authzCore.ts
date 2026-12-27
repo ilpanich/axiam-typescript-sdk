@@ -12,6 +12,7 @@
 // without ever reaching this module.
 
 import { AuthzError, NetworkError, type Sensitive } from '../core/index.js';
+import { entryClass } from '../core/entryClass.js';
 import { permissionsCover, type AxiamPermission } from '../core/guardPolicy.js';
 import type { AccessCheck, AccessDecision } from '../rest/types.js';
 import type { AxiamIdentity, VerifiableSession } from './verifyCore.js';
@@ -75,6 +76,7 @@ export class ResourceResolutionError extends Error {
     Object.setPrototypeOf(this, ResourceResolutionError.prototype);
   }
 }
+entryClass(ResourceResolutionError, 'ResourceResolutionError');
 
 /**
  * Resolve the resource id from `req` per `spec`'s precedence (§11.2.3).

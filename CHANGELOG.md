@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: errors and `Sensitive` values between entries
+
+Each entry of the package has its own copy of the classes, so `instanceof` failed for an object of
+another entry. It now holds for the SDK's error classes and `Sensitive`, in every entry and between
+`import` and `require`. No request that should be refused was let through. What changes:
+
+- **Guards** (`/middleware`, `/nestjs`) with a client of `axiam-sdk` or `axiam-sdk/node`: a check that
+  the server refuses with `403` is answered `403 authorization_denied` as documented, not
+  `503 authz_unavailable`. The `503` of a transport failure now carries the error's message.
+- **`oidcLoginHandlers`** with an `OidcClient` of `axiam-sdk/node`: `503` when the token endpoint is
+  not available, not `401`; the `401` of a refused exchange now carries the reason. With one of
+  `/middleware` over a session of another entry, a refused client is `401`, not `503`.
+- **An `OidcClient` over a session of another entry** throws `OAuthProtocolError` for a `401` of the
+  token endpoint, not `NetworkError`.
+- **A `Sensitive` of another entry** is accepted as the nonce of a provider link, the key of
+  `CibaRequestSigner`, the `clientNotificationToken` and the expected token of a ping. The nonce was
+  left out of the request, the others were refused.
+- `axiam-sdk/node` exports the error classes.
+
 ### Fixed: `require('axiam-sdk')` and the types of ES module projects
 
 - **`require` of every entry works.** The CommonJS build was in `.js` files, which Node reads as ES

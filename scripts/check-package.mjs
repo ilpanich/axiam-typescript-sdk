@@ -5,8 +5,8 @@
 // peers, and checks every key of its `exports` map:
 //
 //  - `require` and `import` give the same names, and at least one;
-//  - a class exported by two entries is one class, or two, in both formats alike;
-//  - a client works through `require`, and its error is an `instanceof` the error class;
+//  - clients, errors and `Sensitive` values of one entry work with the others, `instanceof`
+//    included (check-package-entries.mjs);
 //  - strict TypeScript finds real types for each of those names, from a `.mts`, a `.cts` and a
 //    bundler project.
 //
@@ -17,11 +17,11 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { crossEntryCases } from './check-package-entries.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Types a TypeScript consumer of these peers installs beside them. */
@@ -99,8 +99,7 @@ async function check() {
     entries.push({ id, cjs, esm, names });
   }
 
-  compareClasses(entries);
-  await runClient(require).catch((error) => fail(`a client through require: ${firstLine(error)}`));
+  await checkCrossEntries(load, require);
   checkTypes(entries);
 }
 
@@ -116,56 +115,23 @@ function difference(left, right) {
   return left.filter((name) => !right.includes(name));
 }
 
-/** Each entry is bundled by itself, so a class may exist once per entry. Both formats must agree. */
-function compareClasses(entries) {
-  const copies = new Set();
-  for (const [index, a] of entries.entries()) {
-    for (const b of entries.slice(index + 1)) {
-      for (const name of a.names.filter((shared) => b.names.includes(shared))) {
-        if (!/^class\b/.test(String(a.esm[name]))) continue;
-        if (!(name in a.cjs) || !(name in b.cjs)) continue; // reported above
-        const oneInEsm = a.esm[name] === b.esm[name];
-        if (oneInEsm !== (a.cjs[name] === b.cjs[name])) {
-          fail(`${name} of ${a.id} and ${b.id}: one class in one format and two in the other`);
-        }
-        if (!oneInEsm) copies.add(name);
-      }
+/** The cases of check-package-entries.mjs, with the entries that meet from one format and from both. */
+async function checkCrossEntries(load, require) {
+  const viaRequire = async (id) => require(id);
+  for (const [formats, clients, guards] of [
+    ['import', load, load],
+    ['require', viaRequire, viaRequire],
+    ['import and require', load, viaRequire],
+    ['require and import', viaRequire, load],
+  ]) {
+    try {
+      const cases = await crossEntryCases(clients, guards);
+      const wrong = cases.filter(({ got, want }) => got !== want);
+      for (const { name, got, want } of wrong) fail(`${formats}: ${name}\n  got  ${got}\n  want ${want}`);
+      console.log(`${formats}: ${cases.length - wrong.length} of ${cases.length} cross-entry cases`);
+    } catch (error) {
+      fail(`${formats}: ${firstLine(error)}`);
     }
-  }
-  if (copies.size > 0) {
-    console.log(`note: a separate class in each entry, in both formats: ${[...copies].sort().join(', ')}`);
-  }
-}
-
-async function runClient(require) {
-  const server = createServer((_request, response) => {
-    response.writeHead(401, { 'content-type': 'application/json' });
-    response.end('{"error":"authentication_failed","message":"no"}');
-  });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  try {
-    const options = { baseUrl: `http://127.0.0.1:${server.address().port}`, orgSlug: 'acme', tenantSlug: 'main' };
-    const main = require('axiam-sdk');
-    const node = require('axiam-sdk/node');
-    const clients = [
-      ['axiam-sdk', new main.AxiamClient(options), main],
-      ['axiam-sdk/node', node.createNodeClient(options), node],
-    ];
-    for (const [id, client, entry] of clients) {
-      const error = await client.login('ada@example.com', 'not-a-password').then(
-        () => undefined,
-        (reason) => reason,
-      );
-      if (error?.name !== 'AuthError') fail(`${id}: a 401 through require gave ${error?.name}: ${error?.message}`);
-      else if (entry.AuthError && !(error instanceof entry.AuthError)) {
-        fail(`${id}: its error is not an instanceof its own AuthError`);
-      }
-      if (id !== 'axiam-sdk') {
-        console.log(`note: an error of ${id} instanceof AuthError of axiam-sdk: ${error instanceof main.AuthError}`);
-      }
-    }
-  } finally {
-    server.close();
   }
 }
 

@@ -21,6 +21,7 @@
  * login time.
  */
 
+import { entryClass } from './entryClass.js';
 import { NetworkError } from './errors.js';
 
 type OpaqueModule = typeof import('@axiam/opaque-wasm');
@@ -184,6 +185,7 @@ export class OpaqueUnavailableError extends NetworkError {
     Object.setPrototypeOf(this, OpaqueUnavailableError.prototype);
   }
 }
+entryClass(OpaqueUnavailableError, 'OpaqueUnavailableError');
 
 async function requireModule(): Promise<OpaqueModule> {
   const mod = await loadModule();

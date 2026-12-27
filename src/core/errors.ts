@@ -15,6 +15,7 @@
 // transpiled CJS+ESM outputs (a well-known TS-to-ES5/ES2022-target caveat
 // when extending built-ins like Error).
 
+import { entryClass } from './entryClass.js';
 import type { Sensitive } from './sensitive.js';
 
 /**
@@ -31,6 +32,7 @@ export abstract class AxiamError extends Error {
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
+entryClass(AxiamError, 'AxiamError');
 
 /**
  * Authentication failure (CONTRACT.md §2): wrong credentials, an expired
@@ -62,6 +64,7 @@ export class AuthError extends AxiamError {
     Object.setPrototypeOf(this, AuthError.prototype);
   }
 }
+entryClass(AuthError, 'AuthError');
 
 /**
  * The seven stable reason codes CONTRACT.md §12.3 rule 3 defines for
@@ -131,6 +134,7 @@ export class OAuthProtocolError extends AuthError {
     Object.setPrototypeOf(this, OAuthProtocolError.prototype);
   }
 }
+entryClass(OAuthProtocolError, 'OAuthProtocolError');
 
 /** What an error body may say beside its status, for {@link AuthzError}. */
 export interface AuthzErrorDetails {
@@ -186,6 +190,7 @@ export class AuthzError extends AxiamError {
     Object.setPrototypeOf(this, AuthzError.prototype);
   }
 }
+entryClass(AuthzError, 'AuthzError');
 
 /**
  * Transport-level failure (CONTRACT.md §2): connection refused, timeout, TLS
@@ -208,3 +213,4 @@ export class NetworkError extends AxiamError {
     Object.setPrototypeOf(this, NetworkError.prototype);
   }
 }
+entryClass(NetworkError, 'NetworkError');

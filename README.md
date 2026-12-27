@@ -561,8 +561,12 @@ Every entry works with `import` and with `require('axiam-sdk')`, and has types f
 entries depend on packages that are ES modules only. Up to 1.7.1 `require` gave an empty object or an
 error, and ES module projects got no types.
 
-Each entry carries its own copy of the classes. An error of a client made with `createNodeClient` of
-`axiam-sdk/node` is not an `instanceof` the `AuthError` of `axiam-sdk`; compare `error.name` there.
+`instanceof` works across entries, for the error classes and `Sensitive`: an error of a client made
+with `createNodeClient` of `axiam-sdk/node` is an `instanceof` the `AuthError` of `axiam-sdk`, and
+`/node` exports the error classes too. Up to 1.7.1 it was not. One thing does not cross entries: the
+TLS settings of a session. With `customCa` or `clientCert`, take `createOidcClient` from the entry that
+made the session (`axiam-sdk/node`), or its key set request does not trust your CA and every login is
+refused.
 
 ## Supported Node versions
 

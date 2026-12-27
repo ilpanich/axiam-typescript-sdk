@@ -10,6 +10,8 @@
 //
 // The raw value is reachable only via `expose()`, documented @internal.
 
+import { entryClass } from './entryClass.js';
+
 export const REDACTED = '[SENSITIVE]';
 
 const NODE_INSPECT_CUSTOM = Symbol.for('nodejs.util.inspect.custom');
@@ -65,3 +67,4 @@ export class Sensitive<T> {
     return REDACTED;
   }
 }
+entryClass(Sensitive, 'Sensitive');
