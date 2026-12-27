@@ -14,8 +14,13 @@ async function load() {
   const { OpaqueUnavailableError } = await import('../../src/core/opaque.js');
   const { SetRefusedError } = await import('../../src/node/ssf.js');
   const { ResourceResolutionError } = await import('../../src/middleware/authzCore.js');
+  const { WebhookVerifyError } = await import('../../src/node/webhook.js');
+  const { AuthzRequesterClosedError } = await import('../../src/amqp/authzRequester.js');
   const { Sensitive } = await import('../../src/core/sensitive.js');
-  return { ...errors, ...management, OpaqueUnavailableError, SetRefusedError, ResourceResolutionError, Sensitive };
+  return {
+    ...errors, ...management, OpaqueUnavailableError, SetRefusedError, ResourceResolutionError, WebhookVerifyError,
+    AuthzRequesterClosedError, Sensitive,
+  };
 }
 
 /** Each class with an instance of it and the SDK classes it extends. */
@@ -31,13 +36,16 @@ function instances(sdk: Copy): Record<string, [object, string[]]> {
     ValidationError: [new sdk.ValidationError('op', 400, 'm', []), ['NetworkError', 'AxiamError']],
     OpaqueUnavailableError: [new sdk.OpaqueUnavailableError(), ['NetworkError', 'AxiamError']],
     ResourceResolutionError: [new sdk.ResourceResolutionError('m'), []],
+    WebhookVerifyError: [new sdk.WebhookVerifyError('malformed_header', 'm'), []],
+    AuthzRequesterClosedError: [new sdk.AuthzRequesterClosedError(), []],
     Sensitive: [new sdk.Sensitive('v'), []],
   };
 }
 
 const CLASSES = [
   'AxiamError', 'AuthError', 'OAuthProtocolError', 'SetRefusedError', 'AuthzError', 'NotFoundError', 'ConflictError',
-  'NetworkError', 'ValidationError', 'OpaqueUnavailableError', 'ResourceResolutionError', 'Sensitive',
+  'NetworkError', 'ValidationError', 'OpaqueUnavailableError', 'ResourceResolutionError', 'WebhookVerifyError',
+  'AuthzRequesterClosedError', 'Sensitive',
 ] as const;
 
 describe('instanceof across copies of the SDK', () => {

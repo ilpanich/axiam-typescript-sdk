@@ -214,7 +214,7 @@ async function verifierCases(node, middleware, api) {
   const session = guardSession({ jwksVerifier: verifier });
   const headers = { authorization: `Bearer ${token}` };
   const got = await expressAnswer(middleware.axiamMiddleware(session), { headers });
-  return [{ name: 'express, verifier of axiam-sdk/node, a refused token', got, want: got.replace(/: .*/, `: ${error.message}`).replace(/^\d+/, '401') }];
+  return [{ name: 'express, verifier of axiam-sdk/node, a refused token', got, want: `401 authentication_failed: ${error.message}` }];
 }
 
 // --- the application's own catch ------------------------------------------------

@@ -17,6 +17,7 @@
 // README for the worked receiver example.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { entryClass } from '../core/entryClass.js';
 import { assertFiniteOption } from '../core/guardPolicy.js';
 import { Sensitive } from '../core/sensitive.js';
 
@@ -60,6 +61,7 @@ export class WebhookVerifyError extends Error {
     Object.setPrototypeOf(this, WebhookVerifyError.prototype);
   }
 }
+entryClass(WebhookVerifyError, 'WebhookVerifyError');
 
 /** The verified event returned by {@link verifyWebhook} on success. */
 export interface VerifiedWebhookEvent {

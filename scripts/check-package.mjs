@@ -141,6 +141,7 @@ function checkTypes(entries) {
     'type IsAny<T> = 0 extends 1 & T ? true : false;',
     ...entries.flatMap(({ names }, index) => [
       `const any${index}: IsAny<typeof m${index}> = false;`,
+      ...names.map((name) => `export const any${index}_${name}: IsAny<typeof m${index}.${name}> = false;`),
       `export const used${index} = [any${index}, ${names.map((name) => `m${index}.${name}`).join(', ')}];`,
     ]),
     '',

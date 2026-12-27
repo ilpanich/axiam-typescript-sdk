@@ -15,6 +15,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import amqp from 'amqplib';
 import type { ConsumeMessage } from 'amqplib';
+import { entryClass } from '../core/entryClass.js';
 import { NetworkError, type Sensitive } from '../core/index.js';
 import { AuthzResponseVerifier, type AuthzResponseVerifierOptions } from './authzResponse.js';
 import type { ConsumeLogger } from './consumer.js';
@@ -59,6 +60,7 @@ export class AuthzRequesterClosedError extends Error {
     this.name = 'AuthzRequesterClosedError';
   }
 }
+entryClass(AuthzRequesterClosedError, 'AuthzRequesterClosedError');
 
 /** A verified answer to one `AuthzRequest`. */
 export interface AuthzDecision {
