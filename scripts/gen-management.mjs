@@ -244,6 +244,10 @@ const NEVER_NULL_MEMBERS = {
 // function in the hand-written `src/management/checks.ts` taking the body.
 const PRECHECKS = {
   'saml.parse_sp_metadata': 'assertParseSpMetadataExactlyOne',
+  // §5.2.3 rule 1: an empty list the caller passed is refused, never dropped.
+  'roles.assign_to_user': 'assertUserTenantScopeNotEmpty',
+  'roles.assign_to_group': 'assertGroupTenantScopeNotEmpty',
+  'roles.assign_to_service_account': 'assertServiceAccountTenantScopeNotEmpty',
 };
 
 // CONTRACT §27.16 (d), §5.2 rule 4 (contract 1.74): operations whose registry
@@ -663,19 +667,9 @@ import { NetworkError } from '../core/errors.js';
 /**
  * Drops a \`tenant_scope\` that names no tenants.
  *
- * CONTRACT.md §5.2.3 rule 1: the server refuses \`tenant_scope: []\` with
- * \`400\`. An assignment reaching no tenant contributes nothing anywhere, so it
- * is a grant that does not exist rather than a restriction, and the server
- * declines to guess which was meant.
- *
- * \`JSON.stringify\` already drops \`undefined\`, so the absent case needs no
- * help. \`[]\` is the one that does: the natural way to build the field is to
- * collect into an array and pass it, which yields \`[]\` for "no tenants named"
- * and would put the refused shape on the wire. Both spellings of absent
- * therefore travel the same way — by not appearing.
- *
- * Returns the body unchanged when there is nothing to drop, so the common
- * path allocates nothing.
+ * @deprecated No generated operation calls this any more: CONTRACT.md §5.2.3 rule 1 has an
+ * empty list the caller passed refused (\`assignTo*\` throws \`ValidationError\`), because
+ * leaving the member out assigns the role for every tenant. Do not use it on a body you send.
  */
 export function omitEmptyTenantScope<T>(body: T): T {
   if (
@@ -1395,13 +1389,6 @@ function emitOperation(namespace, opname, op, secrets) {
     const schema = op.request_schema;
     args.push(`body: models.${pascal(schema)}`);
     bodyExpr = secrets.has(schema) ? `models.${camel(pascal(schema))}ToWire(body)` : 'body';
-    // CONTRACT.md §5.2.3 rule 1 — see `omitEmptyTenantScope`. Applied at the
-    // call site rather than inside `sendManagement` so it is visible in the
-    // generated code that a body is being normalised, and so it costs nothing
-    // on the operations that have no such field.
-    if (SCHEMAS[schema]?.properties?.tenant_scope) {
-      bodyExpr = `models.omitEmptyTenantScope(${bodyExpr})`;
-    }
     // Contract 1.62 item (f) — see NEVER_NULL_MEMBERS.
     if (NEVER_NULL_MEMBERS[schema]) {
       bodyExpr = `models.omitNullMembers(${bodyExpr}, ${JSON.stringify(NEVER_NULL_MEMBERS[schema])})`;

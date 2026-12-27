@@ -14,6 +14,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import * as checks from '../checks.js';
 
 /**
  * The `roles` namespace handle.
@@ -134,12 +135,13 @@ export class RolesApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async assignToUser(roleId: string, body: models.AssignRoleToUserRequest): Promise<void> {
+    checks.assertUserTenantScopeNotEmpty(body);
     await sendManagement<void>(this.#client, {
       operation: 'roles.assign_to_user',
       method: 'POST',
       pathTemplate: '/api/v1/roles/{role_id}/users',
       path: `/api/v1/roles/${encodeURIComponent(roleId)}/users`,
-      body: models.omitEmptyTenantScope(body),
+      body: body,
     });
   }
 
@@ -177,12 +179,13 @@ export class RolesApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async assignToGroup(roleId: string, body: models.AssignRoleToGroupRequest): Promise<void> {
+    checks.assertGroupTenantScopeNotEmpty(body);
     await sendManagement<void>(this.#client, {
       operation: 'roles.assign_to_group',
       method: 'POST',
       pathTemplate: '/api/v1/roles/{role_id}/groups',
       path: `/api/v1/roles/${encodeURIComponent(roleId)}/groups`,
-      body: models.omitEmptyTenantScope(body),
+      body: body,
     });
   }
 
@@ -262,12 +265,13 @@ export class RolesApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async assignToServiceAccount(roleId: string, body: models.AssignRoleToServiceAccountRequest): Promise<void> {
+    checks.assertServiceAccountTenantScopeNotEmpty(body);
     await sendManagement<void>(this.#client, {
       operation: 'roles.assign_to_service_account',
       method: 'POST',
       pathTemplate: '/api/v1/roles/{role_id}/service-accounts',
       path: `/api/v1/roles/${encodeURIComponent(roleId)}/service-accounts`,
-      body: models.omitEmptyTenantScope(body),
+      body: body,
     });
   }
 

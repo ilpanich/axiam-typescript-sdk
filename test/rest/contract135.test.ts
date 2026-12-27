@@ -23,6 +23,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AxiamClient } from '../../src/rest/client.js';
 import { NetworkError } from '../../src/core/index.js';
 import { omitEmptyTenantScope } from '../../src/management/models.js';
+import { ValidationError } from '../../src/management/errors.js';
 import {
   __resetOpaqueModuleForTests,
   __setOpaqueModuleForTests,
@@ -273,23 +274,41 @@ describe('§5.2.3 tenant_scope', () => {
     expect(omitEmptyTenantScope(body)).toBe(body);
   });
 
-  it('sends an empty tenant_scope nowhere on the wire', async () => {
-    const bodies: unknown[] = [];
+  it('refuses an empty tenant_scope the caller passed, and sends nothing', async () => {
+    // Rule 1: leaving the member out would assign the role for every tenant.
+    let sent = 0;
+    const count = () => {
+      sent += 1;
+      return new HttpResponse(null, { status: 204 });
+    };
     server.use(
       loginReturning({ tenant_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' }),
-      http.post(`${BASE_URL}/api/v1/roles/:roleId/users`, async ({ request }) => {
-        bodies.push(await request.json());
-        return new HttpResponse(null, { status: 204 });
-      }),
+      http.post(`${BASE_URL}/api/v1/roles/:roleId/users`, count),
+      http.post(`${BASE_URL}/api/v1/roles/:roleId/groups`, count),
+      http.post(`${BASE_URL}/api/v1/roles/:roleId/service-accounts`, count),
     );
 
     const c = client();
     await c.login('alice@example.com', PASSWORD);
-    await c.management.roles.assignToUser('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', {
-      user_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
-      tenant_scope: [],
-    });
-
-    expect(bodies[0]).not.toHaveProperty('tenant_scope');
+    const role = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const who = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const calls = [
+      () => c.management.roles.assignToUser(role, { user_id: who, tenant_scope: [] }),
+      () => c.management.roles.assignToGroup(role, { group_id: who, tenant_scope: [] }),
+      () =>
+        c.management.roles.assignToServiceAccount(role, {
+          service_account_id: who,
+          tenant_scope: [],
+        }),
+    ];
+    for (const call of calls) {
+      const refused = await call().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(refused).toBeInstanceOf(ValidationError);
+      expect((refused as Error).message).toContain('tenant_scope');
+    }
+    expect(sent).toBe(0);
   });
 });

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
+
+- **Upgrade note:** `roles.assignToUser`, `assignToGroup` and `assignToServiceAccount` with
+  `tenant_scope: []` now throw `ValidationError` and send nothing. Before, the member was left out,
+  which assigns the role for every tenant it reaches. Leave `tenant_scope` out for that; check
+  assignments made from a list that could be empty. `omitEmptyTenantScope` stays exported and is
+  deprecated: no operation calls it.
+
 ### Fixed: the session of a sign-in, and the tenant of the login routes (contract 1.75)
 
 - **A sign-in no longer sends the previous session** (Node): the `axiam_access`, `axiam_refresh` and

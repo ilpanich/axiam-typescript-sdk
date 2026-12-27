@@ -32,19 +32,9 @@ import { NetworkError } from '../core/errors.js';
 /**
  * Drops a `tenant_scope` that names no tenants.
  *
- * CONTRACT.md §5.2.3 rule 1: the server refuses `tenant_scope: []` with
- * `400`. An assignment reaching no tenant contributes nothing anywhere, so it
- * is a grant that does not exist rather than a restriction, and the server
- * declines to guess which was meant.
- *
- * `JSON.stringify` already drops `undefined`, so the absent case needs no
- * help. `[]` is the one that does: the natural way to build the field is to
- * collect into an array and pass it, which yields `[]` for "no tenants named"
- * and would put the refused shape on the wire. Both spellings of absent
- * therefore travel the same way — by not appearing.
- *
- * Returns the body unchanged when there is nothing to drop, so the common
- * path allocates nothing.
+ * @deprecated No generated operation calls this any more: CONTRACT.md §5.2.3 rule 1 has an
+ * empty list the caller passed refused (`assignTo*` throws `ValidationError`), because
+ * leaving the member out assigns the role for every tenant. Do not use it on a body you send.
  */
 export function omitEmptyTenantScope<T>(body: T): T {
   if (
