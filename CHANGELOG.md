@@ -81,8 +81,11 @@ Additive; the released operations send the same requests.
   a short lease before the work, extend it to at least 24 hours after success). After `v2`, `event`
   is the signed `X-Axiam-Event` value. After `v1` it is the body's `event` member, which AXIAM's user
   events do not have: expect `undefined`, and do not use the header in its place. `t`
-  must be digits only, and a stale delivery is now reported as stale before its signature is checked.
-- Upgrade order: the server, then the SDK, pass the two headers, then switch `requireV2` on.
+  must occur once, be digits only and fit a signed 64-bit integer; an element without `=` counts as a
+  key with an empty value (`t` or `v2` alone); only spaces and tabs are removed around it. A stale
+  delivery is now reported as stale before its signature is checked.
+- Upgrade order: the server (AXIAM 1.8.0 or later), then the SDK, pass the two headers, then switch
+  `requireV2` on.
 
 ### Security: a password or single-use proof is sent once, and writes follow no redirect
 

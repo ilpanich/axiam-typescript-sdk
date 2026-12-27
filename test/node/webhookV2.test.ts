@@ -35,7 +35,7 @@ const run = (v: Vector, header = v.signature_header) =>
 const vector = (name: string): Vector => cases.find((c) => c.name === name)!;
 
 describe('webhook signature v2: shared vectors', () => {
-  it('has all 17 cases', () => expect(cases).toHaveLength(17));
+  it('has all 40 cases', () => expect(cases).toHaveLength(40));
 
   it.each(cases.map((c) => [c.name, c] as const))('%s', (_name, v) => {
     if (v.expect === 'reject') {
@@ -95,6 +95,20 @@ describe('webhook signature v2: further cases', () => {
 
   it('refuses a "t" that is not digits only', () => {
     expect(() => run(mixed, `t=-1,${v1},${v2}`)).toThrow(WebhookVerifyError);
+  });
+
+  it('takes a "t" up to the signed 64-bit maximum, and none above it', () => {
+    const at = (t: string) => {
+      const v1 = createHmac('sha256', mixed.secret).update(`${t}.`).update(Buffer.from(mixed.body_hex, 'hex')).digest('hex');
+      return () => run({ ...mixed, now: Number(t) }, `t=${t},v1=${v1}`);
+    };
+    expect(at('9223372036854775807')().signatureVersion).toBe('v1');
+    expect(at('9223372036854775808')).toThrow(WebhookVerifyError);
+  });
+
+  it('removes spaces and tabs only', () => {
+    expect(run(mixed, `\t${t}\t, ${v2} `).signatureVersion).toBe('v2');
+    expect(() => run(mixed, `\u00a0${t},${v1},${v2}`)).toThrow(WebhookVerifyError);
   });
 
   it('never names the expected signature or the secret', () => {

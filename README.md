@@ -2492,9 +2492,12 @@ v2 = HMAC-SHA-512(secret, "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-E
 server signs with the new and the previous secret until the grace window ends, so a version may
 occur twice. `verifyWebhook` checks the signature in constant time with a two-sided freshness window.
 
-Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your AXIAM server is 1.75 or later,
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your server is AXIAM 1.8.0 or later,
 switch on `requireV2`: without it, somebody who captured a delivery can strip the new signature and
 replay the body for up to five minutes under another delivery id.
+
+A `v1` or `v2` value that is not hex of its length does not match, but it is present: with both headers
+given, a delivery whose only `v2` is malformed is refused even beside a good `v1`.
 
 ```typescript
 import { verifyWebhook, WebhookVerifyError, Sensitive } from 'axiam-sdk/node';
@@ -2509,7 +2512,7 @@ try {
     {
       deliveryId: req.header('X-Axiam-Delivery'),
       eventType: req.header('X-Axiam-Event'),
-      requireV2: true, // server 1.75 or later
+      requireV2: true, // AXIAM 1.8.0 or later
     },
   );
 
@@ -2517,6 +2520,7 @@ try {
   const key = signatureVersion === 'v2' ? `orders-webhook:${deliveryId}` : undefined;
   if (key) {
     // Claim the key in one atomic step (SET key NX EX 60): of two copies, one does the work.
+    // The lease is shorter than the retry time that remains.
     const claim = await seen.claim(key, { leaseSeconds: 60 }); // 'claimed' | 'in-progress' | 'done'
     if (claim === 'done') return res.status(204).end();
     if (claim === 'in-progress') return res.status(503).end(); // AXIAM sends it again
@@ -2538,10 +2542,14 @@ try {
 
 **Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryId`, only from a
 result verified with `v2`; keep it at least as long as the webhook retries and never less than
-24 hours. Claim it atomically before the work (set if absent, with a lease longer than the work
-takes), extend it to 24 hours after the work succeeded, and release it after a failure: a check
-followed later by a mark lets two copies that arrive together both do the work. Never key on the
-signature, `t` or the body. With a `v1` result there is no safe key. Give each webhook its own secret.
+24 hours. A key that is done is answered `2xx`. One that is in progress is answered `503`, so that
+AXIAM sends the delivery again: a `2xx` there loses the event if the first copy fails. A new one is
+claimed atomically before the work (set if absent, with a short lease), extended to 24 hours after the
+work succeeded, and released after a failure: a check followed later by a mark lets two copies that
+arrive together both do the work. The lease is longer than the work takes and **shorter than the retry
+time that remains**, or a crash during the work loses the event: AXIAM retries at most
+`retry_policy.max_retries` times (default 5, may be 0). Never key on the signature, `t` or the body.
+With a `v1` result there is no safe key. Give each webhook its own secret.
 
 **After `v1`, `event` is `undefined` for AXIAM's user events:** their body has no `event` member. Do
 not read the `X-Axiam-Event` header in its place, `v1` does not cover it. Upgrade the server first.
@@ -2572,7 +2580,7 @@ app.post(
     const event = verifyWebhook(secret, req.header('X-Axiam-Signature')!, rawBody, {
       deliveryId: req.header('X-Axiam-Delivery'),
       eventType: req.header('X-Axiam-Event'),
-      requireV2: true, // server 1.75 or later
+      requireV2: true, // AXIAM 1.8.0 or later
     });
     // ...
   },

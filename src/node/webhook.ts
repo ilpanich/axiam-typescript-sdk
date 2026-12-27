@@ -116,7 +116,7 @@ export interface VerifyWebhookOptions {
   eventType?: string;
   /**
    * Refuse a delivery that cannot be checked with `v2`. Off by default. Switch
-   * it on when your AXIAM server is 1.75 or later.
+   * it on when your server is AXIAM 1.8.0 or later.
    */
   requireV2?: boolean;
 }
@@ -131,12 +131,24 @@ const DIGITS_PATTERN = /^[0-9]+$/;
 const VISIBLE_ASCII_PATTERN = /^[\x21-\x7e]+$/;
 const MAX_DELIVERY_ID_LENGTH = 128;
 const MAX_EVENT_TYPE_LENGTH = 255;
+const MAX_TIMESTAMP = 2n ** 63n - 1n;
+
+/** `value` without the spaces and tabs around it (`trim()` removes more than those). */
+function trimBlanks(value: string): string {
+  const isBlank = (i: number): boolean => value[i] === ' ' || value[i] === '\t';
+  let start = 0;
+  let end = value.length;
+  while (start < end && isBlank(start)) start += 1;
+  while (end > start && isBlank(end - 1)) end -= 1;
+  return value.slice(start, end);
+}
 
 /**
  * Parse `t=<seconds>,v1=<hex>...,v2=<hex>...` into the timestamp string and the
- * candidate signatures of both versions. Unknown keys are ignored (CONTRACT.md
- * §13.3 rule 3); a header without exactly one digits-only `t`, or with neither a
- * `v1` nor a `v2`, is a hard failure.
+ * candidate signatures of both versions (CONTRACT.md §13.3 rule 3). An element
+ * without `=` is a key with an empty value; unknown keys, the empty one included,
+ * are ignored. A header without exactly one `t`, or with neither a `v1` nor a
+ * `v2`, is a hard failure.
  */
 function parseSignatureHeader(header: string): { t: string; v1: string[]; v2: string[] } {
   let t: string | undefined;
@@ -145,12 +157,9 @@ function parseSignatureHeader(header: string): { t: string; v1: string[]; v2: st
   const v2: string[] = [];
 
   for (const rawPair of header.split(',')) {
-    const pair = rawPair.trim();
-    if (pair.length === 0) continue;
-    const eq = pair.indexOf('=');
-    if (eq === -1) continue;
-    const key = pair.slice(0, eq).trim();
-    const value = pair.slice(eq + 1).trim();
+    const eq = rawPair.indexOf('=');
+    const key = trimBlanks(eq === -1 ? rawPair : rawPair.slice(0, eq));
+    const value = eq === -1 ? '' : trimBlanks(rawPair.slice(eq + 1));
     if (key === 't') {
       t = value;
       tCount += 1;
@@ -199,8 +208,8 @@ function isSignable(value: string, maxLength: number): boolean {
  * `v2` only (a mismatch is final, whatever `v1` says) → otherwise check `v1`,
  * unless `requireV2` is set.
  *
- * Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your AXIAM
- * server is 1.75 or later, switch on `requireV2`: without it, somebody who
+ * Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your server
+ * is AXIAM 1.8.0 or later, switch on `requireV2`: without it, somebody who
  * captured a delivery can strip the new signature and replay the body for up to
  * five minutes under another delivery id.
  *
@@ -239,7 +248,7 @@ export function verifyWebhook(
     fail('invalid_timestamp', 'signature header "t" is not an integer');
   }
   const timestamp = Number(t);
-  if (!Number.isFinite(timestamp)) {
+  if (BigInt(t) > MAX_TIMESTAMP) {
     fail('invalid_timestamp', 'signature header "t" is out of range');
   }
 
