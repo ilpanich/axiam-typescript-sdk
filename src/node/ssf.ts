@@ -25,6 +25,7 @@ import type { AxiosResponse } from 'axios';
 import { entryClass } from '../core/entryClass.js';
 import { hasValidTimeClaims } from '../core/guardPolicy.js';
 import { AuthError, AxiamError, mapHttpStatusToError, NetworkError } from '../core/index.js';
+import { trimTrailingSlashes } from '../core/url.js';
 import type { SsfUnjudgedCategory } from '../core/telemetry.js';
 import type { Sensitive } from '../core/index.js';
 import { ConflictError, NotFoundError, ValidationError, parseFieldErrors } from '../management/errors.js';
@@ -501,11 +502,7 @@ export class SsfReceiver {
       );
     }
     const base = new URL(this.#client.session.baseUrl);
-    // Trailing slashes trimmed with a loop rather than /\/+$/, which is
-    // polynomial on a path of many '/' (CodeQL js/polynomial-redos).
-    let prefix = base.pathname;
-    while (prefix.endsWith('/')) prefix = prefix.slice(0, -1);
-    base.pathname = `${prefix}/ssf/v1/poll/${encodeURIComponent(streamId)}`;
+    base.pathname = `${trimTrailingSlashes(base.pathname)}/ssf/v1/poll/${encodeURIComponent(streamId)}`;
     base.search = '';
     base.hash = '';
     const body: Record<string, unknown> = {};

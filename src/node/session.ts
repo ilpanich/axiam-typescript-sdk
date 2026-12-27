@@ -36,6 +36,7 @@ import {
   wrapAxios,
 } from './cookieJar.js';
 import { AuthError } from '../core/errors.js';
+import { trimTrailingSlashes } from '../core/url.js';
 import { TokenManager } from './tokenManager.js';
 import { createVerifier, type Verifier } from './jwks.js';
 
@@ -159,7 +160,7 @@ export class NodeSession extends SharedSession {
   }
 
   #url(path: string): string {
-    return new URL(`${this.baseUrl.replace(/\/+$/, '')}${path}`).toString();
+    return new URL(`${trimTrailingSlashes(this.baseUrl)}${path}`).toString();
   }
 
   /** The URL a request's or response's cookies are scoped by. */

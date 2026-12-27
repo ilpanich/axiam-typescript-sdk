@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `AuthError` and sent nothing; only `checkAccess` and `batchCheck` accepted such a session.
   The server itself refuses `getUserInfo` of a service account with `UNAUTHENTICATED`.
 
+### Fixed: a base URL with very many slashes
+
+- A base URL with thousands of slashes before another character blocked the process for seconds.
+
 ### Fixed: OPAQUE is available in Node
 
 - **`opaqueAvailable()` was `false` in Node with `@axiam/opaque-wasm` installed**, in 1.7.1 and before,

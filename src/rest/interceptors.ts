@@ -6,6 +6,7 @@
 
 import type { AxiosError, AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import { AuthError, csrfHeaderForMethod, mapHttpStatusToError } from '../core/index.js';
+import { trimTrailingSlashes } from '../core/url.js';
 import type { SessionRequestMarks, SharedSession } from './session.js';
 
 /**
@@ -226,7 +227,7 @@ export function isOAuth2Endpoint(url: string | undefined, baseUrl: string): bool
   try {
     const base = new URL(baseUrl);
     let path = new URL(url, base).pathname;
-    const prefix = base.pathname.replace(/\/+$/, '');
+    const prefix = trimTrailingSlashes(base.pathname);
     if (prefix !== '' && path.startsWith(`${prefix}/`)) {
       path = path.slice(prefix.length);
     }
