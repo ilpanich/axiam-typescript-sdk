@@ -36,6 +36,9 @@ export class PrivacyApi {
   /**
    * `POST /api/v1/account/export`
    *
+   * Takes a console sign-in only: a token minted for an OAuth2 client is `403`
+   * (§34.11 (a)). A relying party sends its user to the AXIAM console.
+   *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
@@ -49,7 +52,12 @@ export class PrivacyApi {
     });
   }
 
-  /** `GET /api/v1/account/export/{token}` */
+  /**
+   * `GET /api/v1/account/export/{token}`
+   *
+   * Takes a console sign-in only: a token minted for an OAuth2 client is `403`
+   * (§34.11 (a)). A relying party sends its user to the AXIAM console.
+   */
   async downloadExport(token: string): Promise<void> {
     await sendManagement<void>(this.#client, {
       operation: 'privacy.download_export',
@@ -61,6 +69,9 @@ export class PrivacyApi {
 
   /**
    * `POST /api/v1/account/delete`
+   *
+   * Takes a console sign-in only: a token minted for an OAuth2 client is `403`
+   * (§34.11 (a)). A relying party sends its user to the AXIAM console.
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
@@ -100,6 +111,9 @@ export class PrivacyApi {
   /**
    * `POST /api/v1/account/consents/oidc-scopes`
    *
+   * Takes a console sign-in only: a token minted for an OAuth2 client is `403`
+   * (§34.11 (a)). A relying party sends its user to the AXIAM console.
+   *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
@@ -115,6 +129,9 @@ export class PrivacyApi {
 
   /**
    * `DELETE /api/v1/account/consents/oidc-scopes/{client_id}`
+   *
+   * Takes a console sign-in only: a token minted for an OAuth2 client is `403`
+   * (§34.11 (a)). A relying party sends its user to the AXIAM console.
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.

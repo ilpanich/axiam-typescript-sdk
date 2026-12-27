@@ -89,6 +89,11 @@ export interface AuthzCheckInput {
 /**
  * The subset of an amqplib `Channel` the requester uses. A real `Channel`
  * satisfies it; tests supply a fake.
+ *
+ * `assertQueue('')` must answer with a queue the broker named. AXIAM answers a queue your channel
+ * names itself only if the operator lists it in `AXIAM__AMQP__AUTHZ_REPLY_QUEUES`; otherwise the
+ * answer goes to the shared queue and every check times out (CONTRACT.md §8, "Requester
+ * obligations" rule 5).
  */
 export interface AuthzRequesterChannel {
   /** `channel.assertQueue('', { exclusive: true, autoDelete: true, durable: false })` — a broker-named private queue. */

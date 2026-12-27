@@ -101,6 +101,9 @@ export class UsersApi {
    * (resolve it with `resolveLockReport`) and for any status write on a
    * `Deleted` or `Anonymized` account.
    *
+   * On your **own** account it takes a console sign-in only: a token minted
+   * for an OAuth2 client is `403` (§34.11 (a)).
+   *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
@@ -118,6 +121,9 @@ export class UsersApi {
 
   /**
    * `DELETE /api/v1/users/{user_id}`
+   *
+   * On your **own** account it takes a console sign-in only: a token minted
+   * for an OAuth2 client is `403` (§34.11 (a)).
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
@@ -151,6 +157,9 @@ export class UsersApi {
    * is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the
    * §9 refresh guard.
    *
+   * On your **own** account it takes a console sign-in only: a token minted
+   * for an OAuth2 client is `403` (§34.11 (a)).
+   *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
@@ -172,6 +181,9 @@ export class UsersApi {
    * (d)); on another user's account none is needed. Given, the body is exactly
    * `{"current_password": …}`; not given, no body is sent. A wrong password is
    * `401` (`AuthError`) and is not re-sent by the §9 refresh guard.
+   *
+   * On your **own** account it takes a console sign-in only: a token minted
+   * for an OAuth2 client is `403` (§34.11 (a)).
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.

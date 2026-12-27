@@ -1,11 +1,12 @@
 // Contract 1.75 (§27.17) — the management side: revoking an initial access
 // token, and the members a server up to AXIAM 1.7.1 does not send.
 
+import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { AuthzError } from '../../src/core/index.js';
 import { Sensitive } from '../../src/core/sensitive.js';
-import { TENANT_ID, capture, managementClient, mockServer } from '../managementSupport.js';
+import { BASE_URL, TENANT_ID, capture, managementClient, mockServer } from '../managementSupport.js';
 import { freshId, freshSecret } from '../redaction.js';
 
 const CONFIGS = '/api/v1/federation-configs';
@@ -115,6 +116,18 @@ describe('§27.17 (p) — federation configurations of a server up to 1.7.1', ()
   });
 });
 
+it('sends an empty list or string that is given: it clears, it does not mean "not set"', async () => {
+  const id = freshId();
+  const seen = capture(mockServer(), 'PUT', `${CONFIGS}/${id}`, 200, configOf171({ id }));
+  const change = {
+    allowed_issuer_tenants: [],
+    metadata_url: '',
+    token_exchange: { enabled: true, accepted_audiences: [], allowed_client_ids: [] },
+  };
+  await managementClient().federation.updateConfig(id, change);
+  expect(seen.map((r) => r.json)).toEqual([change]);
+});
+
 describe('§27.1 — oauth2_clients.revoke_registration_token', () => {
   it('sends one DELETE without a body, and answers nothing', async () => {
     const id = freshId();
@@ -149,5 +162,26 @@ describe('§27.1 — oauth2_clients.revoke_registration_token', () => {
     capture(mockServer(), 'GET', TOKENS, 200, [item(when), item(null)]);
     const tokens = await managementClient().oauth2Clients.listRegistrationTokens();
     expect(tokens.map((t) => t.revoked_at)).toEqual([when, null]);
+  });
+});
+
+describe('§27.9 — a walk against a server that caps a page', () => {
+  it('advances by the rows received: limit 500, cap 200, total 450', async () => {
+    const seen: string[] = [];
+    mockServer().use(
+      http.get(`${BASE_URL}/api/v1/users`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        seen.push(query.get('offset')!);
+        const offset = Number(query.get('offset'));
+        const limit = Math.min(Number(query.get('limit')), 200);
+        const items = Array.from({ length: Math.min(limit, 450 - offset) }, (_, i) => ({ id: `u${offset + i}` }));
+        return HttpResponse.json({ items, total: 450, offset, limit });
+      }),
+    );
+
+    const users = await managementClient().users.listAll({ limit: 500 });
+
+    expect(seen).toEqual(['0', '200', '400']);
+    expect(users.map((u) => u.id)).toEqual(Array.from({ length: 450 }, (_, i) => `u${i}`));
   });
 });

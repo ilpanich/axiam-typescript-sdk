@@ -89,7 +89,13 @@ export class TenantsApi {
     return wire;
   }
 
-  /** `GET /api/v1/organizations/{org_id}/tenants/{tenant_id}` */
+  /**
+   * `GET /api/v1/organizations/{org_id}/tenants/{tenant_id}`
+   *
+   * For organization-level principals only: a tenant-level caller is `403`
+   * whatever its roles grant (§34.11 (b)). So is one whose reach does not
+   * cover the tenant.
+   */
   async get(tenantId: string): Promise<models.Tenant> {
     const orgId = resolveOrg(this.#client, this.#scope, "tenants.get");
     const wire = await sendManagement<models.Tenant>(this.#client, {
@@ -137,6 +143,10 @@ export class TenantsApi {
 
   /**
    * `POST /api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export`
+   *
+   * For organization-level principals only: a tenant-level caller is `403`
+   * whatever its roles grant (§34.11 (b)). So is one whose reach does not
+   * cover the tenant.
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.

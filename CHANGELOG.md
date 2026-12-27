@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   route answers `500 configuration_error` before it redirects; before, the user signed in and the callback
   answered `401`. The `/oauth2` operations of `OidcClient` use the resolved tenant too.
 
+### Documentation
+
+- The conformance statement is now contract 1.75 as a whole, with the notes of contract 1.67: which
+  operations take a console sign-in only, and which an organization-level principal only.
+- `directory.set` and `directory.update`: which attribute may be mapped to `external_id`.
+- `AuthzRequesterChannel`: a reply queue your channel names itself must be listed by the operator.
+
 ### Added: contract 1.75 management surface, and the end user's address on a token exchange
 
 Vendors `CONTRACT.md` 1.75 with its `openapi.json` and `management-registry.json` (207 operations).
@@ -33,6 +40,8 @@ Vendors `CONTRACT.md` 1.75 with its `openapi.json` and `management-registry.json
   server does not send it.
 - A federation configuration of a server up to AXIAM 1.7.1 reads `manages_accounts`, `allowed_client_ids`
   and `single_use` as `false`, `[]` and `false`.
+- **Upgrade note:** some response models gained required members. Only code or test data that builds such a
+  model by hand must add them.
 
 ### Fixed: errors and `Sensitive` values between entries
 

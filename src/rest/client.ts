@@ -530,13 +530,13 @@ export class AxiamClient {
   // `axiam-sdk/browser` (§24.6).
   // -------------------------------------------------------------------------
 
-  /** `POST /api/v1/auth/webauthn/register/start` (§24.1). Requires a session. */
+  /** `POST /api/v1/auth/webauthn/register/start` (§24.1). Requires a session: a console sign-in's (§34.11 (a)). */
   webauthnRegisterStart(): Promise<webauthnMethods.WebauthnRegistrationChallenge> {
     return webauthnMethods.webauthnRegisterStart(this);
   }
 
   /**
-   * `POST /api/v1/auth/webauthn/register/finish` (§24.1). Requires a session.
+   * `POST /api/v1/auth/webauthn/register/finish` (§24.1). Requires a session: a console sign-in's (§34.11 (a)).
    *
    * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
    * the account already has a confirmed factor (`400` without it, `401` when
@@ -712,13 +712,14 @@ export class AxiamClient {
   // §25 Account lifecycle and MFA enrolment
   // -------------------------------------------------------------------------
 
-  /** `POST /api/v1/auth/mfa/enroll` (§25.1) — voluntary TOTP enrolment, by a signed-in user. */
+  /** `POST /api/v1/auth/mfa/enroll` (§25.1) — voluntary TOTP enrolment, by a user with a console sign-in (§34.11 (a)). */
   mfaEnroll(): Promise<accountMethods.MfaEnrollment> {
     return accountMethods.mfaEnroll(this);
   }
 
   /**
    * `POST /api/v1/auth/mfa/confirm` (§25.1) — activate the factor `mfaEnroll` offered.
+   * Takes a console sign-in only (§34.11 (a)).
    *
    * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
    * the account already has a confirmed factor (`400` without it, `401` when

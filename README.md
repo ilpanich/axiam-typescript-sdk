@@ -20,23 +20,9 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-The vendored `CONTRACT.md` is **contract 1.75**. This SDK conforms to **contract 1.66** as listed
-here, **plus the contract 1.74 obligations of §34.18 (a), (b), (d) and (e) and the §38 rows §38.6
-assigns it** (browser link, native ID-token link and `users.invite_provider_link`; see "Contract
-1.74" below), **the contract 1.73 obligations of §34.17 (a)–(d)** (§6.3 TLS 1.3 minimum; see
-"Contract 1.73" below), **the contract 1.68 obligations of §34.12 (a)–(g)** and **the contract 1.69 obligations
-of §34.13 (a)–(c)**: `verifyLogoutToken` selects the key by `kid` and refuses a kid-less token as
-`unknown_kid` (a), the AMQP authz requester has no unsigned-response opt-out and requires a 1.68
-server (b), and every requester discard logs the fixed event (c). It also meets **the contract 1.71
-obligations of §34.15 (a)–(f)** (ECDSA P-384 and P-521 keys; see "Contract 1.71" below) and **the
-contract 1.70 obligations of §34.14 (a)–(f)** (§6.2 post-quantum key exchange; see "Contract 1.70"
-below). The tables under "Contract
-1.68" below say what each §34.12 obligation does here. Of contract 1.67 (§34.11) it implements the
-additive `AuditLogEntry.organization_id` ((c)) and, through 1.68's §10.1 rules 10–12, the verifier
-half of (e); the documentation and test updates §34.11 (a)–(d) ask for are **not** done in this
-release, so it does not claim 1.67 in full. Contract 1.66: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
-§20, §21, §22, §23, §24, §25, §26, §27 (with §27.6.2), §28, §28.12, §29, §30, §31, §32, §33, §36 and §37,
-with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
+This SDK conforms to **contract 1.75**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
+§20, §21, §22, §23, §24, §25, §26, §27 (with §27.6.2), §28, §28.12, §29, §30, §31, §32, §33, §36, §37 and §38
+(rows 1, 2 and 3), with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
@@ -44,8 +30,7 @@ with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 ### Contract 1.75 — second round of the audit (§34.19, §27.17)
 
 `CONTRACT.md`, `openapi.json` and `management-registry.json` are re-vendored (207 operations in 29
-namespaces) and the §27 layer is regenerated. The `CHANGELOG` lists what changed in this SDK; this is
-not a statement of conformance to 1.75 as a whole. AXIAM 1.8.0 is the first server release that
+namespaces) and the §27 layer is regenerated. The `CHANGELOG` lists what changed in this SDK. AXIAM 1.8.0 is the first server release that
 implements contract 1.75. The SDK also works with an older one, which does not have what is new:
 
 - **Initial access tokens**: `oauth2Clients.revokeRegistrationToken(tokenId)` ends one that has not been
@@ -1062,7 +1047,9 @@ answering in your place (§8 trust boundary). An answer that does not verify, na
 or matches no outstanding request is nacked without requeue and the check keeps waiting; with no
 verified answer it rejects with `NetworkError` at the timeout. A deny is a decision
 (`allowed: false`, `reasonCode`), not an error. `createAuthzRequester(channel, options)` takes an
-existing amqplib channel instead.
+existing amqplib channel instead. If your own channel or transport names the reply queue itself, the
+operator must list that queue in `AXIAM__AMQP__AUTHZ_REPLY_QUEUES`; otherwise AXIAM answers on the shared
+queue and every check times out.
 
 The AMQP authorization requester requires AXIAM 1.4.0 or later (contract 1.68). Such a
 server signs every authorization response with the tenant's AMQP subkey and answers on the
@@ -2922,6 +2909,9 @@ await client.ssf.updateStream(streamId, ssfStreamInputWith(read, { events_allowe
 const target = scimTargetInputFrom(await client.scimTargets.get(targetId));
 await client.scimTargets.update(targetId, { ...target, push_groups: true });
 ```
+
+**Map `external_id` only to an attribute that users cannot write themselves.** It decides which account a
+directory entry is (§30.3 rule 11). The server answers `400` for the commonly writable ones.
 
 - `bind_secret`, `authorization_header` and `credential` are `Sensitive` and write-only. A
   response that (wrongly) carries one of them — or `private_key_pem` on a SAML credential —

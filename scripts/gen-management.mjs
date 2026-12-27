@@ -145,13 +145,36 @@ const SPARSE_BODIES = new Set(
 // Call-site documentation the contract makes an SDK repeat (§29.3, §30.3,
 // §31.3, §32.2). Generated rather than hand-written because the methods are
 // generated; keyed by the registry's namespace-qualified operation name.
+const CONSOLE_ONLY =
+  'Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)). A relying party sends its user to the AXIAM console.';
+const OWN_ACCOUNT_CONSOLE_ONLY =
+  'On your **own** account it takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).';
+const ORGANIZATION_ONLY =
+  'For organization-level principals only: a tenant-level caller is `403` whatever its roles grant (§34.11 (b)).';
+const WHOLE_ORGANIZATION_ONLY = `${ORGANIZATION_ONLY} So is one whose role assignments are restricted to particular tenants.`;
+const TENANT_IN_REACH = `${ORGANIZATION_ONLY} So is one whose reach does not cover the tenant.`;
+
 const CALL_SITE_NOTES = {
+  'privacy.request_export': CONSOLE_ONLY,
+  'privacy.download_export': CONSOLE_ONLY,
+  'privacy.request_delete': CONSOLE_ONLY,
+  'privacy.grant_scope_consent': CONSOLE_ONLY,
+  'privacy.withdraw_scope_consent': CONSOLE_ONLY,
+  'users.delete': OWN_ACCOUNT_CONSOLE_ONLY,
+  'audit.list_system': `${WHOLE_ORGANIZATION_ONLY} It returns the entries of your organization, \`organization_id\` set; an empty page is a correct answer (§34.11 (c)).`,
+  'settings.get_org': WHOLE_ORGANIZATION_ONLY,
+  'settings.set_org': WHOLE_ORGANIZATION_ONLY,
+  'email_config.get_org': WHOLE_ORGANIZATION_ONLY,
+  'tenants.get': TENANT_IN_REACH,
+  'tenants.export_audit': TENANT_IN_REACH,
+  'ca_certificates.list_signing_cas':
+    'For a tenant other than your own it takes an organization-level principal: a tenant-level caller is `403` (§34.11 (b)).',
   'users.update':
-    "**Changing your own `email` requires `current_password`** (§5.2 rule 4, §27.16 (b)): without it the server answers `400`, a wrong one `401` (`AuthError`, counted against the lockout policy). It is ignored on every other update and on an administrator's update of another user, whose address change clears its verification instead. A request carrying `current_password` is not re-sent by the §9 refresh guard after a `401`: refresh and call again yourself. `409` for `status: Active` or `PendingVerification` on an account with an open account-lock report (resolve it with `resolveLockReport`) and for any status write on a `Deleted` or `Anonymized` account.",
+    "**Changing your own `email` requires `current_password`** (§5.2 rule 4, §27.16 (b)): without it the server answers `400`, a wrong one `401` (`AuthError`, counted against the lockout policy). It is ignored on every other update and on an administrator's update of another user, whose address change clears its verification instead. A request carrying `current_password` is not re-sent by the §9 refresh guard after a `401`: refresh and call again yourself. `409` for `status: Active` or `PendingVerification` on an account with an open account-lock report (resolve it with `resolveLockReport`) and for any status write on a `Deleted` or `Anonymized` account." + `\n\n${OWN_ACCOUNT_CONSOLE_ONLY}`,
   'users.delete_mfa_method':
-    "**Removing a factor from your own account requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard.",
+    "**Removing a factor from your own account requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard." + `\n\n${OWN_ACCOUNT_CONSOLE_ONLY}`,
   'users.reset_mfa':
-    "**Resetting your own MFA requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard.",
+    "**Resetting your own MFA requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard." + `\n\n${OWN_ACCOUNT_CONSOLE_ONLY}`,
   'users.unlock':
     '`409` while the account has an open account-lock report — resolve it with `resolveLockReport` — or when the account is a tombstone (§27.16 (c)). Do not take `Active` for granted after it: a directory account can come back `Inactive` (§27.17 (r)).',
   'oauth2_clients.revoke_registration_token':
@@ -167,9 +190,9 @@ const CALL_SITE_NOTES = {
   'federation.oidc_callback':
     'Answers `external_account` — the provider account that was linked, as its owner recognises it — which the application shows before calling the link done (§38.1 rule 3). `409` when the identity is linked to another account; `newly_provisioned` is always `false`.',
   'directory.set':
-    '**Moving the connection requires the secret again** (§30.3 rule 2): a `set` that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without `bind_secret` is refused `400` and changes nothing. The SDK holds no copy of the secret and cannot re-send one for you. `bind_secret` is required while the tenant has no configuration; otherwise absent keeps the stored secret. Every other optional member left out is **reset to its default** — start from `setDirectoryConfigFrom(await directory.get())`. An enabled directory and an effective `opaque_mode = required` never coexist (`409`); without the deployment\'s directory key a write carrying a secret is `503`.',
+    '**Moving the connection requires the secret again** (§30.3 rule 2): a `set` that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without `bind_secret` is refused `400` and changes nothing. The SDK holds no copy of the secret and cannot re-send one for you. `bind_secret` is required while the tenant has no configuration; otherwise absent keeps the stored secret. Every other optional member left out is **reset to its default** — start from `setDirectoryConfigFrom(await directory.get())`. An enabled directory and an effective `opaque_mode = required` never coexist (`409`); without the deployment\'s directory key a write carrying a secret is `503`. Map `external_id` only to a directory attribute that users cannot write themselves: it decides which account an entry is (§30.3 rule 11). The server answers `400` for the commonly writable ones.',
   'directory.update':
-    '**Moving the connection requires the secret again** (§30.3 rule 2): an `update` that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without `bind_secret` is refused `400` and changes nothing; the SDK holds no copy of the secret to re-send. A member left `undefined` is not sent and stays as stored; `group_base_dn` / `group_filter` set to `null` are sent as `null` and clear the value. An enabled directory and an effective `opaque_mode = required` never coexist (`409`).',
+    '**Moving the connection requires the secret again** (§30.3 rule 2): an `update` that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without `bind_secret` is refused `400` and changes nothing; the SDK holds no copy of the secret to re-send. A member left `undefined` is not sent and stays as stored; `group_base_dn` / `group_filter` set to `null` are sent as `null` and clear the value. An enabled directory and an effective `opaque_mode = required` never coexist (`409`). Map `external_id` only to a directory attribute that users cannot write themselves: it decides which account an entry is (§30.3 rule 11). The server answers `400` for the commonly writable ones.',
   'directory.delete':
     '**Deleting stops the directory, and only that** (§30.3 rule 5): directory accounts can no longer sign in with a password — there is no fallback to a local hash — and the sync stops. Sessions, refresh tokens and passkeys those accounts already hold keep working until they expire or the accounts are deactivated. There is no unlink: a linked account stays a directory account.',
   'directory.link_account':
