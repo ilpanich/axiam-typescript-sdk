@@ -7,6 +7,503 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
+### Fixed: gRPC calls speak protobuf
+
+- **Every gRPC call to a real server failed**, in 1.7.1 and before, with `13 INTERNAL: failed to decode
+  Protobuf message`: `AuthzGrpcClient`, `UserInfoGrpcClient` and `TokenGrpcClient` sent their messages as
+  JSON. They now use the protobuf code generated from `proto/axiam/v1`. Options, methods and types are
+  unchanged.
+- **Upgrade note:** a test double that answered these clients with JSON must answer with protobuf. The
+  package has one new dependency, `@bufbuild/protobuf`; browser bundles do not contain it.
+- A 64-bit time beyond `Number.MAX_SAFE_INTEGER` is a `NetworkError`, not a rounded number.
+- Building from source needs no `buf` on `PATH` and no network for the generation: buf and ts-proto come
+  from `package-lock.json`.
+- **`getUserInfo`, `validateToken` and `introspectToken` are sent with an adopted bearer token**, of a service
+  account (`loginClientCredentials({ adoptAsCredential: true })`) or a device. Before, they threw
+  `AuthError` and sent nothing; only `checkAccess` and `batchCheck` accepted such a session.
+  The server itself refuses `getUserInfo` of a service account with `UNAUTHENTICATED`.
+
+### Fixed: a base URL with very many slashes
+
+- A base URL with thousands of slashes before another character blocked the process for seconds.
+
+### Fixed: OPAQUE is available in Node
+
+- **`opaqueAvailable()` was `false` in Node with `@axiam/opaque-wasm` installed**, in 1.7.1 and before,
+  and `loginOpaque` was refused: the package fetches its `.wasm` file, and Node's `fetch` refuses `file:`
+  URLs. In Node the SDK now reads the file itself. Browsers load it as before.
+- **`OpaqueUnavailableError.cause`** says why an installed package did not load. It is `undefined` when
+  the package is not installed.
+- **Upgrade note:** in Node, code that falls back to `login()` when OPAQUE is not available starts to use
+  OPAQUE where the package is installed and the tenant offers it.
+
+### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
+
+- **Upgrade note:** `roles.assignToUser`, `assignToGroup` and `assignToServiceAccount` with
+  `tenant_scope: []` now throw `ValidationError` and send nothing. Before, the member was left out,
+  which assigns the role for every tenant it reaches. Leave `tenant_scope` out for that; check
+  assignments made from a list that could be empty. `omitEmptyTenantScope` stays exported and is
+  deprecated: no operation calls it.
+
+### Fixed: the session of a sign-in, and the tenant of the login routes (contract 1.75)
+
+- **A sign-in no longer sends the previous session** (Node): the `axiam_access`, `axiam_refresh` and
+  `axiam_csrf` cookies and `X-CSRF-Token` stay behind; the provider sign-in's binding cookie is still sent.
+- **A late challenge is refused**: an MFA challenge or a required MFA setup that answers a `login` or
+  `loginOpaque` after a logout, or after a later sign-in was adopted, is an `AuthError`.
+- **`oidcLoginHandlers` / `oidcLoginPlugin` take `tenantId`**, the tenant of the code exchange. Without it a
+  client built with a tenant slug now uses the tenant an earlier login resolved. With neither, the login
+  route answers `500 configuration_error` before it redirects; before, the user signed in and the callback
+  answered `401`. The `/oauth2` operations of `OidcClient` use the resolved tenant too.
+
+### Documentation
+
+- The conformance statement is now contract 1.75 as a whole, with the notes of contract 1.67: which
+  operations take a console sign-in only, and which an organization-level principal only.
+- `directory.set` and `directory.update`: which attribute may be mapped to `external_id`.
+- `AuthzRequesterChannel`: a reply queue your channel names itself must be listed by the operator.
+
+### Added: contract 1.75 management surface, and the end user's address on a token exchange
+
+Vendors `CONTRACT.md` 1.75 with its `openapi.json` and `management-registry.json` (207 operations).
+
+- **`oauth2Clients.revokeRegistrationToken(tokenId)`** ends an initial access token that has not been used;
+  `RegistrationTokenResponse.revoked_at`. Needs AXIAM 1.8.0 or later.
+- **`tokenExchange({ clientIp })`** sends the end user's address as `axiam_client_ip`, as given. Never taken
+  from a request header, never logged. AXIAM before 1.8.0 ignores it.
+- New model members: `manages_accounts` of a federation configuration; `allowed_client_ids` and `single_use`
+  of its `token_exchange` block; `secret_grace_secs` and `previous_secret_expires_at` of a webhook;
+  `previous_status` of an account-lock report.
+- `AxiamUserInfo.tenantName`: the display name of the acting tenant, a label only. `undefined` when the
+  server does not send it.
+- A federation configuration of a server up to AXIAM 1.7.1 reads `manages_accounts`, `allowed_client_ids`
+  and `single_use` as `false`, `[]` and `false`.
+- **Upgrade note:** some response models gained required members. Only code or test data that builds such a
+  model by hand must add them.
+
+### Fixed: errors and `Sensitive` values between entries
+
+Each entry of the package has its own copy of the classes, so `instanceof` failed for an object of
+another entry. It now holds for the SDK's error classes and `Sensitive`, in every entry and between
+`import` and `require`. No request that should be refused was let through. What changes:
+
+- **Guards** (`/middleware`, `/nestjs`) with a client of `axiam-sdk` or `axiam-sdk/node`: a check that
+  the server refuses with `403` is answered `403 authorization_denied` as documented, not
+  `503 authz_unavailable`. The `503` of a transport failure now carries the error's message.
+- **`oidcLoginHandlers`** with an `OidcClient` of `axiam-sdk/node`: `503` when the token endpoint is
+  not available, not `401`; the `401` of a refused exchange now carries the reason. With one of
+  `/middleware` over a session of another entry, a refused client is `401`, not `503`.
+- **An `OidcClient` over a session of another entry** throws `OAuthProtocolError` for a `401` of the
+  token endpoint, not `NetworkError`.
+- **A `Sensitive` of another entry** is accepted as the nonce of a provider link, the key of
+  `CibaRequestSigner`, the `clientNotificationToken` and the expected token of a ping. The nonce was
+  left out of the request, the others were refused.
+- `axiam-sdk/node` exports the error classes.
+
+### Fixed: `require('axiam-sdk')` and the types of ES module projects
+
+- **`require` of every entry works.** The CommonJS build was in `.js` files, which Node reads as ES
+  modules in this package: `require` gave an empty object or a `ReferenceError`. It is now in `.cjs`
+  files. `/node`, `/grpc` and, with NestJS 12, `/nestjs` need Node 22.12 or later for `require`.
+- **ES module and bundler projects get the types.** The `import` types named files that are not in the
+  package, so TypeScript reported `TS7016` or, without `noImplicitAny`, used `any`.
+- **Upgrade note:** import paths are unchanged. Type errors that `any` was hiding may now appear in
+  your code. With `skipLibCheck` off, `/grpc` and `/middleware` also need `express`, its types and
+  `fastify`.
+
+### Added: provider linking without a password, and link offers (CONTRACT §38, contract 1.75)
+
+Additive; the released operations send the same requests.
+
+- **Step-up at a linked provider**: `startProviderLinkStepUp(linkId, redirectUri)` and
+  `completeProviderLinkStepUp(state, code)`. The token or the current password goes into the new type
+  `LinkProof` (`LinkProof.stepUpToken`, `LinkProof.password`) for `startProviderLinkWithProof`,
+  `unlinkProviderWithProof` and `linkProviderIdTokenWithProof`.
+- **Native attempts that start at the server**: `startNativeProviderLink(provider)`; pass its `nonce` and
+  `state` to `linkProviderIdTokenWithProof`.
+- **Link offers at sign-in**: `AuthzError.linkOffer` on the `409` of `ssoComplete`, `ssoCompleteOauth2`
+  and `ssoCompleteHandoff`; `getProviderLinkOffer`, `declineProviderLinkOffer` and
+  `acceptProviderLinkOffer(offer, proof?)`.
+- `listMyProviderLinks` answers `stepUp` and `firstPassword`, and each link `canStepUp`; all optional.
+- **`managed`** of `listMyProviderLinks`: a provider manages the account, so the person cannot change its
+  links (`403` with `reasonCode` `managed_by_provider`) unless an administrator invited them. `false` for
+  an older server. The SDK refuses nothing by itself.
+- A `200` whose body is not the expected answer, such as a proxy's page, is a `NetworkError` without the
+  body. The link operations returned results full of `undefined`, or threw a `TypeError`.
+- `AuthzError` has the optional members `error`, `reasonCode` and `serverMessage`, `AuthError` has
+  `reasonCode`. New types: `ProviderLinkStepUp`, `NativeProviderLinkStart`, `ProviderLinkOffer`,
+  `LinkStepUpKind`, `FirstPasswordKind`, `AuthzErrorDetails`.
+- In Node, a call that is sent once is now always preceded by the refresh when the access token is
+  known to be expired, not only when it carries a password or a proof.
+
+### Fixed: a manifest `apply` treats a `404` on an unassign as removed
+
+- AXIAM 1.8.0 answers `404` when a role is unassigned on a scope the subject does not hold it on.
+  `manifest.apply` counts that as removed (for a `Remove` and for the first half of an `Update`) and
+  goes on; other errors are reported as before. A direct `roles.unassignFrom*` call still fails
+  with `NotFoundError`.
+- Only AXIAM's own `404` counts: its body says `"error": "not_found"`. A `404` of a gateway, or one
+  without a body, fails the step. See `error` of `NotFoundError`.
+- When an `Update` finds the old assignment gone and the new one fails, the message says that the
+  subject holds neither.
+
+### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
+
+- `verifyWebhook` takes `deliveryId` and `eventType` (the `X-Axiam-Delivery` and `X-Axiam-Event`
+  headers as received) and checks the `v2` signature, which covers both. With a `v2` present and
+  both given, a wrong `v2` is refused whatever `v1` says.
+- New option `requireV2` (off by default) refuses a delivery that cannot be checked with `v2`. New
+  result members `signatureVersion` and `deliveryId`; new type `WebhookSignatureVersion`. A header
+  with only `v2` is accepted.
+- **Behaviour changes:** `id` is the body's member and not the delivery id; do not deduplicate on
+  it, use `deliveryId` (set after `v2` only; key on webhook plus delivery id, claim it atomically with
+  a short lease before the work, extend it to at least 24 hours after success). After `v2`, `event`
+  is the signed `X-Axiam-Event` value. After `v1` it is the body's `event` member, which AXIAM's user
+  events do not have: expect `undefined`, and do not use the header in its place. `t`
+  must occur once, be digits only and fit a signed 64-bit integer; an element without `=` counts as a
+  key with an empty value (`t` or `v2` alone); only spaces and tabs are removed around it. A stale
+  delivery is now reported as stale before its signature is checked.
+- Upgrade order: the server (AXIAM 1.8.0 or later), then the SDK, pass the two headers, then switch
+  `requireV2` on.
+
+### Security: a password or single-use proof is sent once, and writes follow no redirect
+
+- **A request with `current_password`, a TOTP code, a WebAuthn or setup state token, a provider-link
+  `state` or a reset or verification token is not replayed after a `401`** and starts no refresh. In
+  Node, an access token known to be expired is refreshed before it is sent.
+  Upgrade note: the `401` from these calls now reaches the caller.
+- **No redirect is followed for any request other than `GET` or `HEAD`** (Node), whatever the host.
+  A `307`/`308` used to send the request, body included, again.
+  Upgrade note: give the client the final base URL.
+- **`logout()` with an adopted device-certificate or client-credentials token discards it, sends
+  nothing and succeeds.**
+
+### Fixed: `revoke` for a public client
+
+- `revoke` sends `client_id` alone when no `clientSecret` is configured (it threw `AuthError`).
+  `introspect` still requires the secret.
+
+### Security: a bearer credential is adopted as a login
+
+- **`loginClientCredentials({ adoptAsCredential: true })` and `authenticateDevice()` replace the session
+  held before**: its cookies, CSRF token and remembered identifiers go in the same step, so a call no
+  longer runs as the previously signed-in user. `logout()`, `close()` and any later sign-in clear the
+  adopted token, and adopting after a `logout()` works.
+- **Upgrade notes:** after an adoption the earlier cookie session cannot be used or logged out; use
+  two clients to hold both. `deviceAccessToken` still holds only the device token.
+
+### Fixed: sign-ins, late refusals and token-less calls
+
+- **Sign-ins are ordered by their start** (contract §9): one that completes after a later-started one
+  was adopted fails with `AuthError`. A later sign-in that fails does not block an earlier one.
+- **A `401` / `UNAUTHENTICATED` for a request sent before the last refresh is replayed once without
+  refreshing again**, on REST and gRPC.
+- **A sign-in answered without the `axiam_access` cookie fails with `AuthError`** and changes nothing,
+  also on a client that holds no session yet (Node). Upgrade note: a proxy that strips `Set-Cookie`
+  now shows as a failed sign-in instead of a sign-in without a session.
+- **A gRPC call without an access token fails with `AuthError` and is not sent** (contract §9).
+  Upgrade note: sign in first; a client certificate alone was always refused by the server.
+- **The signed-in account's tenant is forgotten at `logout()`** and at a sign-in that names none, so
+  `opaqueEnrollmentForSelf` does not use an earlier account's.
+
+### Fixed: a code exchange without an `id_token` is refused
+
+- **`oidcExchange` fails with `AuthError`, reason `id_token_missing`**, and returns none of the other
+  tokens (§12.4). Upgrade note: a caller using the exchange for plain OAuth2 without an ID token must
+  stop; `oidcRefresh` is unchanged.
+
+### Fixed: two manifest entries for one resource
+
+- **A manifest with two resource entries of one name under one parent is refused before any request**
+  (§27.6 rule 2). Upgrade note: merge the entries.
+
+### Fixed: manifest resources with a duplicate name under one parent
+
+- **`manifest.plan` and `apply` refuse, before any write, when the server holds two resources with a
+  declared name under the declared parent** (CONTRACT §27.6 rule 2); the first one listed used to be
+  taken. Upgrade note: such a tenant must rename or delete a duplicate before its manifest plans.
+
+### Fixed: replay stores
+
+- **AMQP and reactor nonces and DPoP `jti`s are kept one second longer**, so none is forgotten at
+  the last instant its message is still accepted. A caller's store is handed the later time.
+
+### Fixed: sessions
+
+- **Refresh in the browser persona works with a tenant or organization slug.** The refresh request
+  needs both UUIDs, and script cannot read the `httpOnly` access token, so a client configured with
+  slugs sent neither and `refresh` (asked for, or after a `401`) failed. They are now taken from the
+  sign-in response where it has them: password, MFA, MFA setup, OPAQUE and passkey setup.
+  A passkey or federation sign-in response names neither, and a page reload forgets them; configure
+  `tenantId` and `orgId` for those. On Node they still come from the access token and stay after its
+  cookie has expired.
+- **`logout()` and `close()` forget them**, and `refresh()` after a logout is `AuthError` without a
+  request.
+- **A §16 retry is not sent under another session**: it ends with `AuthError` (CONTRACT §9 rule 8).
+- **A response takes effect only in the session it was sent under.** On Node, a late answer of an
+  earlier session stores no cookie and no CSRF token. A sign-in is adopted in one step, or not at
+  all: an answer that cannot be read, or that sets no access cookie over a live session, leaves the
+  previous session whole, and a sign-in still in flight at a `logout()` or `close()` fails and signs
+  nobody in.
+- **`logout()` clears first and then sends**, so it cannot end a session signed in meanwhile.
+- **`logout()` ends the session at the server once the access token has expired** (or is answered
+  `401`): one refresh, then one logout. It waits for a refresh already in flight and uses its result;
+  if that one fails, the logout is sent once with the access token held. In a browser, once another
+  sign-in has replaced the cookies nothing more is sent and the call is `AuthError`.
+- **Only a `204` of the logout is a success** (CONTRACT §9 rule 9, contract 1.75). Everything else is
+  thrown, a refresh refused with `401` included: it does not prove that the session is over.
+  **Upgrade note:** catch the error of `logout()`, and do not tell the person that they are signed out
+  after one.
+- **Sign-in, refresh and logout have a total deadline** (`requestTimeoutMs`) that covers the
+  response body, so a server that trickles bytes no longer holds them open.
+- **`listAll` and manifest `plan`/`apply` stop** with `AuthError` before their next request when the
+  session changes. `deviceLogin` and `cibaAwait` are abandoned with `AuthError` at a login, logout
+  or `close()`; a client that signs in or out while it polls for something unrelated should poll on a
+  client of its own.
+- **The decision memo is cleared when a sign-in completes and after a successful refresh** (§17.1).
+- **After a logout**, `mfaEnroll`, `mfaConfirm` and WebAuthn registration are refused without a
+  request too, and gRPC calls after `close()` are not sent.
+- **Passkey sign-up (`webauthnSetupRegisterFinish`) keeps its session cookies on Node.** They were
+  not stored.
+
+### Upgrade notes
+
+- **With `resourceMetadataUrl`, one audience.** Several distinct `expectedAudience` values are now a
+  `ValidationError` when the guard is built.
+- **A security event token with a future `nbf` is refused** (beyond 300 s).
+- **A guard with no user id refuses without a check call.**
+- **A refresh that a login, logout or `close()` overtakes is discarded** (CONTRACT §9 rule 8). The
+  callers waiting on it get `AuthError` and their requests are not sent again. On Node nothing of
+  the late response enters the cookie jar. In a browser the SDK cannot keep a response's cookies
+  out of the browser's jar, so a login or logout first waits for the refresh on the wire. A refresh
+  asked for while a login or logout is in progress fails with `AuthError` without a call.
+- **`refresh()` shares the single refresh** with the 401 path and gRPC (it used to send its own).
+- **After `logout()`, an authenticated call is `AuthError` without a request**, and `logout()` and
+  `close()` empty the cookie jar.
+
+- **A route guard now needs an expected audience.** Without one, `axiamMiddleware`,
+  `requireAuth`, `axiamPlugin` and `requireAuthHook` throw `ValidationError` when they are built,
+  and `verifyAccessToken` / `authenticateRequest` reject with it. Set `expectedAudience` to
+  `'axiam:user'` for a resource server that serves people, `'axiam:m2m'` for one that serves
+  machines, a list, or your own resource URI. To keep the old behaviour, set
+  `acceptAnyTenantAudience: true`.
+- **UMA permission tokens are refused by the guards.** A UMA resource server sets
+  `acceptPermissionTokens: true` and reads `identity.permissions`.
+- **Empty keys are refused.** `consume`, `verifyAndDispatch`, `reactorServe`, `signPayload`,
+  `verifyPayload`, `signReactorReply`, `reactorReplySignatureValid` and `verifyEvent` throw a
+  `TypeError` on a zero-length signing key, and `verifyWebhook` rejects every delivery when the
+  secret is empty. Configure the key.
+- **Non-finite numbers are refused** as configuration errors: `skewMs`, `tolerance`,
+  `leewaySeconds`, `pollIntervalMs`, `discoveryTtlMs`, `decisionMemoTtlMs`, `replayWindowMs`.
+- **The SSF receiver refuses old SETs.** A SET whose `iat` is older than the replay window, or
+  more than 300 s ahead of the clock, is `invalid_request`: keep the host clock synchronized. A
+  custom `ReplayStore` is now asked to keep a `jti` for the window plus 600 s.
+- **`apply` removes role assignments.** For a subject and role a manifest names, the listed scopes
+  are the complete list: an assignment of that role on any other resource (or tenant-wide) is
+  unassigned. Run `plan` first and read the `remove` actions. Roles a subject's `roles` does not
+  name are untouched.
+- **Manifest moves need AXIAM 1.8.0 or later.** Against an older server, the
+  `create` of a second scope answers `409`, `apply` stops and nothing is unassigned. Do not take
+  this SDK version before the server is upgraded if a manifest moves a role.
+- **Types (manifest).** `Change` gains `'remove'` and `StepOutcome` gains `{ status: 'removed' }`;
+  exhaustive matches need a branch.
+- **Types.** `expectedAudience` is `string | readonly string[]` on `AxiamClientOptions`,
+  `VerifiableSession`, `AccessTokenExpectations` and `SharedSession`; code that *reads* it as a
+  `string` needs a change.
+
+### Added
+
+- `acceptAnyTenantAudience`, `acceptPermissionTokens`, several values for `expectedAudience`,
+  `AxiamIdentity.permissions` and the type `AxiamPermission`.
+- Contract 1.75 §27.6.1: a manifest binds one role to one subject on several resources and
+  tenant-wide; `plan` reads every assignment, creates before it removes, and carries `tenant_scope`.
+- Contract 1.75 §6.2 rule 7: `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` are offered after
+  `X25519MLKEM768`, on Node with OpenSSL 3.5 or newer. `negotiatedKeyExchangeGroup()` names
+  the hybrid where Node does (Node 26). **Upgrade note:** on Node 22, which does not, it answers
+  `"unknown"` for a hybrid connection, because it could be any of the three; 1.7.1 answered
+  `"X25519MLKEM768"`, the only one it offered. `undefined` means that no connection was made yet.
+- §6.2 rule 8: `preferStrongestKex` (client options and AMQP `tls`), off by default, puts
+  `SecP384r1MLKEM1024` first. A browser has no such setting, because the platform owns TLS.
+
+- Report the display name of the acting tenant
+
+- Vendor contract 1.75 and its management surface
+
+- Expose managed, and refuse an unreadable answer
+
+- Link a provider without a password, and link offers at sign-in
+
+- Verify the v2 signature (H-131, CA-08)
+
+- Bind one role to one subject on several scopes (RS-1)
+
+- Offer the NIST-curve hybrid groups and add preferStrongestKex (PQ-1)
+
+### Changed
+
+- Use fixed cookie values in the loopback server
+
+- Check request and result in the generated tests
+
+- Name the sort order of a plan
+
+- Expect the hybrid group's name where Node reports it
+
+- The server refuses userinfo of a service account (#207)
+
+- re-vendor CONTRACT.md (1.75, §5.2.3 rule 1 clarified)
+
+- State conformance to contract 1.75
+
+- Name the AXIAM version instead of the contract version
+
+- Say how a CIBA or device grant is ended
+
+- Say what a change of inherit risks between its two calls
+
+- The session test matrix, rows 1 to 18
+
+- Pin that an unusable sid, sub or nbf refuses a logout token
+
+- Sign in the README's decision client
+
+- Sign in the client that asks for decisions
+
+- Keep the new argument checks out of the public surface (H-046)
+
+- Show preferStrongestKex and note the empty AMQP key refusal (PQ-1)
+
+### Fixed
+
+- **A throw inside an async handler of the Express adapter** (`axiamMiddleware`,
+  `requireAccess`, the login and callback handlers) goes to `next` instead of hanging the request
+  on Express 4.
+- **The default nonce store of `verifyAndDispatch` is per channel**, not one for the process: a
+  second consumer of the same event no longer discards it as a replay. If several channels consume
+  one queue through `verifyAndDispatch`, pass them one `nonceStore`.
+- A guard with no expected audience admitted any access token of the tenant, whatever it was
+  issued for (H-059).
+- A UMA permission token (RPT) was accepted as a sign-in.
+- An AMQP consumer, reactor, requester helper or webhook check with an empty signing key or secret
+  verified whatever anybody signed with the empty key.
+- An access token with no `sub`, or a non-string one, was accepted; so was an `exp` of `1e400`
+  (a permanent credential) in an access, ID or logout token.
+- A `skewMs`, webhook `tolerance` or DPoP `leewaySeconds` of NaN accepted anything.
+- A captured Security Event Token was accepted again once its replay window had passed (H-116).
+- The SSF receiver ignored the JWKS key's own `alg`: an Ed25519 key published with another
+  algorithm, `""` or `null` verified a SET (CA-07). Access, ID and logout tokens already refused
+  such a key.
+- `verifyAndDispatch` calls that pass no `nonceStore` now share one in-memory store, so a
+  replayed delivery is refused. Before, each call built its own store and never saw a replay.
+- `verifyLogoutToken` clamps `clockSkewSec` to 0 to 60 seconds, as the ID-token path does. A
+  larger value switched the issued-at and maximum-age checks off. When the option is unset, the
+  skew on this path is now 60 seconds (it was 0).
+
+- Report "unknown" for a group Node does not name
+
+- Trim the slashes of a base URL in linear time
+
+- Accept an adopted bearer token for userinfo and token calls (#207)
+
+- Load the wasm module in Node (#206)
+
+- Send protobuf, not JSON, on every gRPC call (#205)
+
+- Refuse an empty tenant scope the caller passed (CONTRACT §5.2.3)
+
+- The start of an OPAQUE login sends no old session either
+
+- The login routes know their tenant, or refuse before the redirect
+
+- A sign-in sends nothing of the previous session
+
+- Mark the last two error classes, and tighten the package check
+
+- Read the signature header as the shared vectors do
+
+- Report every logout the server did not confirm
+
+- Make instanceof hold between the entries of the package
+
+- Make require work and give ES module projects the types
+
+- Count only AXIAM's own 404 on unassign as removed
+
+- Treat a 404 on unassign as removed (S2-R6)
+
+- Let a public client revoke with its client_id alone
+
+- Send a password or single-use proof once, follow no redirect for a write
+
+- Discard a device or client-credentials token at logout and send nothing
+
+- Adopt a bearer as a login, order sign-ins, send no token-less gRPC call
+
+- Refuse a code exchange answered without an id_token
+
+- Refuse two manifest entries for one resource
+
+- Refuse a manifest resource that two server resources answer to
+
+- Abandon a device or CIBA poll when the session changes
+
+- Stop multi-request operations when the session changes
+
+- Take responses into the session only they belong to
+
+- Keep the session's tenant and organization for refresh
+
+- Keep replay entries through the whole acceptance window
+
+- Do not retry a request under another session
+
+- Refuse require_access for a user with no id without a call
+
+- Refuse a security event token with a future nbf
+
+- Refuse a metadata URL with several audiences
+
+- Discard a refresh that a login, logout or close overtakes
+
+- Drop a JWK with a non-string alg before jose sees it
+
+- Pass a throw in an async Express handler to next
+
+- Give each AMQP channel its own default nonce store
+
+- Refuse two manifest specs with one natural name (RS-1)
+
+- Require a non-empty string subject in ID and logout tokens
+
+- range-check signed time claims on every path
+
+- Refuse empty keys, a missing sub and non-finite tolerances (H-046)
+
+- Bound a SET's age so a captured one cannot be replayed (H-116)
+
+- Let the JWK decide the signature algorithm (CA-07)
+
+- Require a stated audience and refuse RPTs in the guards (H-059)
+
+- Clamp the logout-token clock skew (H-049)
+
+- Share one default nonce store in verifyAndDispatch (H-117)
+
+### Security
+
+- **A JWKS key whose `alg` is present and not a string** is dropped before `jose` sees the set.
+- **A manifest with two roles, groups, users or service accounts of one natural name** is refused
+  before any request, naming both keys.
+- **An ID token needs a non-empty string `sub`** (reason `invalid_signature`), and a logout
+  token's `sid` and `sub`, where present, are non-empty strings.
+- **Time claims are range-checked on every path** (access, ID and logout tokens, SETs, DPoP
+  proofs, permission entries): `exp`, `nbf` and `iat` are finite JSON numbers from 0 to
+  253402300799. A fraction is accepted and rounded so that the token never lives longer. A
+  refused logout token now raises `AuthError` (reason `token_expired` for a time claim), not the
+  `jose` error.
+
 ## [1.7.1] - 2026-12-22
 
 ### Changed
