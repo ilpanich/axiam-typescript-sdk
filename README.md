@@ -668,6 +668,17 @@ pass a PEM client-certificate chain and its PEM private key. The identity is pre
 **both** the REST and gRPC transports of the same client. Presenting a client certificate
 **never** relaxes server verification — strict TLS stays on.
 
+`AuthzGrpcClient`, `UserInfoGrpcClient` and `TokenGrpcClient` take `customCa`, `clientCert`
+and `clientKey` from the session they are built on, so they need not be passed again. Values
+passed to the gRPC client win:
+
+- `clientCert` and `clientKey` are replaced as a pair. Passing only one of them throws; it is
+  never completed from the session.
+- A session's `customCa` is added to the default trust roots, as on REST. A `customCa` passed
+  to the gRPC client replaces the default roots of that channel.
+
+The session's identity is presented to the gRPC client's `baseUrl`, whatever its host and port.
+
 ```typescript
 import { readFileSync } from 'node:fs';
 import { AxiamClient } from 'axiam-sdk';

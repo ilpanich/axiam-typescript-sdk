@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
   The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+### Fixed: gRPC clients use the client's CA and client certificate
+
+- `AuthzGrpcClient`, `UserInfoGrpcClient` and `TokenGrpcClient` did not take `customCa`, `clientCert`
+  and `clientKey` from their session, so an mTLS client presented no certificate over gRPC unless the
+  values were passed again (CONTRACT.md §6.1). They now do; values passed to the gRPC client win, and
+  `clientCert`/`clientKey` are taken as a pair from one of the two. An inherited `customCa` is added to
+  the default trust roots.
+- **Upgrade note:** a gRPC client built without these options on a session that has them now presents
+  the session's certificate to its `baseUrl`, and also trusts the session's `customCa`.
 
 ## [1.8.0] - 2026-12-28
 
