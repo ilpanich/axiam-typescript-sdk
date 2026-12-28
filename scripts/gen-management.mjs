@@ -107,9 +107,16 @@ const EXPLICIT_NULL_CITATION = {
 // `FederationConfigResponse.allow_sha1_signatures` from a server before 1.0.0
 // is absent and reads as `false`. Every operation answering one of these types
 // runs the generated `with<Type>Defaults` over it, so the declared
-// non-optional type stays true of every value a caller receives.
+// non-optional type stays true of every value a caller receives. Contract 1.75
+// §27.17 (p) adds three members a server up to 1.7.1 omits, two of them in a
+// nested block: `{ defaultsOf: X }` runs X's own defaults over the member.
 const RESPONSE_DEFAULTS = {
-  FederationConfigResponse: { allow_sha1_signatures: 'false' },
+  FederationConfigResponse: {
+    allow_sha1_signatures: 'false',
+    manages_accounts: 'false',
+    token_exchange: { defaultsOf: 'TokenExchangeTrustResponse' },
+  },
+  TokenExchangeTrustResponse: { allowed_client_ids: '[]', single_use: 'false' },
 };
 
 // Namespaces whose responses keep **only the members their type declares**
@@ -138,15 +145,42 @@ const SPARSE_BODIES = new Set(
 // Call-site documentation the contract makes an SDK repeat (§29.3, §30.3,
 // §31.3, §32.2). Generated rather than hand-written because the methods are
 // generated; keyed by the registry's namespace-qualified operation name.
+const CONSOLE_ONLY =
+  'Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)). A relying party sends its user to the AXIAM console.';
+const OWN_ACCOUNT_CONSOLE_ONLY =
+  'On your **own** account it takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).';
+const ORGANIZATION_ONLY =
+  'For organization-level principals only: a tenant-level caller is `403` whatever its roles grant (§34.11 (b)).';
+const WHOLE_ORGANIZATION_ONLY = `${ORGANIZATION_ONLY} So is one whose role assignments are restricted to particular tenants.`;
+const TENANT_IN_REACH = `${ORGANIZATION_ONLY} So is one whose reach does not cover the tenant.`;
+
 const CALL_SITE_NOTES = {
+  'privacy.request_export': CONSOLE_ONLY,
+  'privacy.download_export': CONSOLE_ONLY,
+  'privacy.request_delete': CONSOLE_ONLY,
+  'privacy.grant_scope_consent': CONSOLE_ONLY,
+  'privacy.withdraw_scope_consent': CONSOLE_ONLY,
+  'users.delete': OWN_ACCOUNT_CONSOLE_ONLY,
+  'audit.list_system': `${WHOLE_ORGANIZATION_ONLY} It returns the entries of your organization, \`organization_id\` set; an empty page is a correct answer (§34.11 (c)).`,
+  'settings.get_org': WHOLE_ORGANIZATION_ONLY,
+  'settings.set_org': WHOLE_ORGANIZATION_ONLY,
+  'email_config.get_org': WHOLE_ORGANIZATION_ONLY,
+  'tenants.get': TENANT_IN_REACH,
+  'tenants.export_audit': TENANT_IN_REACH,
+  'ca_certificates.list_signing_cas':
+    'For a tenant other than your own it takes an organization-level principal: a tenant-level caller is `403` (§34.11 (b)).',
   'users.update':
-    "**Changing your own `email` requires `current_password`** (§5.2 rule 4, §27.16 (b)): without it the server answers `400`, a wrong one `401` (`AuthError`, counted against the lockout policy). It is ignored on every other update and on an administrator's update of another user, whose address change clears its verification instead. A request carrying `current_password` is not re-sent by the §9 refresh guard after a `401`: refresh and call again yourself. `409` for `status: Active` on an account with an open account-lock report (resolve it with `resolveLockReport`) and for any status write on a `Deleted` or `Anonymized` account.",
+    "**Changing your own `email` requires `current_password`** (§5.2 rule 4, §27.16 (b)): without it the server answers `400`, a wrong one `401` (`AuthError`, counted against the lockout policy). It is ignored on every other update and on an administrator's update of another user, whose address change clears its verification instead. A request carrying `current_password` is not re-sent by the §9 refresh guard after a `401`: refresh and call again yourself. `409` for `status: Active` or `PendingVerification` on an account with an open account-lock report (resolve it with `resolveLockReport`) and for any status write on a `Deleted` or `Anonymized` account." + `\n\n${OWN_ACCOUNT_CONSOLE_ONLY}`,
   'users.delete_mfa_method':
-    "**Removing a factor from your own account requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard.",
+    "**Removing a factor from your own account requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard." + `\n\n${OWN_ACCOUNT_CONSOLE_ONLY}`,
   'users.reset_mfa':
-    "**Resetting your own MFA requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard.",
+    "**Resetting your own MFA requires `currentPassword`** (§5.2 rule 4, §27.16 (d)); on another user's account none is needed. Given, the body is exactly `{\"current_password\": …}`; not given, no body is sent. A wrong password is `401` (`AuthError`) and is not re-sent by the §9 refresh guard." + `\n\n${OWN_ACCOUNT_CONSOLE_ONLY}`,
   'users.unlock':
-    '`409` while the account has an open account-lock report — resolve it with `resolveLockReport` — or when the account is a tombstone (§27.16 (c)).',
+    '`409` while the account has an open account-lock report — resolve it with `resolveLockReport` — or when the account is a tombstone (§27.16 (c)). Do not take `Active` for granted after it: a directory account can come back `Inactive` (§27.17 (r)).',
+  'oauth2_clients.revoke_registration_token':
+    '`404`: not a token of the acting tenant, or already cleaned up. `409`: the token has been used; if a client was registered with it, delete that client. Repeating a revocation succeeds (§27.1, contract 1.75).',
+  'federation.update_config':
+    'Setting or clearing `apple_team_id` and `apple_key_id` needs `client_secret` in the same request, else `400` (§27.17 (h)).',
   'users.resolve_lock_report':
     '`outcome` decides where the password-reset mail goes and so which address the account ends up on: `restore_previous` (the report\'s `old_email`) or `reject_report` (its `new_email`). Verify the person out of band, never through either mailbox. `409` when the report is already resolved or the address is taken; `403` for an OAuth2-client token or on your own account.',
   'users.invite_provider_link':
@@ -156,9 +190,9 @@ const CALL_SITE_NOTES = {
   'federation.oidc_callback':
     'Answers `external_account` — the provider account that was linked, as its owner recognises it — which the application shows before calling the link done (§38.1 rule 3). `409` when the identity is linked to another account; `newly_provisioned` is always `false`.',
   'directory.set':
-    '**Moving the connection requires the secret again** (§30.3 rule 2): a `set` that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without `bind_secret` is refused `400` and changes nothing. The SDK holds no copy of the secret and cannot re-send one for you. `bind_secret` is required while the tenant has no configuration; otherwise absent keeps the stored secret. Every other optional member left out is **reset to its default** — start from `setDirectoryConfigFrom(await directory.get())`. An enabled directory and an effective `opaque_mode = required` never coexist (`409`); without the deployment\'s directory key a write carrying a secret is `503`.',
+    '**Moving the connection requires the secret again** (§30.3 rule 2): a `set` that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without `bind_secret` is refused `400` and changes nothing. The SDK holds no copy of the secret and cannot re-send one for you. `bind_secret` is required while the tenant has no configuration; otherwise absent keeps the stored secret. Every other optional member left out is **reset to its default** — start from `setDirectoryConfigFrom(await directory.get())`. An enabled directory and an effective `opaque_mode = required` never coexist (`409`); without the deployment\'s directory key a write carrying a secret is `503`. Map `external_id` only to a directory attribute that users cannot write themselves: it decides which account an entry is (§30.3 rule 11). The server answers `400` for the commonly writable ones.',
   'directory.update':
-    '**Moving the connection requires the secret again** (§30.3 rule 2): an `update` that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without `bind_secret` is refused `400` and changes nothing; the SDK holds no copy of the secret to re-send. A member left `undefined` is not sent and stays as stored; `group_base_dn` / `group_filter` set to `null` are sent as `null` and clear the value. An enabled directory and an effective `opaque_mode = required` never coexist (`409`).',
+    '**Moving the connection requires the secret again** (§30.3 rule 2): an `update` that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without `bind_secret` is refused `400` and changes nothing; the SDK holds no copy of the secret to re-send. A member left `undefined` is not sent and stays as stored; `group_base_dn` / `group_filter` set to `null` are sent as `null` and clear the value. An enabled directory and an effective `opaque_mode = required` never coexist (`409`). Map `external_id` only to a directory attribute that users cannot write themselves: it decides which account an entry is (§30.3 rule 11). The server answers `400` for the commonly writable ones.',
   'directory.delete':
     '**Deleting stops the directory, and only that** (§30.3 rule 5): directory accounts can no longer sign in with a password — there is no fallback to a local hash — and the sync stops. Sessions, refresh tokens and passkeys those accounts already hold keep working until they expire or the accounts are deactivated. There is no unlink: a linked account stays a directory account.',
   'directory.link_account':
@@ -210,6 +244,10 @@ const NEVER_NULL_MEMBERS = {
 // function in the hand-written `src/management/checks.ts` taking the body.
 const PRECHECKS = {
   'saml.parse_sp_metadata': 'assertParseSpMetadataExactlyOne',
+  // §5.2.3 rule 1: an empty list the caller passed is refused, never dropped.
+  'roles.assign_to_user': 'assertUserTenantScopeNotEmpty',
+  'roles.assign_to_group': 'assertGroupTenantScopeNotEmpty',
+  'roles.assign_to_service_account': 'assertServiceAccountTenantScopeNotEmpty',
 };
 
 // CONTRACT §27.16 (d), §5.2 rule 4 (contract 1.74): operations whose registry
@@ -629,19 +667,9 @@ import { NetworkError } from '../core/errors.js';
 /**
  * Drops a \`tenant_scope\` that names no tenants.
  *
- * CONTRACT.md §5.2.3 rule 1: the server refuses \`tenant_scope: []\` with
- * \`400\`. An assignment reaching no tenant contributes nothing anywhere, so it
- * is a grant that does not exist rather than a restriction, and the server
- * declines to guess which was meant.
- *
- * \`JSON.stringify\` already drops \`undefined\`, so the absent case needs no
- * help. \`[]\` is the one that does: the natural way to build the field is to
- * collect into an array and pass it, which yields \`[]\` for "no tenants named"
- * and would put the refused shape on the wire. Both spellings of absent
- * therefore travel the same way — by not appearing.
- *
- * Returns the body unchanged when there is nothing to drop, so the common
- * path allocates nothing.
+ * @deprecated No generated operation calls this any more: CONTRACT.md §5.2.3 rule 1 has an
+ * empty list the caller passed refused (\`assignTo*\` throws \`ValidationError\`), because
+ * leaving the member out assigns the role for every tenant. Do not use it on a body you send.
  */
 export function omitEmptyTenantScope<T>(body: T): T {
   if (
@@ -740,15 +768,23 @@ export function roleAssignmentInherits(assignment: { inherit?: boolean }): boole
 function emitResponseDefaults(rname, defaults) {
   const members = Object.entries(defaults);
   const lines = doc(
-    `Fill the members of a decoded \`${rname}\` that a server before contract 1.60 omits: ` +
-      members.map(([m, v]) => `\`${m}\` absent reads as \`${v}\``).join(', ') +
-      ' (§27.15). A member the server sent is kept as sent. Never mutates its input.\n\n@internal — every operation answering this type runs it.',
+    `Fill the members of a decoded \`${rname}\` that an older server omits: ` +
+      members
+        .map(([m, v]) => (v.defaultsOf ? `those of \`${m}\`` : `\`${m}\` absent reads as \`${v}\``))
+        .join(', ') +
+      ' (§27.15, §27.17 (p)). A member the server sent is kept as sent. Never mutates its input.\n\n@internal — every operation answering this type runs it.',
   );
   lines.push(`export function with${rname}Defaults(value: ${rname}): ${rname} {`);
   lines.push('  const read = value as Partial<' + rname + '>;');
   lines.push('  return {');
   lines.push('    ...value,');
-  for (const [m, v] of members) lines.push(`    ${m}: read.${m} ?? ${v},`);
+  for (const [m, v] of members) {
+    lines.push(
+      v.defaultsOf
+        ? `    ${m}: value.${m} && with${pascal(v.defaultsOf)}Defaults(value.${m}),`
+        : `    ${m}: read.${m} ?? ${v},`,
+    );
+  }
   lines.push('  };');
   lines.push('}');
   lines.push('');
@@ -1353,13 +1389,6 @@ function emitOperation(namespace, opname, op, secrets) {
     const schema = op.request_schema;
     args.push(`body: models.${pascal(schema)}`);
     bodyExpr = secrets.has(schema) ? `models.${camel(pascal(schema))}ToWire(body)` : 'body';
-    // CONTRACT.md §5.2.3 rule 1 — see `omitEmptyTenantScope`. Applied at the
-    // call site rather than inside `sendManagement` so it is visible in the
-    // generated code that a body is being normalised, and so it costs nothing
-    // on the operations that have no such field.
-    if (SCHEMAS[schema]?.properties?.tenant_scope) {
-      bodyExpr = `models.omitEmptyTenantScope(${bodyExpr})`;
-    }
     // Contract 1.62 item (f) — see NEVER_NULL_MEMBERS.
     if (NEVER_NULL_MEMBERS[schema]) {
       bodyExpr = `models.omitNullMembers(${bodyExpr}, ${JSON.stringify(NEVER_NULL_MEMBERS[schema])})`;
@@ -1489,7 +1518,7 @@ function emitOperation(namespace, opname, op, secrets) {
       `  ${method}All(${[...lead, 'start: PageRequest = {}'].join(', ')}): Promise<${inner}[]> {`,
     );
     lines.push(
-      `    return collectPages(start, (p) => this.${method}(${[...forward, 'p'].join(', ')}));`,
+      `    return collectPages(start, (p) => this.${method}(${[...forward, 'p'].join(', ')}), this.#client.session);`,
     );
     lines.push('  }');
     lines.push('');
@@ -1708,6 +1737,9 @@ function callArguments(namespace, opname, op, secrets) {
   if (optionalQ.length > 2) args.push('{}');
   else for (const _ of optionalQ) args.push('undefined');
   if (op.paginated) args.push('{ limit: 50 }');
+  const query = Object.fromEntries(requiredQ.map((q) => [q.name, isIntegerParam(q) ? '1' : 'example']));
+  if (op.paginated) Object.assign(query, { limit: '50', offset: '0' });
+  const withoutBody = args.length;
   if (op.request_body === 'schema' && PRECHECK_TEST_BODIES[`${namespace}.${opname}`]) {
     args.push(PRECHECK_TEST_BODIES[`${namespace}.${opname}`]);
   } else if (op.request_body === 'schema') {
@@ -1717,7 +1749,7 @@ function callArguments(namespace, opname, op, secrets) {
   } else if (op.request_body === 'untyped') {
     args.push('{}');
   }
-  return { args, route };
+  return { args, route, query, sentBody: args[withoutBody] };
 }
 
 function emitTest() {
@@ -1728,8 +1760,8 @@ function emitTest() {
     '/**',
     ' * Generated §27 surface conformance: every operation is reached once.',
     ' *',
-    ' * Per operation: the SDK issues the registry\'s method against the registry\'s',
-    ' * path, and parses the response shape `openapi.json` declares. Semantics that',
+    ' * Per operation: the SDK sends one request with the registry\'s method, path,',
+    ' * query and body, and returns the response shape `openapi.json` declares. Semantics that',
     ' * are not per-operation — sparse-update key sets, secret redaction, error',
     ' * mapping, pagination walks, the manifest — are tested by hand in the other',
     ' * `test/management.*.test.ts` files.',
@@ -1737,7 +1769,7 @@ function emitTest() {
     '',
     "import { describe, expect, it } from 'vitest';",
     '',
-    "import { EXAMPLE_ID, ORG_ID, TENANT_ID, expectedSurface, mountJson, withServer } from './managementSupport.js';",
+    "import { EXAMPLE_ID, ORG_ID, TENANT_ID, expectedSurface, exposed, mountJson, withServer } from './managementSupport.js';",
     "import { Sensitive } from '../src/core/sensitive.js';",
     '',
   ];
@@ -1747,21 +1779,26 @@ function emitTest() {
     for (const [opname, op] of Object.entries(nsdef.operations)) {
       const canonical = `${namespace}.${opname}`;
       all.push(canonical);
-      const { args, route } = callArguments(namespace, opname, op, secrets);
-      const body = exampleResponse(op);
+      const { args, route, query, sentBody } = callArguments(namespace, opname, op, secrets);
+      const call = `client.${camel(namespace)}.${camel(opname)}`;
       lines.push(`  it('${canonical}', async () => {`);
       lines.push('    await withServer(async (server, client) => {');
+      lines.push(`      const path = \`${route}\`;`);
+      lines.push(`      const answer = ${exampleResponse(op)};`);
+      lines.push(`      const sent = mountJson(server, '${op.method}', path, ${op.response.status}, answer);`);
+      lines.push(`      const result = await ${call}(${args.join(', ')});`);
+      const json = sentBody === undefined ? 'undefined' : `exposed(${sentBody})`;
+      lines.push(`      expect(sent).toEqual([{ method: '${op.method}', path, query: ${JSON.stringify(query)}, json: ${json} }]);`);
       lines.push(
-        `      mountJson(server, '${op.method}', \`${route}\`, ${op.response.status}, ${body});`,
-      );
-      lines.push(
-        `      await client.${camel(namespace)}.${camel(opname)}(${args.join(', ')});`,
+        exampleResponse(op) === 'undefined'
+          ? '      expect(result).toBeUndefined();'
+          : '      expect(exposed(result)).toMatchObject(answer);',
       );
       if (op.paginated) {
         const lead = args.filter((a) => a !== '{ limit: 50 }');
-        lines.push(
-          `      await client.${camel(namespace)}.${camel(opname)}All(${[...lead, '{ limit: 50 }'].join(', ')});`,
-        );
+        lines.push(`      const all = await ${call}All(${[...lead, '{ limit: 50 }'].join(', ')});`);
+        lines.push('      expect(exposed(all)).toMatchObject(answer.items);');
+        lines.push('      expect(sent).toHaveLength(2);');
       }
       lines.push('    });');
       lines.push('  });');

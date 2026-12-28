@@ -28,6 +28,7 @@
 import amqp from 'amqplib';
 import type { Channel, ConsumeMessage } from 'amqplib';
 import type { Sensitive } from '../core/index.js';
+import { assertSigningKey, assertSkew } from './guards.js';
 import { decodeUtf8Strict, verifyPayload } from './hmac.js';
 import { buildAmqpConnectOptions, type AmqpTlsOptions } from './transport.js';
 
@@ -52,8 +53,9 @@ export interface NonceStore {
 
 /**
  * Default in-memory nonce dedup store (NEW-4). Naturally bounded: each
- * entry expires after `ttlMs` (the caller passes 2x the freshness skew, so
- * a nonce can never still be "fresh" once its dedup entry has lapsed) and
+ * entry expires after `ttlMs` (the caller passes 2x the freshness skew plus
+ * a second, the window being closed at both ends, so a nonce can never still
+ * be "fresh" once its dedup entry has lapsed) and
  * expired entries are pruned opportunistically on each check — no
  * background timer and no unbounded growth under sustained traffic.
  *
@@ -80,6 +82,23 @@ export class InMemoryNonceStore implements NonceStore {
       if (expiry <= now) this.seenUntilMs.delete(nonce);
     }
   }
+}
+
+/**
+ * The stores {@link verifyAndDispatch} calls without their own `nonceStore` use: one per channel,
+ * so a replay across calls is still noticed, and two consumers of two queues in one process do
+ * not take each other's deliveries for replays (CONTRACT.md §8). Consumers of one queue on
+ * several channels need one `nonceStore` passed to all of them.
+ */
+const defaultNonceStores = new WeakMap<ConsumeChannel, InMemoryNonceStore>();
+
+function defaultNonceStore(channel: ConsumeChannel): InMemoryNonceStore {
+  let store = defaultNonceStores.get(channel);
+  if (store === undefined) {
+    store = new InMemoryNonceStore();
+    defaultNonceStores.set(channel, store);
+  }
+  return store;
 }
 
 /** The two signed event types an event consumer can be configured for (CONTRACT.md §8 step 2c, D-9). */
@@ -189,7 +208,7 @@ function checkReplayProtection(
 ): 'key_version' | 'stale' | 'replay' | undefined {
   if ((body.key_version as number) < 2) return 'key_version';
   if (Math.abs(Date.now() - Date.parse(body.issued_at as string)) > skewMs) return 'stale';
-  if (nonceStore.checkAndRecord(body.nonce as string, skewMs * 2)) return 'replay';
+  if (nonceStore.checkAndRecord(body.nonce as string, skewMs * 2 + 1000)) return 'replay';
   return undefined;
 }
 
@@ -237,11 +256,11 @@ export interface ConsumeOptions {
    */
   skewMs?: number;
   /**
-   * Nonce replay-dedup store (NEW-4). Defaults to a fresh
-   * `InMemoryNonceStore` per call when omitted — `consume()` creates and
-   * shares ONE store across every delivery on that connection by default;
-   * callers invoking `verifyAndDispatch` directly across multiple messages
-   * must pass the same store explicitly for dedup to take effect.
+   * Nonce replay-dedup store (NEW-4). `consume()` creates one store for every
+   * delivery on its connection. `verifyAndDispatch` calls that omit it share
+   * one `InMemoryNonceStore` per channel; pass one store when several channels
+   * consume one queue, and a durable store to keep dedup across restarts or
+   * processes.
    */
   nonceStore?: NonceStore;
   /**
@@ -276,6 +295,7 @@ function matchesSignedLayout(names: readonly string[], layout: readonly string[]
  * its own tenant (D-8) and the one type it consumes (D-9).
  */
 function assertConsumeConfig(options: ConsumeOptions, where: string): void {
+  assertSkew(options?.skewMs, `${where}: options.skewMs`);
   if (typeof options?.tenantId !== 'string' || options.tenantId === '') {
     throw new TypeError(`${where}: options.tenantId (the consumer's own tenant) is required`);
   }
@@ -341,6 +361,7 @@ export async function verifyAndDispatch(
   options: ConsumeOptions,
 ): Promise<void> {
   assertConsumeConfig(options, 'verifyAndDispatch()');
+  assertSigningKey(signingKey, 'verifyAndDispatch() signingKey');
   const { logger } = options;
   const spec = EVENT_SPECS[options.eventType];
 
@@ -460,7 +481,7 @@ export async function verifyAndDispatch(
   // replay — three ADDITIONAL gates over bytes already verified; the nonce is
   // recorded only when all of them pass.
   const skewMs = options.skewMs ?? DEFAULT_REPLAY_SKEW_MS;
-  const nonceStore = options.nonceStore ?? new InMemoryNonceStore();
+  const nonceStore = options.nonceStore ?? defaultNonceStore(channel);
   const gate = checkReplayProtection(body, skewMs, nonceStore);
   if (gate !== undefined) {
     refuse(gate);
@@ -525,6 +546,7 @@ export async function consume(
   options: ConsumeOptions,
 ): Promise<void> {
   assertConsumeConfig(options, 'consume()');
+  assertSigningKey(signingKey?.expose(), 'consume() signingKey');
   // §8b: validated BEFORE dialling. A bad URL or half a client identity is a
   // configuration fault, and finding out at connect time turns it into a
   // network error message that says nothing about what to fix.
@@ -533,9 +555,7 @@ export async function consume(
   const channel: Channel = await connection.createChannel();
   await channel.assertQueue(queue, { durable: true });
 
-  // NEW-4: one nonce store shared across every delivery on this consumer —
-  // a fresh store per message (the per-call default in `verifyAndDispatch`)
-  // would defeat replay dedup entirely.
+  // NEW-4: one nonce store shared across every delivery on this consumer.
   const sharedOptions: ConsumeOptions = {
     ...options,
     nonceStore: options.nonceStore ?? new InMemoryNonceStore(),

@@ -97,7 +97,7 @@ describe('#176 — JWKS body cap on both Node fetch paths', () => {
 
   for (const [label, make] of paths) {
     describe(label, () => {
-      const verify = (): Promise<unknown> => make().verifyAccessToken(token, { expectedTenantId: 't-1' });
+      const verify = (): Promise<unknown> => make().verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true });
 
       it('accepts a body of exactly the cap', async () => {
         state.mode = 'at-cap';

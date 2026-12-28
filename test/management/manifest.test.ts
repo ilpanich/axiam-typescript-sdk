@@ -157,6 +157,20 @@ describe('§27.6 rule 2 — validation precedes every request', () => {
     ).rejects.toThrow(/more than once/);
   });
 
+  // Two specs with one natural name would plan two writes for one object (RS-1).
+  it.each([
+    ['role', { roles: [{ key: 'first', name: 'Same', description: 'a' }, { key: 'second', name: 'Same', description: 'b' }] }],
+    ['group', { groups: [{ key: 'first', name: 'Same', description: 'a' }, { key: 'second', name: 'Same', description: 'b' }] }],
+    ['user', { users: [{ key: 'first', username: 'Same', email: 'a@example.com' }, { key: 'second', username: 'Same', email: 'b@example.com' }] }],
+    ['service account', { serviceAccounts: [{ key: 'first', name: 'Same' }, { key: 'second', name: 'Same' }] }],
+  ] satisfies Array<[string, ManagementManifest]>)('refuses two %s specs with one natural name, with no request', async (_kind, manifest) => {
+    let reached = 0;
+    mockServer().use(http.all(`${BASE_URL}/*`, () => { reached += 1; return HttpResponse.json(EMPTY_PAGE); }));
+
+    await expect(managementClient().manifest.plan(manifest)).rejects.toThrow(/"first".*"second"/);
+    expect(reached).toBe(0);
+  });
+
   // §27.6 rule 1 in its most useful form: exactly the failure you do not want
   // to meet halfway through an apply.
   it('fails in plan when a user must be created with no password', async () => {

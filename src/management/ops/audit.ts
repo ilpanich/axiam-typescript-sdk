@@ -95,10 +95,18 @@ export class AuditApi {
    * rather than an unbounded loop.
    */
   listAll(filter: AuditListFilter = {}, start: PageRequest = {}): Promise<models.AuditLogEntry[]> {
-    return collectPages(start, (p) => this.list(filter, p));
+    return collectPages(start, (p) => this.list(filter, p), this.#client.session);
   }
 
-  /** `GET /api/v1/audit-logs/system` */
+  /**
+   * `GET /api/v1/audit-logs/system`
+   *
+   * For organization-level principals only: a tenant-level caller is `403`
+   * whatever its roles grant (§34.11 (b)). So is one whose role assignments
+   * are restricted to particular tenants. It returns the entries of your
+   * organization, `organization_id` set; an empty page is a correct answer
+   * (§34.11 (c)).
+   */
   async listSystem(filter: AuditListSystemFilter = {}, page: PageRequest = {}): Promise<Page<models.AuditLogEntry>> {
     const wire = await sendManagement<Page<models.AuditLogEntry>>(this.#client, {
       operation: 'audit.list_system',
@@ -118,7 +126,7 @@ export class AuditApi {
    * rather than an unbounded loop.
    */
   listSystemAll(filter: AuditListSystemFilter = {}, start: PageRequest = {}): Promise<models.AuditLogEntry[]> {
-    return collectPages(start, (p) => this.listSystem(filter, p));
+    return collectPages(start, (p) => this.listSystem(filter, p), this.#client.session);
   }
 
 }

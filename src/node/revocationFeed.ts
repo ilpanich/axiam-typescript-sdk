@@ -31,6 +31,7 @@
 //     instead would match nothing while looking like it worked.
 
 import { createHash } from 'node:crypto';
+import { assertFiniteOption } from '../core/guardPolicy.js';
 import { fetchWithTls } from './jwks.js';
 
 /**
@@ -108,6 +109,7 @@ export class RevocationFeed {
 
   constructor(baseUrl: string, options: RevocationFeedOptions = {}) {
     this.#feedUrl = new URL('/oauth2/revocations', baseUrl).toString();
+    assertFiniteOption('RevocationFeed', 'pollIntervalMs', options.pollIntervalMs);
     this.#pollIntervalMs = Math.max(
       options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
       MIN_POLL_INTERVAL_MS,

@@ -101,7 +101,7 @@ describe('mutual TLS end-to-end (§6.1, Node only)', () => {
         rejectUnauthorized: true, // reject any client that does not present a valid cert
       },
       (_req, res) => {
-        res.writeHead(200, { 'content-type': 'application/json' });
+        res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'axiam_access=t; Path=/; HttpOnly' });
         res.end(LOGIN_SUCCESS_BODY);
       },
     );
@@ -184,7 +184,7 @@ describe('mutual TLS end-to-end (§6.1, Node only)', () => {
     const plainServer = createServer(
       { key: pki.serverKey, cert: pki.serverCert },
       (_req, res) => {
-        res.writeHead(200, { 'content-type': 'application/json' });
+        res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'axiam_access=t; Path=/; HttpOnly' });
         res.end(LOGIN_SUCCESS_BODY);
       },
     );
@@ -255,7 +255,7 @@ describe.each([
       (req, res) => {
         const peer = (req.socket as import('node:tls').TLSSocket).getPeerCertificate();
         pki.presented.push(String(peer.nistCurve ?? peer.asn1Curve));
-        res.writeHead(200, { 'content-type': 'application/json' });
+        res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'axiam_access=t; Path=/; HttpOnly' });
         res.end(LOGIN_SUCCESS_BODY);
       },
     );

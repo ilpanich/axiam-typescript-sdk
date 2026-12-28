@@ -67,6 +67,7 @@ function session(overrides: Partial<VerifiableSession> = {}): VerifiableSession 
   return {
     jwksVerifier: createVerifier(BASE_URL),
     tenantHeaderValue: TENANT,
+    acceptAnyTenantAudience: overrides.expectedAudience === undefined,
     ...overrides,
   };
 }
@@ -80,6 +81,7 @@ async function bothEntryPointsReject(token: string, s: VerifiableSession = sessi
   await expect(
     s.jwksVerifier.verifyAccessToken(token, {
       expectedTenantId: s.tenantHeaderValue,
+      acceptAnyTenantAudience: s.acceptAnyTenantAudience,
       expectedIssuer: s.expectedIssuer,
       expectedAudience: s.expectedAudience,
     }),
@@ -194,7 +196,7 @@ describe('CONTRACT.md §10.1 minimum local-verification set', () => {
     // "There was nothing to compare against, so there was nothing to check"
     // is the SEC-080 defect — it must reject, not pass.
     await expect(
-      authenticateRequest(session({ tenantHeaderValue: '' }), token),
+      authenticateRequest(session({ tenantHeaderValue: '', acceptAnyTenantAudience: true }), token),
     ).rejects.toBeInstanceOf(AuthError);
     await expect(
       createVerifier(BASE_URL).verifyAccessToken(token, {
@@ -315,7 +317,7 @@ describe('§13.4 observation 6 — slug-vs-UUID comparand diagnostic', () => {
 
     const warnings = await warningsFrom(async () => {
       await expect(
-        authenticateRequest(session({ tenantHeaderValue: 'acme-tenant' }), token),
+        authenticateRequest(session({ tenantHeaderValue: 'acme-tenant', acceptAnyTenantAudience: true }), token),
       ).rejects.toBeInstanceOf(AuthError);
     });
 
@@ -327,7 +329,7 @@ describe('§13.4 observation 6 — slug-vs-UUID comparand diagnostic', () => {
   it('warns once per process, so bad tokens are not a log-flood lever', async () => {
     const key = await serveJwks();
     const token = await sign(key, { ...goodPayload(), tenant_id: UUID_TENANT });
-    const s = session({ tenantHeaderValue: 'acme-tenant' });
+    const s = session({ tenantHeaderValue: 'acme-tenant', acceptAnyTenantAudience: true });
 
     const warnings = await warningsFrom(async () => {
       for (let i = 0; i < 5; i += 1) {
@@ -345,7 +347,7 @@ describe('§13.4 observation 6 — slug-vs-UUID comparand diagnostic', () => {
     const warnings = await warningsFrom(async () => {
       await expect(
         authenticateRequest(
-          session({ tenantHeaderValue: '99999999-8888-7777-6666-555555555555' }),
+          session({ tenantHeaderValue: '99999999-8888-7777-6666-555555555555', acceptAnyTenantAudience: true }),
           token,
         ),
       ).rejects.toBeInstanceOf(AuthError);
@@ -359,7 +361,7 @@ describe('§13.4 observation 6 — slug-vs-UUID comparand diagnostic', () => {
     const token = await sign(key, { ...goodPayload(), tenant_id: UUID_TENANT });
 
     const warnings = await warningsFrom(async () => {
-      const claims = await authenticateRequest(session({ tenantHeaderValue: UUID_TENANT }), token);
+      const claims = await authenticateRequest(session({ tenantHeaderValue: UUID_TENANT, acceptAnyTenantAudience: true }), token);
       expect(claims.tenantId).toBe(UUID_TENANT);
     });
 
@@ -471,14 +473,14 @@ describe('§10.1 rule 9 — sender-constrained tokens', () => {
     // itself now; it no longer hands the caller a usable identity for a
     // credential it cannot prove was presented by its holder.
     await expect(
-      verifier.verifyAccessToken(token, { expectedTenantId: TENANT }),
+      verifier.verifyAccessToken(token, { expectedTenantId: TENANT, acceptAnyTenantAudience: true }),
     ).rejects.toThrow(/no client certificate was presented/);
 
     // Matching evidence, supplied via the third `proofs` argument, accepts
     // it and the returned claims still carry `cnf` untouched.
     const claims = await verifier.verifyAccessToken(
       token,
-      { expectedTenantId: TENANT },
+      { expectedTenantId: TENANT, acceptAnyTenantAudience: true },
       { certificateThumbprint: THUMBPRINT },
     );
     expect(claims.cnf?.['x5t#S256']).toBe(THUMBPRINT);
@@ -589,7 +591,7 @@ describe('§10.1 rule 9 — sender-constrained tokens', () => {
       // The exact call every hand-rolled guard makes per verifyAccessToken's
       // own doc — no third argument.
       await expect(
-        createVerifier(BASE_URL).verifyAccessToken(token, { expectedTenantId: TENANT }),
+        createVerifier(BASE_URL).verifyAccessToken(token, { expectedTenantId: TENANT, acceptAnyTenantAudience: true }),
       ).rejects.toThrow(/no client certificate was presented/);
     });
 
@@ -600,7 +602,7 @@ describe('§10.1 rule 9 — sender-constrained tokens', () => {
 
       const claims = await verifier.verifyAccessToken(
         token,
-        { expectedTenantId: TENANT },
+        { expectedTenantId: TENANT, acceptAnyTenantAudience: true },
         { certificateThumbprint: THUMBPRINT },
       );
       expect(claims.sub).toBe('user-1');
@@ -608,7 +610,7 @@ describe('§10.1 rule 9 — sender-constrained tokens', () => {
       await expect(
         verifier.verifyAccessToken(
           token,
-          { expectedTenantId: TENANT },
+          { expectedTenantId: TENANT, acceptAnyTenantAudience: true },
           { certificateThumbprint: OTHER_THUMBPRINT },
         ),
       ).rejects.toThrow(/bound to a different client certificate/);
@@ -619,7 +621,7 @@ describe('§10.1 rule 9 — sender-constrained tokens', () => {
       const token = await sign(key, { ...goodPayload(), cnf: { jkt: JKT } });
 
       await expect(
-        createVerifier(BASE_URL).verifyAccessToken(token, { expectedTenantId: TENANT }),
+        createVerifier(BASE_URL).verifyAccessToken(token, { expectedTenantId: TENANT, acceptAnyTenantAudience: true }),
       ).rejects.toThrow(/no verified DPoP proof/);
 
       // Evidence for the OTHER method does not help — the claimed method is
@@ -628,7 +630,7 @@ describe('§10.1 rule 9 — sender-constrained tokens', () => {
       await expect(
         createVerifier(BASE_URL).verifyAccessToken(
           token,
-          { expectedTenantId: TENANT },
+          { expectedTenantId: TENANT, acceptAnyTenantAudience: true },
           { certificateThumbprint: THUMBPRINT },
         ),
       ).rejects.toThrow(/no verified DPoP proof/);
@@ -640,7 +642,7 @@ describe('§10.1 rule 9 — sender-constrained tokens', () => {
 
       const claims = await createVerifier(BASE_URL).verifyAccessToken(
         token,
-        { expectedTenantId: TENANT },
+        { expectedTenantId: TENANT, acceptAnyTenantAudience: true },
         { dpopThumbprint: JKT },
       );
       expect(claims.sub).toBe('user-1');
@@ -654,12 +656,12 @@ describe('§10.1 rule 9 — sender-constrained tokens', () => {
       const token = await sign(key, goodPayload()); // no cnf at all
       const verifier = createVerifier(BASE_URL);
 
-      const withoutProofs = await verifier.verifyAccessToken(token, { expectedTenantId: TENANT });
+      const withoutProofs = await verifier.verifyAccessToken(token, { expectedTenantId: TENANT, acceptAnyTenantAudience: true });
       expect(withoutProofs.sub).toBe('user-1');
 
       const withProofs = await verifier.verifyAccessToken(
         token,
-        { expectedTenantId: TENANT },
+        { expectedTenantId: TENANT, acceptAnyTenantAudience: true },
         { certificateThumbprint: 'unrelated', dpopThumbprint: 'also-unrelated' },
       );
       expect(withProofs.sub).toBe('user-1');

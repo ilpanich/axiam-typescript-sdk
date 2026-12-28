@@ -66,7 +66,12 @@ describe('webauthnSetupRegisterFinish adopts credentials exactly as mfaSetupConf
   let capturedHeaders: Record<string, string> = {};
 
   const server = setupServer(
-    http.post(`${BASE_URL}${FINISH_PATH}`, () => HttpResponse.json(LOGIN_SUCCESS_WIRE)),
+    http.post(`${BASE_URL}${FINISH_PATH}`, () =>
+      HttpResponse.json(LOGIN_SUCCESS_WIRE, { headers: [
+        ['set-cookie', `${ACCESS_COOKIE}=finished; Path=/`],
+        ['set-cookie', `${CSRF_COOKIE}=csrf-from-setup-finish; Path=/`],
+      ] }),
+    ),
     http.post(`${BASE_URL}/api/v1/echo`, ({ request }) => {
       capturedHeaders = {};
       request.headers.forEach((value, key) => (capturedHeaders[key] = value));
@@ -132,7 +137,10 @@ describe('setup/register/* carries no session credential (§24.8)', () => {
         cookie: req.headers.cookie,
         authorization: req.headers.authorization,
       });
-      res.writeHead(200, { 'content-type': 'application/json' });
+      res.writeHead(200, {
+        'content-type': 'application/json',
+        ...(req.url === FINISH_PATH ? { 'set-cookie': `${ACCESS_COOKIE}=finished; Path=/; HttpOnly` } : {}),
+      });
       if (req.url === START_PATH) {
         res.end(JSON.stringify({ challenge: { publicKey: {} }, state_token: 'srv-state' }));
       } else if (req.url === FINISH_PATH) {

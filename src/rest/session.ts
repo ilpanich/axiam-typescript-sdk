@@ -8,7 +8,9 @@
 // independent AxiamClient/NodeSession instances never cross-wire refreshes).
 // One login() drives all transports for a given session.
 
-import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios';
+import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios';
+import { AuthError, NetworkError } from '../core/errors.js';
+import type { SessionRefreshGuard } from '../core/singleFlightRefresh.js';
 import type { AxiamClientOptions, ClientIdentity, RefreshGuard, Sensitive } from '../core/index.js';
 import {
   CERT_PEM_MARKER,
@@ -23,6 +25,56 @@ import {
 import { nodeTlsAvailable, pqEcdhCurve, recordNegotiatedGroup, registerSdkAgent, sdkTlsOptions } from './pqKex.js';
 
 const PEM_MARKER = CERT_PEM_MARKER;
+
+const LOGOUT_PATH = '/api/v1/auth/logout';
+const REFRESH_PATH = '/api/v1/auth/refresh';
+
+/** One sign-in in progress (§9 rule 10): what it needs to be adopted, or refused. @internal */
+export interface SignIn {
+  /** How often the session had been ended (logout, close) when the sign-in began. */
+  readonly ended: number;
+  /** Its place in the order sign-ins were started. */
+  readonly started: number;
+}
+
+/** Request-config members by which the session marks its own requests. @internal */
+export interface SessionRequestMarks {
+  /** The sign-in this request completes; its answer is adopted whole, or not at all. */
+  axiamSignIn?: SignIn & { readonly needs: string };
+  /** An earlier request of a sign-in: like it, it carries nothing of the previous session. */
+  axiamSignInStart?: boolean;
+  /** A logout's own request: it carries the detached credentials and stores nothing. */
+  axiamDetached?: boolean;
+}
+
+/** What a logout took with it (§9 rule 9). Nothing here goes back into the session. */
+export interface Detached {
+  /** The refresh of this session that was on the wire, if one was. */
+  readonly inflight: Promise<string[]> | undefined;
+  /** Whether a logout can be sent with what is held. */
+  canSend(): boolean;
+  /** Whether a refresh of the detached session is possible. */
+  canRefresh(): boolean;
+  /** Take a private refresh's cookies, for this logout only. */
+  absorb(setCookie: string[]): void;
+  /** The one private refresh. */
+  refresh(): Promise<string[]>;
+  /** `POST /api/v1/auth/logout`. */
+  send(): Promise<void>;
+}
+
+/** Only a `204` says that the session ended (§9 rule 9). @internal */
+export function requireNoContent(response: AxiosResponse): void {
+  if (response.status !== 204) {
+    throw new NetworkError(`the logout was answered ${response.status} instead of 204`);
+  }
+}
+
+/** Whether `err` is the server's `401`, mapped by the interceptor or not. */
+function isUnauthorized(err: unknown): boolean {
+  if (err instanceof AuthError) return true;
+  return (err as { response?: { status?: number } } | null)?.response?.status === 401;
+}
 
 /**
  * The single session object every AXIAM transport (REST here, gRPC/AMQP in
@@ -46,8 +98,12 @@ export class SharedSession {
   readonly orgSlug: string | undefined;
   /** Expected `iss` for locally-verified access tokens (§10.1 rule 5), if configured; `undefined` means no issuer check. */
   readonly expectedIssuer: string | undefined;
-  /** Expected `aud` for locally-verified access tokens (§10.1 rule 6), if configured; `undefined` means no audience check. */
-  readonly expectedAudience: string | undefined;
+  /** Expected `aud` for locally-verified access tokens (§10.1 rule 6), if configured; a §10 guard needs it or {@link acceptAnyTenantAudience}. */
+  readonly expectedAudience: string | readonly string[] | undefined;
+  /** `AxiamClientOptions.acceptAnyTenantAudience`, read by the §10 guard. */
+  readonly acceptAnyTenantAudience: boolean | undefined;
+  /** `AxiamClientOptions.acceptPermissionTokens`, read by the §10 guard. */
+  readonly acceptPermissionTokens: boolean | undefined;
   /**
    * True when this session was constructed with a §6.1 mTLS client identity
    * (`clientCert` + `clientKey`), and therefore presents a client certificate
@@ -86,8 +142,32 @@ export class SharedSession {
   resolvedPrincipalTenantId: string | undefined;
   /** Mutable CSRF token store — populated by the request/response interceptors (D-05). */
   csrfToken: string | undefined;
+  #authenticated = false;
   /** Set true once a successful login/verifyMfa has completed. */
-  authenticated = false;
+  get authenticated(): boolean {
+    return this.#authenticated;
+  }
+  /** Signing in also ends the refusal a logout left behind. */
+  set authenticated(value: boolean) {
+    this.#authenticated = value;
+    if (value) this.signedOut = false;
+  }
+  /** Set by a logout, cleared by the next sign-in: authenticated calls are refused locally. @internal */
+  signedOut = false;
+  // §9 rules 8 and 10: every request belongs to the session it was sent under. The epoch moves
+  // at each session change: a sign-in adopted, a logout, a close.
+  #credentialEpoch = 0;
+  #changing = 0;
+  /** How often the session was ended (logout, close): a sign-in begun before is refused. */
+  #ended = 0;
+  /** How many sign-ins were adopted. */
+  #signIns = 0;
+  // Sign-ins are ordered by their start: `#adopted` is that of the one adopted last.
+  #started = 0;
+  #adopted = 0;
+  #renewals = 0;
+  /** The session refresh on the wire, for a logout to take its result. @internal */
+  protected inflightRefresh: Promise<string[]> | undefined;
   /**
    * §17 decision memo (contract 1.51: moved here from `AxiamClient` so every
    * handle sharing this session — the base client and any
@@ -169,6 +249,14 @@ export class SharedSession {
    * establishes an ordinary cookie session on the same client.
    */
   deviceAccessToken: Sensitive<string> | undefined;
+
+  /** The client-credentials token adopted as this session's credential. @internal */
+  clientAccessToken: Sensitive<string> | undefined;
+
+  /** The adopted bearer credential that requests carry instead of cookies, if any. */
+  get bearerToken(): Sensitive<string> | undefined {
+    return this.deviceAccessToken ?? this.clientAccessToken;
+  }
   /**
    * Per-instance single-flight refresh guard (CR-02, D-13). Shared across
    * this session's REST and gRPC transports (rest/interceptors.ts,
@@ -191,6 +279,8 @@ export class SharedSession {
     this.orgSlug = options.orgSlug;
     this.expectedIssuer = options.expectedIssuer;
     this.expectedAudience = options.expectedAudience;
+    this.acceptAnyTenantAudience = options.acceptAnyTenantAudience;
+    this.acceptPermissionTokens = options.acceptPermissionTokens;
     // Both halves, because §6.1 is all-or-nothing: `resolveClientIdentity`
     // rejects one without the other before this line is reached.
     this.presentsClientCertificate =
@@ -264,6 +354,326 @@ export class SharedSession {
    * the cached access token.
    */
   onAuthenticated?(): Promise<void>;
+
+  /** Moves whenever the session is replaced or ended (§9 rule 8). @internal */
+  get credentialEpoch(): number {
+    return this.#credentialEpoch;
+  }
+
+  /** Throws `AuthError` if the session changed, or closed, since `epoch`. @internal */
+  requireCurrent(epoch: number): void {
+    if (epoch !== this.#credentialEpoch || this.closed) {
+      throw new AuthError('the session changed while the request was in flight');
+    }
+  }
+
+  /**
+   * The one refresh of this session, shared by `refresh()`, the REST 401 path and gRPC (§9).
+   * Rejects with `AuthError`, without a call, while a login or logout is in progress.
+   * @internal
+   */
+  refreshShared(headers?: Record<string, string>): Promise<void> {
+    if (this.#changing > 0 && this.refusesRefreshWhileSigningIn) {
+      return Promise.reject(new AuthError('the session is changing; the refresh was not sent'));
+    }
+    if (this.signedOut) {
+      return Promise.reject(new AuthError('logged out; call login() first'));
+    }
+    return this.refreshGuard(() => this.doRefresh(headers));
+  }
+
+  /**
+   * A browser's cookies are the platform's: a refresh sent beside a sign-in could overwrite it.
+   * `NodeSession` keeps a late answer out of its jar and need not refuse.
+   * @internal
+   */
+  protected get refusesRefreshWhileSigningIn(): boolean {
+    return true;
+  }
+
+  /** The bound on a whole sign-in, refresh or logout, body included (§9 rule 10). @internal */
+  deadlineConfig(): AxiosRequestConfig {
+    const timeout = this.axios.defaults.timeout;
+    return timeout && typeof AbortSignal.timeout === 'function'
+      ? { signal: AbortSignal.timeout(timeout) }
+      : {};
+  }
+
+  /** Whether the SDK, not a browser, decides which cookies a request carries. @internal */
+  get ownsCookies(): boolean {
+    return false;
+  }
+
+  /**
+   * Keep the previous session's cookies off a sign-in request (§9 rule 10). A browser sends its
+   * own, which the server ignores at sign-in; `NodeSession` overrides it.
+   * @internal
+   */
+  withholdSession(config: AxiosRequestConfig): void {
+    void config;
+  }
+
+  /** The config of a request that completes a sign-in; `needs` names a member its body has. @internal */
+  signInConfig(signIn: SignIn, needs: string): AxiosRequestConfig {
+    return { axiamSignIn: { ...signIn, needs }, ...this.deadlineConfig() } as AxiosRequestConfig;
+  }
+
+  /**
+   * The one `POST /api/v1/auth/refresh` behind {@link refreshShared}. `NodeSession` overrides it.
+   * @internal
+   */
+  doRefresh = async (headers?: Record<string, string>): Promise<void> => {
+    const epoch = this.credentialEpoch;
+    const wire = this.axios
+      .post(REFRESH_PATH, this.buildRefreshBody(), { headers, ...this.deadlineConfig() })
+      .then(() => [] as string[]);
+    try {
+      await this.trackRefresh(wire);
+    } catch (err) {
+      this.requireCurrent(epoch);
+      throw err;
+    }
+    this.requireCurrent(epoch);
+    this.noteRenewal();
+    // §17.1 rule 9: a successful refresh clears the memo too.
+    this.decisionMemo.clear();
+    await this.onAuthenticated?.();
+  };
+
+  /** Offer `wire` to a logout for as long as it is unanswered. @internal */
+  protected async trackRefresh(wire: Promise<string[]>): Promise<string[]> {
+    this.inflightRefresh = wire;
+    try {
+      return await wire;
+    } finally {
+      if (this.inflightRefresh === wire) this.inflightRefresh = undefined;
+    }
+  }
+
+  /**
+   * Run a sign-in. Its requests carry {@link signInConfig}; a logout or `close()` meanwhile
+   * refuses its answer.
+   * @internal
+   */
+  async changeCredentials<T>(run: (signIn: SignIn) => Promise<T>): Promise<T> {
+    const signIn: SignIn = { ended: this.#ended, started: (this.#started += 1) };
+    const guard = this.refreshGuard as SessionRefreshGuard;
+    this.#changing += 1;
+    // A browser stores what a response sets whatever this object thinks of it, so there a
+    // sign-in overtakes what is in flight from its start.
+    if (this.refusesRefreshWhileSigningIn) this.#credentialEpoch += 1;
+    try {
+      await this.settleRefresh(guard.pending());
+      return await run(signIn);
+    } finally {
+      this.#changing -= 1;
+    }
+  }
+
+  /**
+   * Browser: wait for the refresh on the wire, so that whatever cookies it sets are set before
+   * the new operation's. `NodeSession` keeps a late response out of its jar and does not wait.
+   * @internal
+   */
+  protected async settleRefresh(onTheWire: Promise<void> | null): Promise<void> {
+    await onTheWire?.catch(() => undefined);
+  }
+
+  /** Raise if a logout or close happened since the sign-in began. @internal */
+  requireLive(signIn: SignIn): void {
+    if (this.closed || signIn.ended !== this.#ended) {
+      throw new AuthError('the session was ended while the sign-in was in flight');
+    }
+    if (signIn.started < this.#adopted) {
+      throw new AuthError('a sign-in started after this one has already been adopted');
+    }
+  }
+
+  /** How many refreshes have renewed the session's access token. @internal */
+  get renewals(): number {
+    return this.#renewals;
+  }
+
+  /** Count a renewal. @internal */
+  protected noteRenewal(): void {
+    this.#renewals += 1;
+  }
+
+  /**
+   * Adopt a bearer credential (device login, client credentials). It is a login: the cookies,
+   * CSRF token and identifiers of the session held before go in the same step (§9 rule 10).
+   * @internal
+   */
+  adoptBearer(signIn: SignIn, token: Sensitive<string>, grant: 'device' | 'client' = 'device'): void {
+    this.requireLive(signIn);
+    this.#adopted = signIn.started;
+    this.sessionChanged();
+    this.#signIns += 1;
+    this.forgetCredentials();
+    this.principalScope = undefined;
+    if (grant === 'device') this.deviceAccessToken = token;
+    else this.clientAccessToken = token;
+    this.authenticated = true;
+  }
+
+  /**
+   * Make a sign-in's answer the session, in one step (§9 rule 10). Everything that can fail is
+   * checked before anything changes, so an answer that yields no session leaves the previous one.
+   * @internal
+   */
+  adopt(signIn: SignIn & { readonly needs: string }, response: AxiosResponse): void {
+    this.requireLive(signIn);
+    const data: unknown = response.data;
+    if (typeof data !== 'object' || data === null || !(signIn.needs in data)) {
+      throw new NetworkError('the sign-in response could not be read');
+    }
+    this.adoptCookies(response);
+    this.#adopted = signIn.started;
+    this.resolvedPrincipalTenantId = undefined;
+    this.sessionChanged();
+    this.#signIns += 1;
+    this.deviceAccessToken = undefined;
+    this.clientAccessToken = undefined;
+    this.authenticated = true;
+  }
+
+  /** Note a change of credentials: nothing sent before it may write afterwards. @internal */
+  sessionChanged(): void {
+    this.#credentialEpoch += 1;
+    (this.refreshGuard as SessionRefreshGuard).__reset();
+    this.inflightRefresh = undefined;
+    this.decisionMemo.clear();
+  }
+
+  /** The platform stores a browser's cookies; `NodeSession` puts them in its jar here. @internal */
+  protected adoptCookies(response: AxiosResponse): void {
+    void response;
+    this.csrfToken = undefined;
+  }
+
+  /** Store the cookies of an ordinary answer, if it is of the current session. @internal */
+  storeResponseCookies(epoch: number, response: AxiosResponse): void {
+    void epoch;
+    void response;
+  }
+
+  /** Whether the access token is known to be gone without a request. A browser cannot tell. @internal */
+  accessGone(): boolean {
+    return false;
+  }
+
+  /** End the session here: forget it, and hand back what a logout needs. @internal */
+  detach(actingHeaders: Record<string, string> | undefined): Detached {
+    const inflight = this.inflightRefresh;
+    this.#ended += 1;
+    const signIns = this.#signIns;
+    const detached = this.detachCredentials(inflight, actingHeaders, () => signIns !== this.#signIns);
+    this.sessionChanged();
+    this.authenticated = false;
+    this.principalScope = undefined;
+    this.forgetCredentials();
+    this.signedOut = true;
+    return detached;
+  }
+
+  /**
+   * Browser: the platform holds the cookies, so the requests carry whatever it holds; once
+   * another sign-in has replaced them, nothing more is sent.
+   * @internal
+   */
+  protected detachCredentials(
+    inflight: Promise<string[]> | undefined,
+    actingHeaders: Record<string, string> | undefined,
+    replaced: () => boolean,
+  ): Detached {
+    const body = this.buildRefreshBody();
+    const requireSameCookies = (): void => {
+      if (replaced()) {
+        throw new AuthError('another sign-in replaced the session before the logout could finish');
+      }
+    };
+    return {
+      inflight,
+      canSend: () => true,
+      canRefresh: () => !replaced(),
+      absorb: () => undefined,
+      refresh: async () => {
+        requireSameCookies();
+        await this.axios.post(REFRESH_PATH, body, { headers: actingHeaders, ...this.deadlineConfig() });
+        return [];
+      },
+      send: async () => {
+        requireSameCookies();
+        requireNoContent(await this.axios.post(LOGOUT_PATH, {}, { headers: actingHeaders, ...this.deadlineConfig() }));
+      },
+    };
+  }
+
+  /**
+   * `logout` (§9 rule 9): the client forgets the session first; an access token that is expired or
+   * refused is renewed once, privately, so that the session also ends at the server.
+   * @internal
+   */
+  async endSession(actingHeaders: Record<string, string> | undefined): Promise<void> {
+    // A device-certificate or client-credentials token names no session at the server: logout
+    // discards it and sends nothing (§6.1 rule 11).
+    const sessionless = this.bearerToken !== undefined;
+    const detached = this.detach(actingHeaders);
+    if (sessionless) return;
+    let refreshed = false;
+    let failure: unknown;
+    if (detached.inflight) {
+      // Its refresh token is spent: use what it returns rather than present the same one twice.
+      refreshed = true;
+      try {
+        detached.absorb(await detached.inflight);
+      } catch (err) {
+        failure = err; // the logout is still sent, with the access token held
+      }
+    }
+    if (detached.canSend() || (!refreshed && !detached.canRefresh())) {
+      try {
+        await detached.send();
+        return;
+      } catch (err) {
+        if (refreshed) throw failure ?? err;
+        if (!isUnauthorized(err) || !detached.canRefresh()) throw err;
+      }
+    } else if (refreshed) {
+      throw failure ?? new AuthError('the session could not be logged out: no access token was left');
+    }
+    // A refusal is reported too: it does not prove that the session is over.
+    detached.absorb(await detached.refresh());
+    await detached.send();
+  }
+
+  /**
+   * The tenant and organization `refresh` sends are the session's: taken from a sign-in's `user`
+   * object where the response has one (the only source in a browser, where script cannot read the
+   * `httpOnly` access token), else the configured UUIDs. `NodeSession` then fills in what the
+   * access token names. Called with nothing, it forgets the previous session's.
+   * @internal
+   */
+  adoptIdentity(user?: { tenant_id?: string; org_id?: string | null }): void {
+    this.resolvedTenantId = user?.tenant_id ?? this.tenantId;
+    this.resolvedOrgId = user?.org_id ?? this.orgId;
+  }
+
+  /** Drop every session credential this object holds. `NodeSession` also empties its jar. @internal */
+  forgetCredentials(): void {
+    this.adoptIdentity();
+    this.csrfToken = undefined;
+    this.deviceAccessToken = undefined;
+    this.clientAccessToken = undefined;
+    this.resolvedPrincipalTenantId = undefined;
+  }
+
+  /** `close()`: discard a refresh in flight and drop the credentials. @internal */
+  discardSession(): void {
+    this.#ended += 1;
+    this.sessionChanged();
+    this.forgetCredentials();
+  }
 
   /**
    * Host-isolation guard (3A, defense in depth): returns `true` when `url`
@@ -365,7 +775,7 @@ export function resolveTenantHeaderValue(options: AxiamClientOptions): string {
  */
 export function agentTlsOptions(tls: NodeTlsOptions | undefined): Record<string, unknown> {
   // §6.3: TLS 1.3 minimum; §6.2: X25519MLKEM768 first where the runtime's OpenSSL has it. This agent alone.
-  const groups = sdkTlsOptions();
+  const groups = sdkTlsOptions(tls?.preferStrongestKex);
   if (tls === undefined) return { ...groups };
   if (tls.ca === undefined) {
     return {
@@ -462,7 +872,7 @@ function loadNodeHttps(): typeof import('node:https') {
 const sessionTlsOptions = new WeakMap<SharedSession, NodeTlsOptions>();
 
 function registerTlsOptions(session: SharedSession, options: AxiamClientOptions): void {
-  if (options.customCa === undefined && options.clientCert === undefined) return;
+  if (options.customCa === undefined && options.clientCert === undefined && !options.preferStrongestKex) return;
   try {
     const tls = resolveNodeTlsOptions(options);
     if (tls !== undefined) sessionTlsOptions.set(session, tls);
@@ -494,7 +904,8 @@ export function nodeTlsOptionsOf(session: SharedSession, targetUrl?: string): No
     sameOrigin = false;
   }
   if (sameOrigin) return tls;
-  return tls.ca !== undefined ? { ca: tls.ca } : undefined;
+  const { ca, preferStrongestKex } = tls;
+  return ca !== undefined || preferStrongestKex ? { ca, preferStrongestKex } : undefined;
 }
 
 export interface NodeTlsOptions {
@@ -504,6 +915,8 @@ export interface NodeTlsOptions {
   cert?: string;
   /** §6.1 private key (PEM). Secret material — never logged or retained. */
   key?: string;
+  /** §6.2 rule 8. */
+  preferStrongestKex?: boolean;
 }
 
 /**
@@ -518,10 +931,11 @@ export interface NodeTlsOptions {
 function tlsOptionsFrom(
   customCa: string | undefined,
   identity: ClientIdentity | undefined,
+  preferStrongestKex?: boolean,
 ): NodeTlsOptions | undefined {
   if (!customCa) {
     // Still short-circuit only when there is nothing to configure at all.
-    if (!identity) {
+    if (!identity && !preferStrongestKex) {
       return undefined;
     }
   } else if (!customCa.includes(PEM_MARKER)) {
@@ -532,6 +946,7 @@ function tlsOptionsFrom(
   return {
     ...(customCa ? { ca: customCa } : {}),
     ...(identity ? { cert: identity.cert, key: identity.key.expose() } : {}),
+    ...(preferStrongestKex ? { preferStrongestKex } : {}),
   };
 }
 
@@ -553,7 +968,7 @@ function tlsOptionsFrom(
  * construction inside this SDK.
  */
 export function resolveNodeTlsOptions(options: AxiamClientOptions): NodeTlsOptions | undefined {
-  return tlsOptionsFrom(options.customCa, resolveClientIdentity(options));
+  return tlsOptionsFrom(options.customCa, resolveClientIdentity(options), options.preferStrongestKex);
 }
 
 /**
@@ -595,8 +1010,9 @@ function buildSdkHttpsAgent(https: typeof import('node:https'), tls: NodeTlsOpti
 function maybeBuildHttpsAgent(
   customCa: string | undefined,
   identity: ClientIdentity | undefined,
+  preferStrongestKex: boolean | undefined,
 ): unknown {
-  const tls = tlsOptionsFrom(customCa, identity);
+  const tls = tlsOptionsFrom(customCa, identity, preferStrongestKex);
   // §6.3/§6.2: under Node an agent is built even with no TLS material, so this
   // client's connections get the TLS 1.3 floor and the hybrid-first group list
   // without touching the process-wide `https.globalAgent` (§6.2 rule 3).
@@ -629,7 +1045,7 @@ export function createSession(options: AxiamClientOptions): SharedSession {
   // even though only Node presents the certificate.
   const clientIdentity = resolveClientIdentity(options);
 
-  const httpsAgent = maybeBuildHttpsAgent(options.customCa, clientIdentity);
+  const httpsAgent = maybeBuildHttpsAgent(options.customCa, clientIdentity, options.preferStrongestKex);
 
   const axiosInstance = axios.create({
     baseURL: options.baseUrl,
@@ -656,12 +1072,12 @@ export function createSession(options: AxiamClientOptions): SharedSession {
   // response or error passes through unchanged.
   axiosInstance.interceptors.response.use(
     (response) => {
-      recordNegotiatedGroup(axiosInstance, response.config?.httpsAgent, response.request);
+      recordNegotiatedGroup(axiosInstance, response.config?.httpsAgent, response.request, true);
       return response;
     },
     (error: unknown) => {
-      const e = error as { config?: { httpsAgent?: unknown }; request?: unknown } | null;
-      recordNegotiatedGroup(axiosInstance, e?.config?.httpsAgent, e?.request);
+      const e = error as { config?: { httpsAgent?: unknown }; request?: unknown; response?: unknown } | null;
+      recordNegotiatedGroup(axiosInstance, e?.config?.httpsAgent, e?.request, e?.response !== undefined);
       return Promise.reject(error);
     },
   );

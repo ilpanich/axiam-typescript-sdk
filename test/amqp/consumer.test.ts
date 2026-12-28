@@ -349,10 +349,9 @@ describe('amqp/consumer verifyAndDispatch NEW-4 replay protection (CONTRACT.md Â
     expect(channel.nackCalls).toHaveLength(0);
   });
 
-  it('a fresh nonceStore per call (the default) does NOT dedup across separate verifyAndDispatch invocations', async () => {
-    // Documents the default: callers wanting cross-message dedup must share
-    // one `nonceStore` (as `consume()` does internally) â€” omitting it is
-    // only safe for a single, isolated call.
+  it('with no nonceStore, the calls still share one default store: a replay is refused', async () => {
+    // H-117: a store built per call never sees the first delivery, so a caller
+    // driving `verifyAndDispatch` itself had no replay protection at all.
     const nonce = randomUUID();
     const channel = new RecordingChannel();
     const handler = vi.fn(async () => {});
@@ -362,8 +361,27 @@ describe('amqp/consumer verifyAndDispatch NEW-4 replay protection (CONTRACT.md Â
     await verifyAndDispatch(channel, makeMessage(first.data), SIGNING_KEY, handler, OPTS);
     await verifyAndDispatch(channel, makeMessage(second.data), SIGNING_KEY, handler, OPTS);
 
-    expect(handler).toHaveBeenCalledTimes(2);
-    expect(channel.nackCalls).toHaveLength(0);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(channel.acked).toHaveLength(1);
+    expect(channel.nackCalls).toMatchObject([{ allUpTo: false, requeue: false }]);
+  });
+
+  it('two default consumers of two queues both handle one signed message, and each refuses it a second time', async () => {
+    const { data } = makeSignedBody({ nonce: randomUUID() });
+    const channels = [new RecordingChannel(), new RecordingChannel()];
+    const handlers = channels.map(() => vi.fn(async () => {}));
+
+    for (let round = 0; round < 2; round += 1) {
+      for (const [i, channel] of channels.entries()) {
+        await verifyAndDispatch(channel, makeMessage(data), SIGNING_KEY, handlers[i]!, OPTS);
+      }
+    }
+
+    for (const [i, channel] of channels.entries()) {
+      expect(handlers[i]).toHaveBeenCalledTimes(1);
+      expect(channel.acked).toHaveLength(1);
+      expect(channel.nackCalls).toMatchObject([{ allUpTo: false, requeue: false }]);
+    }
   });
 
   it('valid v2 body (key_version 2, fresh nonce, fresh issued_at): accepted and hmac_signature stripped', async () => {
@@ -391,5 +409,26 @@ describe('amqp/consumer.ts source guards', () => {
     const src = await fs.readFile(new URL('../../src/amqp/consumer.ts', import.meta.url), 'utf8');
     const requeueCommentCount = (src.match(/\/\*\s*requeue\s*\*\/\s*false/g) ?? []).length;
     expect(requeueCommentCount).toBeGreaterThan(0);
+  });
+});
+
+describe('amqp/consumer nonce retention', () => {
+  it('still holds a nonce at the last instant its message would be accepted', async () => {
+    const skewMs = 60_000;
+    const issued = Date.parse('2026-01-01T12:00:00Z');
+    const channel = new RecordingChannel();
+    const handler = vi.fn(async () => {});
+    const nonceStore = new InMemoryNonceStore();
+    const { data } = makeSignedBody({ issued_at: new Date(issued).toISOString() });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (const now of [issued - skewMs, issued + skewMs]) {
+        vi.setSystemTime(now);
+        await verifyAndDispatch(channel, makeMessage(data), SIGNING_KEY, handler, { ...OPTS, skewMs, nonceStore });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });

@@ -11,7 +11,8 @@
  * working, and a caller who needs the distinction narrows further.
  */
 
-import { AuthzError, NetworkError } from '../core/errors.js';
+import { entryClass } from '../core/entryClass.js';
+import { AuthzError, NetworkError, type AuthzErrorDetails } from '../core/errors.js';
 
 /** One field-level complaint inside a {@link ValidationError}. */
 export interface FieldError {
@@ -33,13 +34,14 @@ export class NotFoundError extends AuthzError {
   /** The registry operation that found nothing, e.g. `"users.get"`. */
   readonly operation: string;
 
-  constructor(operation: string, message: string) {
-    super(message);
+  constructor(operation: string, message: string, details?: AuthzErrorDetails) {
+    super(message, undefined, undefined, details);
     this.name = 'NotFoundError';
     this.operation = operation;
     Object.setPrototypeOf(this, NotFoundError.prototype);
   }
 }
+entryClass(NotFoundError, 'NotFoundError');
 
 /**
  * HTTP 409 — a uniqueness or state conflict, such as a role name already taken.
@@ -64,16 +66,16 @@ export class ConflictError extends AuthzError {
    * never on `message`, which an SDK must not parse. It is not the `reason` of
    * an authorization decision (§3), which is a human string.
    */
-  readonly reasonCode?: string;
+  declare readonly reasonCode?: string;
 
-  constructor(operation: string, message: string, reasonCode?: string) {
-    super(message);
+  constructor(operation: string, message: string, reasonCode?: string, details?: AuthzErrorDetails) {
+    super(message, undefined, undefined, { ...details, reasonCode });
     this.name = 'ConflictError';
     this.operation = operation;
-    this.reasonCode = reasonCode;
     Object.setPrototypeOf(this, ConflictError.prototype);
   }
 }
+entryClass(ConflictError, 'ConflictError');
 
 /**
  * HTTP 400/422 — the request was rejected.
@@ -102,6 +104,7 @@ export class ValidationError extends NetworkError {
     Object.setPrototypeOf(this, ValidationError.prototype);
   }
 }
+entryClass(ValidationError, 'ValidationError');
 
 /**
  * Pull field-level detail out of an error body, on a best-effort basis.

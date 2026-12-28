@@ -28,13 +28,6 @@ jobs:
         with:
           node-version: '22'
 
-      # The gRPC tests import the ts-proto stubs, which are gitignored build
-      # products — without buf generate the suite cannot compile.
-      - name: Install buf
-        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6  # v1.7.0
-        with:
-          setup_only: true
-
       - name: Install dependencies
         run: npm ci --ignore-scripts
 

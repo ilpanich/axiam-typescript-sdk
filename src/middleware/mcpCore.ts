@@ -22,6 +22,7 @@
 import type { Request as ExpressRequest, Response as ExpressResponse, Router } from 'express';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ReasonCode } from '../core/authz.js';
+import { configuredAudiences } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import { extractCredential } from './cookieHeader.js';
 
@@ -533,7 +534,7 @@ export function bearerChallenge(options: BearerChallengeOptions): string {
  */
 export interface McpGuardConfig {
   /** §10.1 row 6's expected audience, under the name this SDK already gives it. §28 adds no second audience option. */
-  expectedAudience?: string;
+  expectedAudience?: string | readonly string[];
   /** §28.5's option: the URL of this resource server's metadata document. Setting it is what turns §28 on. */
   resourceMetadataUrl?: string;
 }
@@ -588,11 +589,21 @@ export function mcpGuardChallenges(
   const resourceMetadataUrl = guard.resourceMetadataUrl;
   if (resourceMetadataUrl === undefined) return undefined;
 
-  if (guard.expectedAudience === undefined || guard.expectedAudience === '') {
+  if (configuredAudiences(guard.expectedAudience).length === 0) {
     refuse(
       operation,
       'resourceMetadataUrl',
       'requires expectedAudience to be set on the same session (CONTRACT.md §28.5 rule 2) — announcing a resource identifier obliges this server to check that an inbound token\'s `aud` is that identifier, and a resource server that announces itself without checking is opened by a token minted for somebody else',
+    );
+  }
+
+  // §28.5 rule 3: the document announces one resource, so the guard admits one audience.
+  const audiences = new Set(configuredAudiences(guard.expectedAudience));
+  if (audiences.size !== 1) {
+    refuse(
+      operation,
+      'expectedAudience',
+      `must be exactly one value when resourceMetadataUrl is set, the document's \`resource\` (CONTRACT.md §28.5 rule 3); got ${audiences.size}`,
     );
   }
 
@@ -778,7 +789,10 @@ export function serveProtectedResourceMetadata(
         `is ${JSON.stringify(guard.resourceMetadataUrl)} but this document is published at ${JSON.stringify(metadata.metadataUrl)} — the challenge would point at a document that is not this resource server's`,
       );
     }
-    if (guard.expectedAudience !== metadata.document.resource) {
+    // Exactly one, and it is the document's: a second would admit tokens the
+    // document does not announce.
+    const audiences = configuredAudiences(guard.expectedAudience);
+    if (audiences.length !== 1 || audiences[0] !== metadata.document.resource) {
       refuse(
         op,
         'expectedAudience',

@@ -106,7 +106,10 @@ export function hasMore<T>(page: Page<T>): boolean {
 export async function collectPages<T>(
   start: PageRequest,
   fetch: (page: PageRequest) => Promise<Page<T>>,
+  session?: { readonly credentialEpoch: number; requireCurrent(epoch: number): void },
 ): Promise<T[]> {
+  // §9 rule 10: the pages of one walk come from one session.
+  const epoch = session?.credentialEpoch;
   let request: PageRequest = {
     offset: start.offset ?? 0,
     limit: start.limit,
@@ -114,6 +117,7 @@ export async function collectPages<T>(
   };
   const out: T[] = [];
   for (;;) {
+    if (epoch !== undefined) session?.requireCurrent(epoch);
     const page = await fetch(request);
     out.push(...page.items);
     const next = page.offset + page.items.length;

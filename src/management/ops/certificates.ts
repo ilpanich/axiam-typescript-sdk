@@ -55,7 +55,7 @@ export class CertificatesApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Certificate[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /**

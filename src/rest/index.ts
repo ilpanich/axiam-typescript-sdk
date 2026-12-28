@@ -85,15 +85,21 @@ export type {
   PasswordResetContext,
   PasswordResetRequest,
 } from './accountLifecycle.js';
-// §38 provider linking (contract 1.74): the result types of the five
+// §38 provider linking (contracts 1.74 and 1.75): the types of the
 // `AxiamClient` methods.
+export { LinkProof } from './federationLinks.js';
 export type {
+  FirstPasswordKind,
   LinkableProvider,
   LinkedProvider,
+  LinkStepUpKind,
   MyProviderLinks,
+  NativeProviderLinkStart,
   ProviderKindName,
+  ProviderLinkOffer,
   ProviderLinkResult,
   ProviderLinkStart,
+  ProviderLinkStepUp,
   ProviderProtocol,
   RawProviderNonce,
 } from './federationLinks.js';
@@ -119,6 +125,7 @@ export {
   NetworkError,
   OAuthProtocolError,
   Sensitive,
+  type AuthzErrorDetails,
   type IdTokenFailureReason,
 } from '../core/index.js';
 

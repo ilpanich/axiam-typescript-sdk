@@ -59,6 +59,12 @@ export interface OidcLoginOptions<TRequest = unknown> {
    * `127.0.0.1`, `[::1]`), where a browser would not store a `Secure` cookie.
    */
   redirectUri: string;
+  /**
+   * Tenant UUID of the code exchange (CONTRACT.md §12.8 rule 5). Default: the client's configured
+   * `tenantId`, else the tenant an earlier login on the client resolved. With none of them both
+   * routes answer `500 configuration_error`, the login route before it redirects.
+   */
+  tenantId?: string;
   /** Requested scope. `openid` is added automatically when absent (§12.1 rule 4). */
   scope?: string | string[];
   /**
@@ -137,7 +143,7 @@ export type OidcLoginOutcome =
   | {
       /** Reply {@link status} with the standardized `{ error, message }` body. */
       kind: 'error';
-      /** HTTP status: 400 malformed callback, 401 authentication failure, 503 AXIAM unreachable. */
+      /** HTTP status: 400 malformed callback, 401 authentication failure, 500 no tenant configured, 503 AXIAM unreachable. */
       status: number;
       /** Standardized error body (§10/§11 shape). */
       body: ErrorBody;
@@ -173,6 +179,25 @@ function authenticationFailedBody(message: string): ErrorBody {
 
 function invalidRequestBody(message: string): ErrorBody {
   return { error: 'invalid_request', message };
+}
+
+const NO_TENANT: ErrorBody = {
+  error: 'configuration_error',
+  message:
+    'the login cannot be completed without a tenant UUID: set tenantId on the login routes, ' +
+    'or build the client with the tenant UUID',
+};
+
+/** The tenant of the code exchange (§12.8 rule 5), or {@link NO_TENANT}. */
+function exchangeTenant(options: OidcLoginOptions<never>): { tenantId?: string } | typeof NO_TENANT {
+  let tenantId: string | undefined;
+  try {
+    tenantId = options.client.resolveTenant(options.tenantId);
+  } catch {
+    // A stand-in for `OidcClient` cannot say: its `oidcExchange` decides, as before.
+    return options.tenantId === undefined ? {} : { tenantId: options.tenantId };
+  }
+  return tenantId === undefined ? NO_TENANT : { tenantId };
 }
 
 function unavailableBody(message: string): ErrorBody {
@@ -365,6 +390,9 @@ export async function beginOidcLogin<TRequest = unknown>(
   options: OidcLoginOptions<TRequest>,
   returnTo?: string,
 ): Promise<OidcLoginOutcome> {
+  if (exchangeTenant(options) === NO_TENANT) {
+    return { kind: 'error', status: 500, body: NO_TENANT };
+  }
   try {
     const configuration = await options.client.oidcDiscover();
     const request = options.client.oidcBegin({
@@ -416,6 +444,7 @@ export async function beginOidcLogin<TRequest = unknown>(
  *   check failed, and with no request to the token endpoint;
  * - any §12.4 ID-token failure or `OAuthProtocolError` (an `AuthError`
  *   sub-type) → `401 authentication_failed`;
+ * - no tenant UUID (§12.8 rule 5) → `500 configuration_error`, with no token request;
  * - `NetworkError` → `503 oidc_unavailable`, never a silent success.
  *
  * Errors that are not a login outcome — `options.store.consume` rejects, or
@@ -473,9 +502,15 @@ export async function completeOidcLogin<TRequest = unknown>(
     return { kind: 'error', status: 401, body: authenticationFailedBody(UNIFORM_STATE_FAILURE), setCookie };
   }
 
+  const tenant = exchangeTenant(options);
+  if (tenant === NO_TENANT) {
+    return { kind: 'error', status: 500, body: NO_TENANT, setCookie };
+  }
+
   let tokens: OidcTokenSet;
   try {
     tokens = await options.client.oidcExchange({
+      ...tenant,
       code: query.code,
       codeVerifier: entry.codeVerifier,
       nonce: entry.nonce,

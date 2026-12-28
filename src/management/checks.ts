@@ -12,6 +12,9 @@
 
 import { ValidationError } from './errors.js';
 import type {
+  AssignRoleToGroupRequest,
+  AssignRoleToServiceAccountRequest,
+  AssignRoleToUserRequest,
   DirectoryConfig,
   ParseSamlSpMetadata,
   SamlServiceProvider,
@@ -44,6 +47,39 @@ export function assertParseSpMetadataExactlyOne(body: ParseSamlSpMetadata): void
       { field, message },
     ]);
   }
+}
+
+/**
+ * §5.2.3 rule 1: an empty `tenant_scope` the caller passed is a local
+ * {@link ValidationError} and nothing is sent. The server refuses `[]`, and
+ * leaving the member out would assign the role for every tenant.
+ */
+function assertTenantScopeNotEmpty(operation: string, scope: unknown): void {
+  if (Array.isArray(scope) && scope.length === 0) {
+    const message =
+      'tenant_scope is empty: name at least one tenant, or leave it out to assign the role ' +
+      'for every tenant (CONTRACT.md §5.2.3 rule 1)';
+    throw new ValidationError(operation, 400, `${operation}: ${message}`, [
+      { field: 'tenant_scope', message },
+    ]);
+  }
+}
+
+/** @internal — called by the generated `roles.assignToUser`. */
+export function assertUserTenantScopeNotEmpty(body: AssignRoleToUserRequest): void {
+  assertTenantScopeNotEmpty('roles.assign_to_user', body?.tenant_scope);
+}
+
+/** @internal — called by the generated `roles.assignToGroup`. */
+export function assertGroupTenantScopeNotEmpty(body: AssignRoleToGroupRequest): void {
+  assertTenantScopeNotEmpty('roles.assign_to_group', body?.tenant_scope);
+}
+
+/** @internal — called by the generated `roles.assignToServiceAccount`. */
+export function assertServiceAccountTenantScopeNotEmpty(
+  body: AssignRoleToServiceAccountRequest,
+): void {
+  assertTenantScopeNotEmpty('roles.assign_to_service_account', body?.tenant_scope);
 }
 
 /**

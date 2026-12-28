@@ -123,10 +123,10 @@ describe('rules 10 and 11 stay off the logout and ID-token paths (§10.1, §12.7
 
     // The guard refuses both (rule 10: typ; logout+jwt and JWT are not at+jwt).
     for (const token of [logout, idToken]) {
-      await expect(verifier.verifyAccessToken(token, { expectedTenantId: TENANT_ID })).rejects.toThrow();
+      await expect(verifier.verifyAccessToken(token, { expectedTenantId: TENANT_ID, acceptAnyTenantAudience: true })).rejects.toThrow();
     }
     await expect(
-      verifier.verifyAccessToken(logout, { expectedTenantId: TENANT_ID }),
+      verifier.verifyAccessToken(logout, { expectedTenantId: TENANT_ID, acceptAnyTenantAudience: true }),
     ).rejects.toThrow(/typ/);
   });
 });

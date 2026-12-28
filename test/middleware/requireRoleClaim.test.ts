@@ -57,7 +57,7 @@ async function token(claims: Record<string, unknown>): Promise<string> {
 }
 
 function session(): AuthzVerifiableSession {
-  return { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: TENANT };
+  return { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: TENANT, acceptAnyTenantAudience: true };
 }
 
 /** The §11 helper names under test, resolved at call time (requireScope is new in 1.68). */

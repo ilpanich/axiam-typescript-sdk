@@ -20,26 +20,32 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-The vendored `CONTRACT.md` is **contract 1.74**. This SDK conforms to **contract 1.66** as listed
-here, **plus the contract 1.74 obligations of §34.18 (a), (b), (d) and (e) and the §38 rows §38.6
-assigns it** (browser link, native ID-token link and `users.invite_provider_link`; see "Contract
-1.74" below), **the contract 1.73 obligations of §34.17 (a)–(d)** (§6.3 TLS 1.3 minimum; see
-"Contract 1.73" below), **the contract 1.68 obligations of §34.12 (a)–(g)** and **the contract 1.69 obligations
-of §34.13 (a)–(c)**: `verifyLogoutToken` selects the key by `kid` and refuses a kid-less token as
-`unknown_kid` (a), the AMQP authz requester has no unsigned-response opt-out and requires a 1.68
-server (b), and every requester discard logs the fixed event (c). It also meets **the contract 1.71
-obligations of §34.15 (a)–(f)** (ECDSA P-384 and P-521 keys; see "Contract 1.71" below) and **the
-contract 1.70 obligations of §34.14 (a)–(f)** (§6.2 post-quantum key exchange; see "Contract 1.70"
-below). The tables under "Contract
-1.68" below say what each §34.12 obligation does here. Of contract 1.67 (§34.11) it implements the
-additive `AuditLogEntry.organization_id` ((c)) and, through 1.68's §10.1 rules 10–12, the verifier
-half of (e); the documentation and test updates §34.11 (a)–(d) ask for are **not** done in this
-release, so it does not claim 1.67 in full. Contract 1.66: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
-§20, §21, §22, §23, §24, §25, §26, §27 (with §27.6.2), §28, §28.12, §29, §30, §31, §32, §33, §36 and §37,
-with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
+This SDK conforms to **contract 1.75**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
+§20, §21, §22, §23, §24, §25, §26, §27 (with §27.6.2), §28, §28.12, §29, §30, §31, §32, §33, §36, §37 and §38
+(rows 1, 2 and 3), with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
+
+### Contract 1.75 — second round of the audit (§34.19, §27.17)
+
+`CONTRACT.md`, `openapi.json` and `management-registry.json` are re-vendored (207 operations in 29
+namespaces) and the §27 layer is regenerated. The `CHANGELOG` lists what changed in this SDK. AXIAM 1.8.0 is the first server release that
+implements contract 1.75. The SDK also works with an older one, which does not have what is new:
+
+- **Initial access tokens**: `oauth2Clients.revokeRegistrationToken(tokenId)` ends one that has not been
+  used (RFC 7591). Repeating it succeeds. `404`: not a token of the tenant, or cleaned up. `409`: already
+  used; delete the client that was registered with it, if there is one. `listRegistrationTokens()` gives
+  `revoked_at`.
+- **The end user's address on a token exchange**: `clientIp`, see
+  [Token exchange](#token-exchange-axiam-sdknode-contractmd-15).
+- **Federation configurations**: `manages_accounts`, and `allowed_client_ids` and `single_use` in the
+  `token_exchange` block. From a server up to AXIAM 1.7.1, which sends none of them, they read as
+  `false`, `[]` and `false`. On an update an omitted one keeps its stored value.
+- **`AxiamUserInfo.tenantName`**: the display name of the acting tenant. A label to show; never compare it
+  or send it as a tenant. `undefined` when the server does not send it.
+- **Webhooks**: after a change of `secret` the previous one keeps signing for `secret_grace_secs`
+  (default one day); `previous_secret_expires_at` says until when.
 
 ### Contract 1.74 — security audit 2026-12-16 remediation (§34.18, §27.16, §38)
 
@@ -48,8 +54,8 @@ namespaces) and regenerated the §27 layer.
 
 | Clause | What it does here |
 |---|---|
-| (a) own-account step-up (§5.2 rule 4) | `users.update` carries `current_password` as a `Sensitive<string>` (required by the server when you change your **own** email). `users.deleteMfaMethod(userId, methodId, currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional `Sensitive<string>`: given, the body is exactly `{"current_password": …}`; not given, no body and no `Content-Type`. `mfaConfirm(totpCode, currentPassword?)` and `webauthnRegisterFinish(…, currentPassword?)` gain an optional trailing argument, omitted from the body when not given. A request carrying a password is **not replayed by the §9 refresh guard** after its `401` (every wrong attempt counts against the lockout policy): the `401` is an `AuthError` at once — refresh and call again yourself if it was the session. |
-| (b) account-lock reports | `users.listLockReports(status?, page)` / `listLockReportsAll`, `users.getLockReport(id)`, `users.resolveLockReport(id, { outcome, resolution_note? })`; `AccountLockReport`, `UnlockRequest`, `UnlockResponse`, and the open enums `AccountLockReportStatus`, `UnlockOutcome`. `users.update` / `users.unlock` answer `409` (`ConflictError`) while a report is open. |
+| (a) own-account step-up (§5.2 rule 4) | `users.update` carries `current_password` as a `Sensitive<string>` (required by the server when you change your **own** email). `users.deleteMfaMethod(userId, methodId, currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional `Sensitive<string>`: given, the body is exactly `{"current_password": …}`; not given, no body and no `Content-Type`. `mfaConfirm(totpCode, currentPassword?)` and `webauthnRegisterFinish(…, currentPassword?)` gain an optional trailing argument, omitted from the body when not given. A request carrying a password or a single-use proof (a TOTP code, a WebAuthn or setup state token, a link `state`, a reset token) is **not replayed by the §9 refresh guard** after its `401` (every wrong attempt counts against the lockout policy): the `401` is an `AuthError` at once — refresh and call again yourself if it was the session. In Node an access token known to be expired is refreshed before such a request is sent. No redirect is followed for any request other than `GET` or `HEAD` (Node; a browser follows redirects itself). |
+| (b) account-lock reports | `users.listLockReports(status?, page)` / `listLockReportsAll`, `users.getLockReport(id)`, `users.resolveLockReport(id, { outcome, resolution_note? })`; `AccountLockReport`, `UnlockRequest`, `UnlockResponse`, and the open enums `AccountLockReportStatus`, `UnlockOutcome`. `users.update` (also to `PendingVerification`) and `users.unlock` answer `409` (`ConflictError`) while a report is open. After resolving one, read `account_status` of the answer: an account that was `Inactive` or `Locked` before keeps that status, so do not take `Active` for granted. |
 | (c) provider linking (§38) | see "Linking a sign-in provider" below; `users.inviteProviderLink(userId, { federation_config_id })` is generated. |
 | (d) role sources | `users.listRoles` answers `UserRoleAssignment[]` — every `RoleAssignment` member plus `source` (open enum `"direct"` \| `"group"`), `group_id?`, `group_name?`. **Source-breaking** for code that named `RoleAssignment[]` as this call's type. |
 | (e) legacy OIDC link pair | `federation.oidcAuthorize`: `current_password` (`Sensitive<string>`), `state` optional and ignored, response gains the server's `state`; `federation.oidcCallback` answers `external_account`. Console sign-in only. |
@@ -94,14 +100,74 @@ show(`Linked ${result.link.externalAccount}`); // alreadyLinked: true is a succe
   the `{ raw, hashed }` pair `nativeNonce()` (`axiam-sdk/node`) returns, or a raw nonce you made
   with the platform's CSPRNG (React Native). Sign in with Apple is linkable only this way
   (`linkableInBrowser: false`).
-- **No retry** on any status (rule 12); the three requests that carry `currentPassword` are not
-  replayed by the §9 guard either. Errors: `400` `ValidationError` (a `NetworkError`), `401`
+- **An account without a password** (contract 1.75, rules 14 and 15). `stepUp` of
+  `listMyProviderLinks()` says how the account confirms a change: `password`, `provider` or
+  `unavailable`. With `provider`, sign in again at a linked provider whose `canStepUp` is `true` and use
+  the token once, within five minutes:
+
+  ```ts
+  const { authorizeUrl, state } = await client.startProviderLinkStepUp(linkId, callbackUrl);
+  // … send the browser there; at the callback compare `state` first …
+  const { stepUpToken } = await client.completeProviderLinkStepUp(state, code);
+  await client.startProviderLinkWithProof(providerId, callbackUrl, LinkProof.stepUpToken(stepUpToken));
+  ```
+
+  `LinkProof.password(…)` is the other proof; `unlinkProviderWithProof` and
+  `linkProviderIdTokenWithProof` take one too. The SDK never chooses a proof or starts a step-up.
+  At the callback the provider can return `error` instead of `code`: `another_identity`,
+  `sign_in_time_missing`, `sign_in_too_old`, `provider_error` or a code of its own (an open set).
+- **`403`** is an `AuthzError` with `error` (`step_up_required`, `step_up_unavailable`), `reasonCode` and
+  `serverMessage`. Show the server's message; do not add advice of your own. What helps after
+  `step_up_unavailable`, by `reasonCode` (an open set):
+
+  | `reasonCode` | What helps |
+  |---|---|
+  | `sign_in_too_old` | sign out at the provider, then try again |
+  | `sign_in_time_missing`, `provider_cannot_prove_sign_in` | another linked provider, or a password (`firstPassword` of `listMyProviderLinks()` says how to get one) |
+  | `managed_by_provider` | only an administrator can change the links |
+
+- **An account managed by its provider** (rule 19): `managed` of `listMyProviderLinks()` is `true`
+  (`false` from a server that does not send it). Its links are changed by an administrator only; every
+  change by the person is `403` `managed_by_provider`, whatever `stepUp` and `canStepUp` say. The SDK refuses
+  nothing by itself, and an application should not either: an administrator's invitation
+  (`invitationToken`) still works. Do not offer "forgot password" as a way out.
+- **Native link, new code** (rule 16): `startNativeProviderLink(provider)` first. Give `nonceSha256` to
+  the provider's SDK, ask for a new sign-in, then
+  `linkProviderIdTokenWithProof(provider, idToken, start.nonce, proof, start.state)`.
+- **No retry** on any status (rule 12), and `start`, `complete`, `unlink` and the native link are
+  not replayed by the §9 guard either; only `listMyProviderLinks` is. Errors: `400` `ValidationError` (a `NetworkError`), `401`
   `AuthError`, `403` `AuthzError`, `404` `NotFoundError`, `409` `ConflictError` (an `AuthzError`:
   linked to another account, or the last way in), `429` `NetworkError`.
-- `currentPassword`, `invitationToken`, `idToken`, `nonce` and `code` accept `Sensitive<string>`
-  and are never logged or put in an error.
+- `currentPassword`, `invitationToken`, `idToken`, `nonce`, `code`, the step-up token and an offer accept
+  `Sensitive<string>` and are never logged or put in an error.
+
+**An address that already has an account** (contract 1.75, rules 17 and 18). A first provider sign-in
+whose address belongs to an account is refused with `409`, which may carry an offer to link the two.
+The person signs in to the account once, in the ordinary way, and accepts:
+
+```ts
+try {
+  await oidc.ssoComplete({ state, code });
+} catch (err) {
+  if (!(err instanceof AuthzError) || !err.linkOffer) throw err;
+  const offer = await client.getProviderLinkOffer(err.linkOffer);
+  // Show BOTH names before asking for a password. The offer does not say whether the account has one.
+  showProviderAccount(offer.providerName, offer.externalName, offer.externalAccount);
+  const login = await client.login(offer.email, password);
+  if (login.status === 'mfa_required') await client.verifyMfa(login.mfaToken, totpCode);
+  await client.acceptProviderLinkOffer(err.linkOffer); // or declineProviderLinkOffer
+}
+```
+
+Use one session for all of it: `client` and `oidc` on the same `NodeSession`, or the same browser. An
+offer lives fifteen minutes. `logout()` empties the Node jar and with it the cookie the offer needs, so
+after `409` `signed_in_to_another_account` sign in as the other person without logging out. A
+session from before the offer, or from a provider, needs a `proof` as second argument. SAML and Apple
+return to your callback page instead, with `error=account_exists`, `state` and `axiam_link_offer`:
+compare `state` before you use the offer.
 
 Tests: `test/rest/federationLinks.test.ts` (the five §38.5 tests, the native variant included),
+`test/rest/federationLinkProofs.test.ts` (rules 14-19),
 `test/management/contract174.test.ts` (§27.16 (a), (b), (d), (f), lock reports),
 `test/rest/stepUp174.test.ts` (`mfaConfirm`, `webauthnRegisterFinish`).
 
@@ -148,9 +214,13 @@ requested, not of this SDK.
 
 ### Contract 1.70 — post-quantum key exchange (§6.2)
 
-Every TLS connection this SDK opens itself offers the hybrid group **`X25519MLKEM768`** first,
-then X25519, then P-256, P-384 and P-521, and sends a key share for both `X25519MLKEM768` and
-X25519 (so an X25519-only server answers without a `HelloRetryRequest`). The hybrid group is
+Every TLS connection this SDK opens itself offers, in this order, **`X25519MLKEM768`**,
+`SecP256r1MLKEM768`, `SecP384r1MLKEM1024` (the last two for a peer limited to the NIST curves),
+then X25519, P-256, P-384, P-521, X448, ffdhe2048 and ffdhe3072, and sends a key share for
+`X25519MLKEM768` and X25519 only (so an X25519-only server answers without a `HelloRetryRequest`,
+and a server that wants another group asks for it). Pure ML-KEM is never offered. This per-connection
+list replaces a process-wide one (`--tls-default-ecdh-curve`, `tls.DEFAULT_ECDH_CURVE`, an OpenSSL
+configuration file) on the SDK's own connections. A hybrid group is
 **offered, never required**: a server that does not pick it gets a classical handshake and nothing
 fails. It changes key exchange only — certificates, their signatures, the `CertificateVerify`
 signature, AXIAM's EdDSA JWTs and the PKI stay classical; it protects recorded sessions from later
@@ -179,6 +249,17 @@ inputs `grpc.ChannelCredentials.createSsl` uses, then `createFromSecureContext`)
 1.73 the JWKS fetch and the revocation feed also go through an SDK-built `node:https` agent for
 an https URL (for the §6.3 floor), so they carry the group list too.
 
+**Prefer the strongest group** (§6.2 rule 8, off by default). `preferStrongestKex: true` on the
+client options (REST, the JWKS fetch and gRPC clients built from that client's session), or
+`tls: { preferStrongestKex: true }` for `consume`, `connectAuthzRequester` and `reactorServe`, puts
+`SecP384r1MLKEM1024` first. It cannot fail a handshake that would succeed without it, and other
+clients are unaffected. It costs a larger first flight, or one more round trip. It is not a FIPS
+mode or a compliance claim.
+
+```typescript
+const client = createNodeClient({ baseUrl, tenantId, preferStrongestKex: true });
+```
+
 **Capability query.** `postQuantumKexAvailable()` (root entry) returns `{ rest, grpc, amqp }`:
 whether the connections the SDK opens on each transport will offer the group in this runtime, as
 configured. It is derived, not hard-coded: a local `tls.createSecureContext` probe with the group
@@ -193,19 +274,19 @@ describes only the connections the SDK dials itself (`connectAuthzRequester`, `c
 `reactorServe`).
 
 **Negotiated group (rule 5).** `client.negotiatedKeyExchangeGroup()` returns the `NamedGroup` name
-(`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, …) of the most recent REST connection, or
-`undefined` before the first one. Node's `getEphemeralKeyInfo()` names classical groups but returns
-nothing for the ML-KEM hybrid, so a TLS 1.3 connection on an SDK agent that offered the hybrid group
-and reports no classical key reads as `"X25519MLKEM768"` — the only non-classical group offered.
+(`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, …) of the most recent REST connection, as far as
+Node reports it. Node 26 names every group. Node 22 names the classical ones only, and three hybrids
+are offered, so a hybrid connection reads `"unknown"` there. `undefined` means no connection yet.
 **gRPC and AMQP do not expose it:** grpc-js gives no access to the channel's TLS socket, and the
 AMQP connections the SDK opens are private to the requester/consumer it returns.
 
 **Tests.** `test/node/pqKex.test.ts` runs the three §6.2 tests on all three transports against
 local TLS 1.3 servers (Node's own, or — where Node's OpenSSL cannot serve the hybrid group — a Go
 ≥ 1.24 helper, `test/node/testdata/pq-tls-server.go`) trusting a run-time-generated CA through
-`customCa`: hybrid-only (succeeds and reads `X25519MLKEM768` where the query says `true`, fails
+`customCa`: hybrid-only (succeeds where the query says `true`, fails
 where it says `false`), X25519-only (succeeds, reads `x25519`), and Node's process-wide TLS
-defaults and `https.globalAgent` unchanged afterwards. `test/rest/pqKex.test.ts` covers the probe's
+defaults and `https.globalAgent` unchanged afterwards. `test/node/pqKexOrder.test.ts` reads the
+group order off each transport's `ClientHello`. `test/rest/pqKex.test.ts` covers the probe's
 fallback, the group naming, and the caller-built session.
 
 ### Contract 1.68 — security audit 2026-11-14, Wave 2 (§34.12) — release 1.4.0
@@ -326,7 +407,7 @@ TypeScript:
 | §31 `expected_updated_at` | §31.3 rule 4 | On `ScimTargetInput`, sent exactly as given and only when set; `scimTargetInputFrom` carries the read's `updated_at`, so a read-modify-write of a target written since is `409`. |
 | §27.15 `window_minutes` | §27.15 note 1 | On the `notificationRules` models, sent as given (never clamped) and only when set. |
 | §27.15 `allow_sha1_signatures`, `idp_metadata_signing_cert_pem` | notes 6, 7 | On the three federation configuration models, sent only when set; a response without `allow_sha1_signatures` (a server before 1.0.0) reads `false`. |
-| §27.15 note 8 | §27.4 rule 5 | `federation.updateConfig`: each of the ten nullable members of `UpdateFederationConfigRequest` is cleared by `null` and left unchanged when `undefined`, and the body carries exactly the members you set. |
+| §27.15 note 8 | §27.4 rule 5 | `federation.updateConfig`: each of the ten nullable members of `UpdateFederationConfigRequest` is cleared by `null` and left unchanged when `undefined`, and the body carries exactly the members you set. Setting or clearing `apple_team_id` and `apple_key_id` needs `client_secret` in the same request (`400` otherwise). |
 | §12.1 refresh `scope` | §12.1 | An `oidcRefresh` result's `scope` is the refresh response's, which may be narrower than the grant's. |
 | §21.5 discovery | §21.5, §12.1 | `OidcConfiguration` carries the four revocation and introspection auth members, all optional; a document without them decodes. |
 
@@ -392,7 +473,7 @@ browser bundle pulls in no Node-only code. §12.2 forbids splitting them across 
 the four operations contract 1.38 adds are on `OidcClient` too, with the nine that preceded
 them, even though three of them need no Node-only code at all.
 
-§27 is implemented **in full**, both halves: the 206-operation imperative surface *and*
+§27 is implemented **in full**, both halves: the 207-operation imperative surface *and*
 the §27.6 declarative manifest with its §27.7 `defineManifest` and decorator forms. The
 contract asks an SDK that ships only one half to say which; this one ships both.
 
@@ -413,7 +494,7 @@ helpers built on them) funnel through `authenticateRequest`, which applies **eve
 rule on every inbound token: EdDSA `alg` pinned before the JWKS is consulted, a REQUIRED
 `exp` (`jose` only checks `exp` *if present*, so `requiredClaims: ['exp']` is passed
 explicitly), `nbf` honoured when present, `tenant_id` asserted against the session's
-configured tenant, `iss`/`aud` checked when configured, all under a named 60-second
+configured tenant, `iss` checked when configured, `aud` against the guard's audience (below), a permission token refused (below), all under a named 60-second
 `CLOCK_SKEW_LEEWAY_SEC`, **since contract 1.68 rules 10–12** (a header `typ` other than `at+jwt`,
 a `purpose` claim, or a header with no `kid` is refused, so AXIAM's MFA-challenge and WebAuthn
 state tokens never pass as access tokens) — **and, since contract 1.51, rule 9**: a token carrying `cnf` is
@@ -445,14 +526,32 @@ CHANGELOG's `[Unreleased]` Breaking entry.
 
 Because the `/oauth2/jwks` trust anchor is **organization-wide**, the session guarding a
 resource server must be configured with the tenant **UUID** (`tenantId`), since that is
-what the `tenant_id` claim carries. `expectedIssuer` / `expectedAudience` are optional and
-unset by default:
+what the `tenant_id` claim carries. `expectedIssuer` is optional and unset by default.
+
+**A guard states its audience (contract 1.75 rule, H-059).** `axiamMiddleware`, `requireAuth`,
+`axiamPlugin` and `requireAuthHook` throw a `ValidationError` when they are built without
+`expectedAudience`, and `verifyAccessToken` / `authenticateRequest` reject the call with the same
+error. `expectedAudience` takes one value or an array (the token's `aud` must contain one of them):
+`'axiam:user'` for a resource server that serves people, `'axiam:m2m'` for one that serves
+machines, or your own resource URI. A blank value or an empty array counts as unset. No default is
+filled in. `acceptAnyTenantAudience: true` opts out: the guard then admits an access token of this
+tenant whatever it was issued for, one minted for another resource server or a machine included;
+it cannot be combined with `expectedAudience` or `resourceMetadataUrl`. A client that builds no
+guard needs neither option.
+
+**A UMA permission token is not a sign-in (§10.1 rule 14).** The guards answer `401` to a token
+with a `permissions` claim. A UMA resource server sets `acceptPermissionTokens: true` beside
+`expectedAudience: 'axiam:user'`; the identity then carries `permissions` (the unexpired
+entries) and no `roles` or `scopes`. **A handler behind the bare guard must look at that list**:
+reaching it proves only that the token is genuine. `requireAccess` admits such an identity only
+for a `(resource, action)` pair on the list, and still asks the server; `requireRole` and
+`requireScope` answer `403`.
 
 ```ts
 const client = createNodeClient({
   baseUrl: 'https://iam.example.com',
-  tenantId: '…-uuid-…',        // §10.1 rule 4 — compared against the tenant_id claim
-  expectedAudience: 'axiam:user', // §10.1 rule 6 — optional, recommended
+  tenantId: '…-uuid-…',           // §10.1 rule 4, compared against the tenant_id claim
+  expectedAudience: 'axiam:user', // §10.1 rule 6, required for a guard
 });
 app.use(axiamMiddleware(client.session));
 ```
@@ -475,6 +574,19 @@ type in a **minor** release (a new management namespace, an optional request mem
 union); **a removal waits for 2.0.0**. Releases are published on npm's `latest`
 dist-tag, so a bare `npm install axiam-sdk` resolves the newest one.
 
+Every entry works with `import` and with `require('axiam-sdk')`, and has types for both (TypeScript
+`moduleResolution` `nodenext`, `node16` or `bundler`; the older `node` finds the main entry only).
+`require` of `/node`, `/grpc` and, with NestJS 12, `/nestjs` needs Node 22.12 or later, because these
+entries depend on packages that are ES modules only. Up to 1.7.1 `require` gave an empty object or an
+error, and ES module projects got no types.
+
+`instanceof` works across entries, for the error classes and `Sensitive`: an error of a client made
+with `createNodeClient` of `axiam-sdk/node` is an `instanceof` the `AuthError` of `axiam-sdk`, and
+`/node` exports the error classes too. Up to 1.7.1 it was not. One thing does not cross entries: the
+TLS settings of a session. With `customCa` or `clientCert`, take `createOidcClient` from the entry that
+made the session (`axiam-sdk/node`), or its key set request does not trust your CA and every login is
+refused.
+
 ## Supported Node versions
 
 | | Version | Why this one |
@@ -487,7 +599,7 @@ Node 24 (Active LTS) sits between the two and is supported.
 **The SDK is built against the floor, and runs on everything up to the newest.**
 Those are two different claims, and CI proves each separately: the gating
 matrix in `sdk-ci-typescript.yml` runs `build`, `typecheck`, the full test
-suite and the CommonJS-require smoke tests on **22 and on 26**. The floor leg
+suite and the package check (`require`, `import` and the types of every entry) on **22 and on 26**. The floor leg
 is what stops a Node 24-only built-in from slipping in; the newest leg is what
 catches a removal, and is the runtime `tsc` is typechecking against. A line
 between two green legs is interpolation, which is why the matrix is two legs
@@ -599,7 +711,9 @@ await device.management.serviceAccounts.list(); // adopted: carries Authorizatio
 - **Reachable only on a client built with a certificate.** Calling it on one that was not
   fails client-side with `AuthError` and **zero wire calls** — the server would answer
   `401` in any case, so going to the wire earns nothing.
-- **Adopted like a `login()` result.** Every subsequent same-origin request carries the
+- **Adopted like a `login()` result.** It replaces the session held before (cookies, CSRF
+  token and remembered identifiers), as `loginClientCredentials({ adoptAsCredential: true })`
+  does, so use two clients to hold a user session and a service credential. Every subsequent same-origin request carries the
   token as `Authorization: Bearer`, and withholds any cookie a previous session on the same
   client left behind — the server reads the `axiam_access` cookie *before* the
   `Authorization` header, so a stale one would otherwise silently win.
@@ -607,7 +721,10 @@ await device.management.serviceAccounts.list(); // adopted: carries Authorizatio
   `authenticateDevice()` again — one TLS handshake. A later `401` on the adopted token
   surfaces as `AuthError` without a refresh attempt, on REST and gRPC alike — gRPC calls
   send the device token too (not the cookie-jar-synced one) once it is adopted.
-- **Held until replaced.** `logout()` clears it; `refresh()` does not. Any later
+- **Held until replaced.** `logout()` discards it and sends nothing (the token names no session at
+  the server; the same holds for an adopted client-credentials token); `refresh()` does not clear
+  it. An application that holds a refresh token from CIBA or the device grant ends that grant
+  with `revoke`; `logout()` does not. Any later
   session-establishing call replaces it with its own session: `login()`, `verifyMfa()`,
   `loginOpaque()`, a WebAuthn authentication, an SSO/federation completion,
   `loginClientCredentials({ adoptAsCredential: true })`, or another `authenticateDevice()`
@@ -692,6 +809,10 @@ does not reach a token already in a caller's hands until it expires — up to fi
 minutes. The documented answer has been "route the decision through gRPC introspection
 instead", which is correct and costs a round trip **per request**.
 
+A deployment whose gRPC checks run with strict revocation (`AXIAM__GRPC__STRICT_REVOCATION=true`)
+refuses there, with `UNAUTHENTICATED`, what REST refuses: a user's token whose session is over or
+cannot be read, and a user's token that names no session, such as one of the device grant.
+
 A deployment can publish `GET /oauth2/revocations`: the hashed ids of sessions revoked
 within the last access-token lifetime. Attach a poller and the guard rejects a revoked
 session within **one poll interval** instead, for one cacheable fetch per interval:
@@ -760,6 +881,18 @@ Tokens arrive exclusively via `httpOnly` `Set-Cookie` — no raw session token i
 exposed to application code. CSRF forwarding (cookie double-submit, CONTRACT.md §3) and
 single-flight refresh (CONTRACT.md §9) are handled automatically.
 
+In a browser the platform owns those cookies, their expiry included: the SDK neither reads nor
+keeps them, and sends the refresh cookie the browser still holds. The tenant and organization UUIDs a
+refresh needs come from the sign-in response (password, MFA, OPAQUE, passkey setup) and live as long
+as the client object. After a page reload, or after a passkey or federation sign-in, configure
+`tenantId` and `orgId`, or sign in again.
+
+**Two tabs that share the cookies** can refresh at the same moment. The refresh token is used once, so
+one of the two is refused and its call ends with an `AuthError`, although the other tab has just renewed
+the session. The SDK does not repeat the request by itself. After an `AuthError` from a refused refresh
+the application may send **its own request once more** before it signs the person out; if that fails
+too, the session is over.
+
 ### Node — gRPC authz (`axiam-sdk/grpc`)
 
 ```typescript
@@ -777,6 +910,9 @@ const decision = await grpcClient.checkAccess({
 
 grpcClient.close();
 ```
+
+Messages are protobuf, encoded by the code generated from `proto/axiam/v1`. Up to 1.7.1 the gRPC
+clients sent JSON, which no AXIAM server accepts: every call failed with `13 INTERNAL`.
 
 The gRPC channel is constructed once and reused; `UNAUTHENTICATED` responses transparently
 share the same single-flight refresh guard as the REST persona (CONTRACT.md §9).
@@ -847,13 +983,16 @@ tokenClient.close();
   disagree about whether a token is a bearer token (§10.3 rule 1).
 - **Boundness comes from `cnf` alone, never `token_type`** — a certificate-bound token is
   reported `"Bearer"` too.
-- With no caller token, both calls raise `AuthError` client-side, with zero wire calls.
+- The caller may be a user's session or an adopted bearer token, such as that of
+  `loginClientCredentials({ adoptAsCredential: true })`. With neither, both calls raise `AuthError`
+  client-side, with zero wire calls.
 
 ### Node — AMQP consumer (`axiam-sdk/amqp`)
 
 ```typescript
 import { consume, Sensitive } from 'axiam-sdk/amqp';
 
+// An unset variable gives an empty key, which consume() refuses before it connects.
 const signingKey = new Sensitive(Buffer.from(process.env.AXIAM_AMQP_SIGNING_KEY ?? '', 'hex'));
 
 await consume(
@@ -913,16 +1052,18 @@ answering in your place (§8 trust boundary). An answer that does not verify, na
 or matches no outstanding request is nacked without requeue and the check keeps waiting; with no
 verified answer it rejects with `NetworkError` at the timeout. A deny is a decision
 (`allowed: false`, `reasonCode`), not an error. `createAuthzRequester(channel, options)` takes an
-existing amqplib channel instead.
+existing amqplib channel instead. If your own channel or transport names the reply queue itself, the
+operator must list that queue in `AXIAM__AMQP__AUTHZ_REPLY_QUEUES`; otherwise AXIAM answers on the shared
+queue and every check times out.
 
-The AMQP authorization requester requires an AXIAM server of 1.68 or later (contract 1.68). Such a
+The AMQP authorization requester requires AXIAM 1.4.0 or later (contract 1.68). Such a
 server signs every authorization response with the tenant's AMQP subkey and answers on the
-requester's private `reply_to` queue. A server older than 1.68 ignores `reply_to` and answers,
+requester's private `reply_to` queue. An older server ignores `reply_to` and answers,
 unsigned, only on the shared `axiam.authz.response` queue, which this requester never reads:
 against it every check times out. There is no option to accept unsigned responses (CONTRACT 1.69
 §8): no AXIAM server sends one to a reply queue, so an unsigned response can only have been
-published by someone else, and it is discarded and logged. During a rolling upgrade from a pre-1.68
-server, use REST or gRPC authorization until every replica runs 1.68 or later.
+published by someone else, and it is discarded and logged. During a rolling upgrade from an older
+server, use REST or gRPC authorization until every replica runs AXIAM 1.4.0 or later.
 
 Every discarded answer logs one warning on `axiam_sdk.security` carrying `timestamp`, `exchange`
 (`""` for the default exchange), `routingKey` (the requester's reply queue), `tenantId` (the
@@ -1136,7 +1277,11 @@ import express from 'express';
 import { createNodeSession } from 'axiam-sdk/grpc';
 import { axiamMiddleware, type AxiamRequest } from 'axiam-sdk/middleware';
 
-const session = createNodeSession({ baseUrl: 'https://iam.example.com', tenantSlug: 'acme' });
+const session = createNodeSession({
+  baseUrl: 'https://iam.example.com',
+  tenantId: '…-uuid-…',
+  expectedAudience: 'axiam:user',
+});
 const app = express();
 
 app.use(axiamMiddleware(session));
@@ -1154,7 +1299,11 @@ import Fastify from 'fastify';
 import { createNodeSession } from 'axiam-sdk/grpc';
 import { axiamPlugin, type AxiamFastifyRequest } from 'axiam-sdk/middleware';
 
-const session = createNodeSession({ baseUrl: 'https://iam.example.com', tenantSlug: 'acme' });
+const session = createNodeSession({
+  baseUrl: 'https://iam.example.com',
+  tenantId: '…-uuid-…',
+  expectedAudience: 'axiam:user',
+});
 const app = Fastify();
 
 app.register(axiamPlugin(session));
@@ -1180,8 +1329,10 @@ additionally needs an authz-capable client on the session (`authzClient`, satisf
 `AxiamClient.checkAccess`):
 
 ```typescript
+import express from 'express';
 import { AxiamClient } from 'axiam-sdk/rest';
 import { createNodeSession } from 'axiam-sdk/grpc';
+import { createOidcClient } from 'axiam-sdk/node';
 import {
   axiamMiddleware,
   fromParam,
@@ -1191,12 +1342,24 @@ import {
   type AuthzVerifiableSession,
 } from 'axiam-sdk/middleware';
 
-const session = createNodeSession({ baseUrl: 'https://iam.example.com', tenantSlug: 'acme' });
+const session = createNodeSession({
+  baseUrl: 'https://iam.example.com',
+  tenantId: '…-uuid-…',
+  expectedAudience: 'axiam:user',
+});
+// The decisions are asked by a signed-in client of its own: a SERVICE ACCOUNT with a role
+// granting `authz:check_as`. A client that never signed in fails every check closed.
+const serviceSession = createNodeSession({ baseUrl: 'https://iam.example.com', tenantId: '…-uuid-…' });
 const authzSession: AuthzVerifiableSession = {
   ...session,
-  // Adopts the SAME session, so the cookie jar/refresh guard is shared with axiamMiddleware.
-  authzClient: new AxiamClient({ baseUrl: 'https://iam.example.com', tenantSlug: 'acme' }, session),
+  authzClient: new AxiamClient({ baseUrl: 'https://iam.example.com', tenantId: '…-uuid-…' }, serviceSession),
 };
+// The grant issues no refresh token: sign in again before `expiresIn` runs out, as
+// examples/service-account.ts does.
+await createOidcClient(serviceSession, {
+  clientId: process.env.AXIAM_SA_CLIENT_ID!,
+  clientSecret: process.env.AXIAM_SA_CLIENT_SECRET!,
+}).loginClientCredentials({ adoptAsCredential: true });
 
 const app = express();
 app.use(axiamMiddleware(session));
@@ -1212,6 +1375,9 @@ app.get('/admin', requireRole(session, 'admin'), (_req, res) => res.json({ ok: t
 
 // OAuth2 scope check — what the client was granted, not what the user holds.
 app.get('/reports', requireScope(session, 'reports:read'), (_req, res) => res.json({ ok: true }));
+
+// Listen only now: a failed sign-in above stops the process first.
+app.listen(8080);
 ```
 
 **`requireRole` needs the `roles` scope (contract 1.68, §11.2 rule 11).** It reads the verified
@@ -1327,7 +1493,7 @@ const oidc = createOidcClient(session, {
 | `oidcRefresh({ refreshToken, scope?, tenantId?, configuration? })` | `POST /oauth2/token?tenant_id=…` | `grant_type=refresh_token`, under the §9 single-flight guard. **Distinct from `AxiamClient.refresh()`**, which drives the cookie-session path |
 | `loginClientCredentials({ scope?, tenantId?, adoptAsCredential?, configuration? })` | `POST /oauth2/token?tenant_id=…` | Service-account M2M login; no `openid` scope, no ID token. `adoptAsCredential: true` uses the token as the session's bearer credential |
 | `introspect({ token, tokenTypeHint?, tenantId?, configuration? })` | `POST /oauth2/introspect?tenant_id=…` | RFC 7662; requires a `clientSecret` |
-| `revoke({ token, tokenTypeHint?, tenantId?, configuration? })` | `POST /oauth2/revoke?tenant_id=…` | RFC 7009; returns `void` and is **idempotent** — a `200` for an unknown token is success |
+| `revoke({ token, tokenTypeHint?, tenantId?, configuration? })` | `POST /oauth2/revoke?tenant_id=…` | RFC 7009; returns `void` and is **idempotent** — a `200` for an unknown token is success. |
 | `ssoStart({ federationConfigId, redirectUri, tenantId?/tenantSlug?, orgId?/orgSlug? })` | `POST /api/v1/auth/federation/oidc/start` | Upstream-IdP SSO step 1; returns `{ authorizeUrl, state, expiresInSecs }` |
 | `ssoComplete({ state, code })` | `POST /api/v1/auth/federation/oidc/callback` | Step 2; the session arrives as `Set-Cookie`, so it needs the cookie-jar-backed Node session |
 | `ssoProviders({ orgId?/orgSlug?, tenantId?/tenantSlug? })` | `GET /api/v1/auth/federation/providers` | Which "Sign in with X" buttons to render. Identifiers go in the **query string**, not a body. An **empty list is a success** — see below |
@@ -1340,6 +1506,11 @@ const oidc = createOidcClient(session, {
 A relying party that already knows which provider its user should use can send the browser
 straight there. `idpHint` takes a provider's UUID, its `provider_slug` or a branded kind name
 (`google`, `apple`, …) and is emitted once as `axiam_idp_hint`; there is no `kc_idp_hint`.
+
+For a client registered `honour`, a request with `prompt=login`, `consent` or `select_account`, or with
+`max_age=0`, is completed only in the browser that started it and after the interaction took place;
+otherwise the callback gets `login_required`. Do not repeat it automatically, and never add
+`axiam_login_hop` or `axiam_consent_hop`: those are the server's own parameters.
 
 ```ts
 const request = oidc.oidcBegin({ configuration, redirectUri, idpHint: 'corp-okta' });
@@ -1483,6 +1654,7 @@ const { login, callback } = oidcLoginHandlers({
   store: new MemoryOidcStateStore(),
   redirectUri: 'https://app.example.com/auth/callback',
   scope: 'openid profile email',
+  // tenantId: '…-uuid-…',  // needed when `oidc` was built with a tenant slug and never signed in
   // Establishing YOUR app session is your decision — the SDK validates the login
   // and hands you the token set, the consumed entry and the request.
   onSuccess: (tokens, _entry, req) => establishMySession(req, String(tokens.idClaims?.sub)),
@@ -1497,6 +1669,10 @@ callbackPath }))`. Both are thin adapters over the shared `beginOidcLogin`/`comp
 core, so they cannot drift. Failure mapping is identical: `400` malformed callback, `401`
 authentication failure (unknown/expired/replayed state, IdP error, ID-token failure, OAuth2
 protocol error), `503` when AXIAM is unreachable — never a silent success.
+
+**The tenant of the exchange (§12.8 rule 5).** The code exchange names the tenant by UUID: `tenantId` of
+these options, else the UUID the client was built with, else the one an earlier login on the client
+resolved. With none of them the login route answers `500 configuration_error` and does not redirect.
 
 **Browser binding (contract 1.68, §12.8; C7).** The login route sets an
 `__Host-axiam_oidc_bind` cookie (`HttpOnly; Secure; SameSite=Lax; Path=/`, ten minutes) and the
@@ -1525,7 +1701,8 @@ contain the `client_id` (with `azp` required when there are multiple audiences);
 `nbf` must hold within at most 60 s of clock skew; and the `nonce` claim must match the
 `oidcBegin` nonce (constant-time). Any failure raises `AuthError` with a stable
 `reason` code — `invalid_alg`, `unknown_kid`, `invalid_signature`, `invalid_issuer`,
-`invalid_audience`, `token_expired`, `nonce_mismatch` — and **discards the entire token set**;
+`invalid_audience`, `token_expired`, `nonce_mismatch`, `id_token_missing` (a code exchange
+answered without an `id_token`) — and **discards the entire token set**;
 the access and refresh tokens from that response never reach the caller. There is no option
 to disable or skip this.
 
@@ -1593,6 +1770,9 @@ protection: a hostile server that wanted the plaintext could answer `404` and
 get the fallback above regardless. `required` is what closes that, server-side,
 by refusing `/auth/login` for every principal in the tenant.
 
+Under `"optional"`, one mistyped password of a user who has a record counts as **two** failed attempts
+at the server: the OPAQUE exchange, then the password sign-in.
+
 ### What this buys, and what it does not
 
 OPAQUE closes holes TLS 1.3 does not:
@@ -1658,6 +1838,15 @@ if (!(await client.opaqueAvailable())) {
   // use login() — this installation cannot do OPAQUE
 }
 ```
+
+In Node the SDK reads the `.wasm` file from the installed package, so nothing is fetched. In a
+browser the package fetches it from beside its own script. Bun and Deno are treated as a browser is,
+because they fetch `file:` URLs themselves; that is not tested. Up to 1.7.1 `opaqueAvailable()` was
+`false` in Node even with the package installed.
+
+When the package is installed and still does not load, `opaqueAvailable()` is `false` as well, and
+the `OpaqueUnavailableError` of `loginOpaque` has the reason in `cause`. Without the package `cause`
+is `undefined`.
 
 It is imported lazily and memoized, so a consumer who never calls OPAQUE does
 not pay the wasm payload at module-load time, and two concurrent logins do not
@@ -2124,6 +2313,10 @@ Most of what this method does is refuse to be helpful, and each refusal is delib
   token; the SDK supplies none.
 - **No auto-narrowing after `invalid_scope`.** The server refuses rather than silently
   narrowing precisely so the caller finds out here.
+- **`clientIp` is a statement, not evidence** (§15.2 rule 11). Optional: the end user's address as your
+  backend saw it, one IPv4 or IPv6 address without a port. The server records it, marked as unverified,
+  in its audit and reactor events; no decision uses it. The SDK sends it as given and never takes it from
+  a request header by itself. A malformed one is `invalid_request`. AXIAM before 1.8.0 ignores it.
 - **No refresh token, ever** — `ExchangedToken` has no such field, so there is nothing to
   synthesise. Re-run the exchange.
 - **No adoption.** The issued token is handed onward in one call; adopting it would
@@ -2318,6 +2511,10 @@ caller who was going to be refused is refused either way; letting an outage turn
 a 500 would give it a second consequence, and letting it turn into an allow would be a
 security bug.
 
+**The guard in front of it must accept the RPT it sends callers to fetch.** Build the session
+with `expectedAudience: 'axiam:user'` and `acceptPermissionTokens: true`; without the latter the
+retry with the RPT is a `401`.
+
 ### Consuming the challenge (`axiam-sdk/node`)
 
 ```ts
@@ -2339,15 +2536,24 @@ is documented on the generated API docs for `axiam-sdk/node`.
 
 ## Webhook signature verification (`axiam-sdk/node`, CONTRACT.md §13)
 
-AXIAM signs every webhook delivery with a Stripe-style signed timestamp:
+AXIAM signs every webhook delivery:
 
 ```
-X-Axiam-Signature: t=<unix_seconds>,v1=<hex_lowercase_hmac>
+X-Axiam-Signature: t=<unix_seconds>,v1=<hex>,v2=<hex>
+v1 = HMAC-SHA256(secret, "<t>.<raw_body>")
+v2 = HMAC-SHA-512(secret, "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")
 ```
 
-where `v1 = HMAC-SHA256(secret_utf8_bytes, "<timestamp>.<raw_body>")`. `verifyWebhook`
-recomputes and checks that signature — in constant time, with a two-sided freshness window —
-so integrators never hand-roll (or skip) the comparison.
+`v2` covers the delivery id and the event type; `v1` covers neither. After a secret change the
+server signs with the new and the previous secret until the grace window ends, so a version may
+occur twice. `verifyWebhook` checks the signature in constant time with a two-sided freshness window.
+
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your server is AXIAM 1.8.0 or later,
+switch on `requireV2`: without it, somebody who captured a delivery can strip the new signature and
+replay the body for up to five minutes under another delivery id.
+
+A `v1` or `v2` value that is not hex of its length does not match, but it is present: with both headers
+given, a delivery whose only `v2` is malformed is refused even beside a good `v1`.
 
 ```typescript
 import { verifyWebhook, WebhookVerifyError, Sensitive } from 'axiam-sdk/node';
@@ -2355,18 +2561,57 @@ import { verifyWebhook, WebhookVerifyError, Sensitive } from 'axiam-sdk/node';
 const secret = new Sensitive(process.env.AXIAM_WEBHOOK_SECRET!);
 
 try {
-  const { event, id } = verifyWebhook(secret, req.header('X-Axiam-Signature')!, req.rawBody);
-  // `event`/`id` come from the verified body's own `event`/`id` fields; `X-Axiam-Delivery`
-  // is the at-least-once dedup key — keep a short-lived seen-set, since a retry replays a
-  // validly-signed request inside the freshness window.
-  console.log('verified webhook:', event, id);
-} catch (err) {
-  if (err instanceof WebhookVerifyError) {
-    res.status(400).end();   // err.reason is a stable code; err.message never
-                              // contains the secret or the expected signature
+  const { event, deliveryId, signatureVersion } = verifyWebhook(
+    secret,
+    req.header('X-Axiam-Signature')!,
+    req.rawBody,
+    {
+      deliveryId: req.header('X-Axiam-Delivery'),
+      eventType: req.header('X-Axiam-Event'),
+      requireV2: true, // AXIAM 1.8.0 or later
+    },
+  );
+
+  // Deduplicate on (this webhook, deliveryId), from a v2 result only.
+  const key = signatureVersion === 'v2' ? `orders-webhook:${deliveryId}` : undefined;
+  if (key) {
+    // Claim the key in one atomic step (SET key NX EX 60): of two copies, one does the work.
+    // The lease is shorter than the retry time that remains.
+    const claim = await seen.claim(key, { leaseSeconds: 60 }); // 'claimed' | 'in-progress' | 'done'
+    if (claim === 'done') return res.status(204).end();
+    if (claim === 'in-progress') return res.status(503).end(); // AXIAM sends it again
   }
+  try {
+    await handle(event);
+  } catch (err) {
+    if (key) await seen.release(key); // let the retry do the work
+    throw err;
+  }
+  if (key) await seen.complete(key, { ttlHours: 24 }); // only after the work succeeded
+  res.status(204).end();
+} catch (err) {
+  if (!(err instanceof WebhookVerifyError)) throw err; // your own failure: answer 500 and log it
+  res.status(400).end();     // err.reason is a stable code; err.message never
+                             // contains the secret or the expected signature
 }
 ```
+
+**Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryId`, only from a
+result verified with `v2`; keep it at least as long as the webhook retries and never less than
+24 hours. A key that is done is answered `2xx`. One that is in progress is answered `503`, so that
+AXIAM sends the delivery again: a `2xx` there loses the event if the first copy fails. A new one is
+claimed atomically before the work (set if absent, with a short lease), extended to 24 hours after the
+work succeeded, and released after a failure: a check followed later by a mark lets two copies that
+arrive together both do the work. The lease is longer than the work takes and **shorter than the retry
+time that remains**, or a crash during the work loses the event: AXIAM retries at most
+`retry_policy.max_retries` times (default 5, may be 0). Never key on the signature, `t` or the body.
+With a `v1` result there is no safe key. Give each webhook its own secret.
+
+**After `v1`, `event` is `undefined` for AXIAM's user events:** their body has no `event` member. Do
+not read the `X-Axiam-Event` header in its place, `v1` does not cover it. Upgrade the server first.
+
+An empty secret rejects every delivery (anyone can compute an HMAC with an empty key), and a
+`tolerance` that is not finite is a `ValidationError`.
 
 **The raw body is load-bearing.** `verifyWebhook` MUST receive the *exact* bytes AXIAM sent —
 `Buffer`, `Uint8Array`, or the identical raw string — never a `JSON.stringify` of the parsed
@@ -2388,7 +2633,11 @@ app.post(
   }),
   (req, res) => {
     const { rawBody } = req as express.Request & { rawBody: Buffer };
-    const event = verifyWebhook(secret, req.header('X-Axiam-Signature')!, rawBody);
+    const event = verifyWebhook(secret, req.header('X-Axiam-Signature')!, rawBody, {
+      deliveryId: req.header('X-Axiam-Delivery'),
+      eventType: req.header('X-Axiam-Event'),
+      requireV2: true, // AXIAM 1.8.0 or later
+    });
     // ...
   },
 );
@@ -2675,6 +2924,9 @@ const target = scimTargetInputFrom(await client.scimTargets.get(targetId));
 await client.scimTargets.update(targetId, { ...target, push_groups: true });
 ```
 
+**Map `external_id` only to an attribute that users cannot write themselves.** It decides which account a
+directory entry is (§30.3 rule 11). The server answers `400` for the commonly writable ones.
+
 - `bind_secret`, `authorization_header` and `credential` are `Sensitive` and write-only. A
   response that (wrongly) carries one of them — or `private_key_pem` on a SAML credential —
   has it dropped before it reaches you, so it surfaces in no rendering.
@@ -2705,6 +2957,7 @@ const receiver = new SsfReceiver(client, {
   accessTokenProvider: async () =>
     (await oidc.loginClientCredentials({ scope: 'ssf.manage' })).accessToken,
   // replayWindowMs defaults to (and may not go below) seven days; replayStore is pluggable.
+  // A SET older than that window, or dated more than 300 s ahead, is refused: sync the clock.
 });
 
 // Push (RFC 8935): verify, then answer 202 — or 400 {"err": …} on a refusal.
@@ -2715,6 +2968,9 @@ try {
   if (e instanceof SetRefusedError) res.status(400).json(setErrFromReason(e.reason));
   else throw e; // a NetworkError: the JWKS could not be fetched — not a verdict on the SET
 }
+
+// The default replay store is in memory: it forgets on restart and is per instance, so use a
+// persistent, shared one if you act on `session-revoked` or `credential-change`.
 
 // Poll (RFC 8936): acknowledge what you processed, refuse what failed, on the NEXT call.
 let ack: string[] = [];
@@ -2866,6 +3122,30 @@ deliberately outlives the client object — that is what lets a process restart 
 so a `close()` that logged out would silently end every user's session on each deploy. Call
 `logout()` first if ending the session is what you want.
 
+**`logout()` ends the session at both ends.** The client holds nothing of it from the start of the
+call, whatever the server answers. If the access token has expired, or is refused, the SDK
+refreshes once, privately, and logs out with the result. Only a `204` of the logout is a success;
+everything else is thrown, a refused refresh included, because the session may still be live at the
+server. **After a failed `logout()` do not tell the person that they are signed out.** Say that the
+sign-out could not be confirmed; in a browser, where the cookies can still be valid, the person may
+still be signed in. (An adopted client-credentials or device-certificate token names no session:
+`logout()` discards it, sends nothing and succeeds.)
+
+```ts
+try {
+  await client.logout();
+  showSignedOut();
+} catch {
+  showSignOutNotConfirmed(); // in a browser, `logout()` can be called again
+}
+```
+
+**One client, one session at a time.** A sign-in, `logout()` or `close()` overtakes everything sent
+before it: late answers are not stored (on Node; a browser's cookies are the platform's), their
+requests are not repeated, waiting retries are abandoned, and `listAll` and manifest `plan`/`apply`
+stop before their next request. Sign-in, refresh and logout are bounded by `requestTimeoutMs` in
+all, response body included.
+
 ### Telemetry hooks (§19)
 
 Wire metrics without this package depending on any metrics library:
@@ -2986,7 +3266,8 @@ as-is. Three consequences worth knowing:
 tenant is ordinary or its organization's own scope, and is absent on a row written before
 that scope existed. `MtlsTrustAnchorResponse.trusted_anchors` is absent when nothing was
 reloaded — which is *not* zero: "the listener trusts no CAs" and "there was no listener to
-ask" are different states, and only one is a problem. `Certificate.bound_service_account_id`
+ask" are different states, and only one is a problem. `restart_required` can be `true` beside a
+number, so do not derive one from the other. `Certificate.bound_service_account_id`
 is resolved by `certificates.list()` and absent from `get`; the SDK does not issue a second
 request to fill it in.
 
@@ -3070,9 +3351,10 @@ time, rather than on the first `plan` against production.
 `username`, a role's `name`, a scope's `name` within its resource — and returns the ordered
 actions that would reconcile the tenant.
 
-- **Nothing is ever deleted.** A manifest is usually a *subset* of a tenant's truth, and a
-  prune would turn "make sure these three roles exist" into "delete the other forty". There
-  is no prune option, deliberately.
+- **No subject, role or resource is ever deleted.** A manifest is usually a *subset* of a
+  tenant's truth, and a prune would turn "make sure these three roles exist" into "delete the
+  other forty". There is no prune option, deliberately. The one thing `apply` takes away is a
+  role assignment: see "One role on several scopes" below.
 - **A field the manifest does not state is never a difference**, so `apply` is safe against
   a tenant that also holds hand-made state.
 - **Applying twice converges**: the second plan is all `no-change`. That is what makes
@@ -3116,13 +3398,30 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
 - **`resources[].metadata`** drifts by JSON equality of the whole object, independent of
   key order, never a key-by-key merge; an unstated `metadata` is silent, and a stated
   `{}` matches what the server holds for none.
-- **A role binding takes either shape** — a plain key (as before 1.51) or
-  `{ role, resource?, inherit? }`. `inherit` reaches the wire only as `false`. Changing a
-  binding's resource or `inherit` is `unassign` then `assign` (there is no update
-  endpoint); the server's existing `tenant_scope` carries across unchanged, and a failed
-  re-assign restores the previous binding, reporting both outcomes as a `'rebind-failed'`
-  step. One role bound twice to one subject — plain and scoped combined — is refused
-  before any request; so is a global role bound here with `inherit: false`.
+- **A role binding takes either shape** — a plain key (tenant-wide) or
+  `{ role, resource?, inherit? }`. `inherit` reaches the wire only as `false`. A global role bound
+  here with `inherit: false` is refused before any request.
+- **One role on several scopes** (contract 1.75). The same role may be listed for one subject at
+  several resources, tenant-wide included: `roles: ['concierge', { role: 'concierge', resource:
+  'site1' }]`. Only the same resource (or tenant-wide) twice is refused. **For a subject and role
+  the manifest names, the listed scopes are the complete list: `apply` removes (unassigns) an
+  assignment of that role on a scope the manifest does not list.** Run `plan` first and read the
+  `remove` actions. A role the subject holds and `roles[]` does not name is left alone, and so is a
+  subject with no `roles`.
+  - Moving a role is a `create` and a `remove`, and the new assignment is made first, so nothing
+    both states give is lost in between. If the unassign fails, both remain and the message says
+    which; run `apply` again. AXIAM's own `404` on an unassign (`error` is `not_found`) means the
+    assignment is already gone: it counts as removed. Any other `404`, a gateway's for example, fails
+    the step. A direct `roles.unassignFrom*` call still fails with `NotFoundError`.
+  - A changed `inherit` on one scope is `unassign` then `assign`; a failed re-assign restores the
+    previous binding and reports both outcomes as a `'rebind-failed'` step.
+    If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role that carries a `deny` grant widens access meanwhile.
+  - A new assignment carries the `tenant_scope` the subject's other assignments of that role share.
+    When they differ, `plan` throws `ValidationError`: make that one with `roles.assignTo*`. A role
+    the subject does not hold yet is assigned without one, which in an organization's scope reaches
+    every tenant of the organization.
+  - **Moving a role or giving it a second scope needs AXIAM 1.8.0 or later.** An older server answers `409` to the `create`; `apply` stops there, unassigns nothing,
+    and the subject keeps what it had.
 - **`serviceAccounts`** reconciles by `name`, which the server does not enforce as unique —
   `plan()` fails client-side, before any write, if more than one existing account matches.
   Only `description` is reconciled by `Update`.
@@ -3264,8 +3563,9 @@ the TypeDoc API reference to this repo's GitHub Pages site.
 ## Building from source
 
 The gRPC stubs under `src/gen/` are generated from `proto/` by
-[buf](https://buf.build) and are deliberately not committed, so a source build needs the
-`buf` CLI on `PATH`:
+[buf](https://buf.build) and ts-proto, and are deliberately not committed. Both tools are
+devDependencies pinned by `package-lock.json`, so `npm ci` is all a source build needs. Without the
+stubs the build, the type check and the gRPC tests fail:
 
 ```bash
 npm ci

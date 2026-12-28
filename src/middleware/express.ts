@@ -1,11 +1,11 @@
-// Express middleware (D-27, CONTRACT.md §10). Express 5 handlers may be
-// async — an async middleware that rejects is automatically forwarded to
-// Express's error handling, but this middleware always resolves (never
-// rejects) since every failure path is caught and turned into a 401/403
-// JSON response itself.
+// Express middleware (D-27, CONTRACT.md §10). Express 4 does not observe the
+// promise of an async handler, so a rejection there would hang the request:
+// every async handler below goes through `forwardErrors`.
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { AuthError, AuthzError } from '../core/index.js';
+import { assertAudiencePolicy } from '../core/guardPolicy.js';
+import { ValidationError } from '../management/errors.js';
 import {
   assertAuthzClient,
   authzDeniedBody as authzDeniedBodyShared,
@@ -74,6 +74,19 @@ function csrfDeniedBody(): ErrorBody {
 }
 
 /**
+ * Hand what an async handler throws to `next`. A thrown value that is not an object is wrapped:
+ * `next()` with nothing, `'route'` or `'router'` would let the request through.
+ */
+function forwardErrors(
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<void>,
+): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction): Promise<void> =>
+    handler(req, res, next).catch((err: unknown) => {
+      next(typeof err === 'object' && err !== null ? err : new Error(`request handler threw: ${String(err)}`));
+    });
+}
+
+/**
  * `axiamMiddleware(session)` — extracts the session (cookie-first, then
  * `Authorization: Bearer` fallback), verifies it locally against the
  * cached JWKS (D-11, no per-request server round-trip on a cache hit),
@@ -98,8 +111,10 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
   // `resourceMetadataUrl` is unset — which is what keeps a guard without §28
   // byte-for-byte identical to one from before §28 existed.
   const challenges = mcpGuardChallenges(session, 'axiamMiddleware');
+  // §10.1 "Rule 6 at start-up": throws here, before the first request.
+  assertAudiencePolicy(session, 'axiamMiddleware');
 
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return forwardErrors(async (req, res, next) => {
     // §28.3 rule 2: the metadata document MUST answer without a credential,
     // and this guard is normally mounted globally — so the exemption is here,
     // explicit, and derived from the one path `resourceMetadataUrl` names.
@@ -138,6 +153,8 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       (req as AxiamRequest).axiamUser = identity;
       next();
     } catch (err) {
+      // A guard reconfigured after it was built: a server error, never a 401.
+      if (err instanceof ValidationError) throw err;
       if (err instanceof AuthzError) {
         // §28.5 rule 5: this 403 is not a `no_grant` scope denial, so it gains
         // no header.
@@ -156,7 +173,7 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       }
       res.status(401).json(invalidTokenBody('invalid or expired token'));
     }
-  };
+  });
 }
 
 /**
@@ -200,7 +217,7 @@ export function requireAccess(
   // than on the first denial.
   const challenges = mcpGuardChallenges(session, 'requireAccess', opts?.scope);
 
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return forwardErrors(async (req, res, next) => {
     const axiamUser = (req as AxiamRequest).axiamUser;
     if (!axiamUser) {
       if (challenges) {
@@ -229,6 +246,7 @@ export function requireAccess(
       axiamUser.userId,
       opts?.scope,
       opts?.umaChallenge,
+      axiamUser.permissions,
     );
     if (outcome.kind === 'denied') {
       opts?.logger?.debug('axiam_sdk.authz', 'access denied', { action, resourceId });
@@ -254,7 +272,7 @@ export function requireAccess(
       return;
     }
     next();
-  };
+  });
 }
 
 /**
@@ -296,7 +314,7 @@ export function requireRole(session: VerifiableSession, ...roles: string[]): Req
       res.status(401).json(missingAuthBody());
       return;
     }
-    if (!hasAnyRole(axiamUser.roles, roles)) {
+    if (axiamUser.permissions || !hasAnyRole(axiamUser.roles, roles)) {
       // §28.5 rule 5: a role failure is not a scope failure — no header.
       res.status(403).json(authzDeniedBodyShared('missing required role'));
       return;
@@ -331,7 +349,7 @@ export function requireScope(session: VerifiableSession, ...scopes: string[]): R
       res.status(401).json(missingAuthBody());
       return;
     }
-    if (!hasAnyScope(axiamUser.scopes, scopes)) {
+    if (axiamUser.permissions || !hasAnyScope(axiamUser.scopes, scopes)) {
       res.status(403).json(authzDeniedBodyShared('missing required scope'));
       return;
     }
@@ -421,15 +439,15 @@ export function oidcLoginHandlers(options: OidcLoginOptions<Request>): {
   /** `GET` handler for the redirect URI: consumes `state`, exchanges `code`, validates the ID token. */
   callback: RequestHandler;
 } {
-  const login: RequestHandler = async (req: Request, res: Response): Promise<void> => {
+  const login = forwardErrors(async (req, res) => {
     const returnTo = typeof req.query.returnTo === 'string' ? req.query.returnTo : undefined;
     sendOidcOutcome(res, await beginOidcLogin(options, returnTo));
-  };
+  });
 
   // §12.8 rule 1 (b): the callback reads the one name the login set.
   const bindingCookieName = oidcBindingCookieName(options.redirectUri);
 
-  const callback: RequestHandler = async (req: Request, res: Response): Promise<void> => {
+  const callback = forwardErrors(async (req, res) => {
     let outcome: OidcLoginOutcome;
     try {
       const query = req.query as Record<string, unknown>;
@@ -456,7 +474,7 @@ export function oidcLoginHandlers(options: OidcLoginOptions<Request>): {
       throw err;
     }
     sendOidcOutcome(res, outcome);
-  };
+  });
 
   return { login, callback };
 }

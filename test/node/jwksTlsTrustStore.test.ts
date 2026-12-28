@@ -74,11 +74,11 @@ describe.runIf(CHILD_DIR !== undefined)('#175 trust store (child, SSL_CERT_FILE 
 
   it('a CA-A server (process store) stays reachable when customCa is CA-B', async () => {
     const v = createVerifier(urls.A, { ca: read('B.crt') });
-    await expect(v.verifyAccessToken(token, { expectedTenantId: 't-1' })).resolves.toMatchObject({ sub: 'u' });
+    await expect(v.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).resolves.toMatchObject({ sub: 'u' });
   });
 
   it('a CA-B server is reachable through customCa', async () => {
     const v = createVerifier(urls.B, { ca: read('B.crt') });
-    await expect(v.verifyAccessToken(token, { expectedTenantId: 't-1' })).resolves.toMatchObject({ sub: 'u' });
+    await expect(v.verifyAccessToken(token, { expectedTenantId: 't-1', acceptAnyTenantAudience: true })).resolves.toMatchObject({ sub: 'u' });
   });
 });

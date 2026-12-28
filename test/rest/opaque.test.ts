@@ -17,6 +17,7 @@ import { AxiamClient } from '../../src/rest/client.js';
 import { AuthError, NetworkError, Sensitive } from '../../src/core/index.js';
 import {
   __resetOpaqueModuleForTests,
+  __setOpaqueImportForTests,
   __setOpaqueModuleForTests,
 } from '../../src/core/opaque.js';
 
@@ -498,6 +499,9 @@ describe('opaqueAvailable', () => {
 
   it('is false when the optional peer is absent', async () => {
     __resetOpaqueModuleForTests();
+    __setOpaqueImportForTests(async () => {
+      throw Object.assign(new Error('not found'), { code: 'ERR_MODULE_NOT_FOUND' });
+    });
     await expect(client().opaqueAvailable()).resolves.toBe(false);
   });
 });

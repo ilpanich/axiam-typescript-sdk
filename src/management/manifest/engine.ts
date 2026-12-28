@@ -2,8 +2,9 @@
  * Reconciling a manifest against a live tenant — CONTRACT.md §27.6.
  */
 
+import { byCodeUnit } from '../../core/compare.js';
 import { NetworkError } from '../../core/errors.js';
-import { ConflictError, ValidationError } from '../errors.js';
+import { ConflictError, ValidationError, NotFoundError } from '../errors.js';
 import type { Sensitive } from '../../core/sensitive.js';
 import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
@@ -63,12 +64,15 @@ const emptyResolved = (): Resolved => ({
 /** Which kind of subject a role-binding step acts on — one set of step kinds serves all three (§27.6.1 item 2). */
 type BindingSubjectKind = 'group' | 'user' | 'service-account';
 
-/** The server's existing binding for one (role, subject) pair, or none. */
+/** One direct assignment the server holds for a (role, subject) pair. */
 interface ExistingBinding {
   resourceId?: string;
   inherit: boolean;
   tenantScope?: string[];
 }
+
+/** Role id -> subject id -> every direct assignment of that role to that subject. */
+type RoleBindings = Map<string, Map<string, ExistingBinding[]>>;
 
 /** One executable step, carrying manifest keys rather than ids. */
 type Step =
@@ -124,20 +128,33 @@ type Step =
       subject: string;
       resource?: string;
       inherit: boolean;
+      /** The `tenant_scope` the subject's other assignments of this role share (§27.6.1). */
+      tenantScope?: string[];
+      /** Whether the subject already holds the role elsewhere: a `409` then means an older server. */
+      holdsRole: boolean;
     }
   | {
       /**
-       * The binding's resource/inherit drifted from what the server holds
-       * — §27.6.1 item 2's `Update`, always unassign then assign. `previous`
-       * is re-assigned if the assign half fails.
+       * `inherit` drifted on a scope the subject holds — §27.6.1 item 2's
+       * `Update`, always unassign then assign. `previous` is re-assigned if the
+       * assign half fails.
        */
       kind: 'rebind-role';
       subjectKind: BindingSubjectKind;
       role: string;
       subject: string;
-      resource?: string;
       inherit: boolean;
       previous: ExistingBinding;
+    }
+  | {
+      /** An assignment on a scope the manifest does not list — §27.6.1's `Remove`. */
+      kind: 'remove-role';
+      subjectKind: BindingSubjectKind;
+      role: string;
+      subject: string;
+      resourceId?: string;
+      /** The scope in words, for the message when the unassign fails. */
+      scope: string;
     };
 
 /** The current state a plan is computed against. */
@@ -150,12 +167,12 @@ interface Snapshot {
   users: models.UserResponse[];
   serviceAccounts: models.ServiceAccountResponse[];
   roleGrants: Map<string, string[]>;
-  /** Role id -> existing binding, per subject id (users). */
-  roleUserBindings: Map<string, Map<string, ExistingBinding>>;
-  /** Role id -> existing binding, per subject id (groups). */
-  roleGroupBindings: Map<string, Map<string, ExistingBinding>>;
-  /** Role id -> existing binding, per subject id (service accounts). */
-  roleServiceAccountBindings: Map<string, Map<string, ExistingBinding>>;
+  /** Role id -> the assignments of each subject id (users). */
+  roleUserBindings: RoleBindings;
+  /** Role id -> the assignments of each subject id (groups). */
+  roleGroupBindings: RoleBindings;
+  /** Role id -> the assignments of each subject id (service accounts). */
+  roleServiceAccountBindings: RoleBindings;
   groupMembers: Map<string, string[]>;
   /** Present only when the manifest has a `network` section (§27.6.2 item 3). */
   network?: {
@@ -177,6 +194,10 @@ export class ManifestApi {
 
   /** What reconciling `manifest` would do. **Issues no writes.** */
   async plan(manifest: ManagementManifest): Promise<ManagementPlan> {
+    return new ManifestApi(this.#client.pinned()).#plan(manifest);
+  }
+
+  async #plan(manifest: ManagementManifest): Promise<ManagementPlan> {
     validate(manifest);
     const snapshot = await this.#read(manifest);
     return { actions: this.#compute(manifest, snapshot).map((s) => s.action) };
@@ -189,6 +210,10 @@ export class ManifestApi {
    * applying twice converges (§27.6 rule 6).
    */
   async apply(manifest: ManagementManifest): Promise<ApplyReport> {
+    return new ManifestApi(this.#client.pinned()).#apply(manifest);
+  }
+
+  async #apply(manifest: ManagementManifest): Promise<ApplyReport> {
     validate(manifest);
     const snapshot = await this.#read(manifest);
     const steps = this.#compute(manifest, snapshot);
@@ -244,28 +269,18 @@ export class ManifestApi {
       }
     }
     const roleGrants = new Map<string, string[]>();
-    const roleUserBindings = new Map<string, Map<string, ExistingBinding>>();
-    const roleGroupBindings = new Map<string, Map<string, ExistingBinding>>();
-    const roleServiceAccountBindings = new Map<string, Map<string, ExistingBinding>>();
+    const roleUserBindings: RoleBindings = new Map();
+    const roleGroupBindings: RoleBindings = new Map();
+    const roleServiceAccountBindings: RoleBindings = new Map();
     for (const role of roles) {
       if (!(manifest.roles ?? []).some((s) => s.name === role.name)) continue;
       roleGrants.set(role.id, (await c.roles.listPermissions(role.id)).map((g) => g.permission.id));
-      roleUserBindings.set(
-        role.id,
-        new Map((await c.roles.listUsers(role.id)).map((a) => [a.user.id, bindingOf(a)] as const)),
-      );
-      roleGroupBindings.set(
-        role.id,
-        new Map((await c.roles.listGroups(role.id)).map((a) => [a.group.id, bindingOf(a)] as const)),
-      );
+      roleUserBindings.set(role.id, bySubject(await c.roles.listUsers(role.id), (a) => a.user.id));
+      roleGroupBindings.set(role.id, bySubject(await c.roles.listGroups(role.id), (a) => a.group.id));
       if (serviceAccounts.length) {
         roleServiceAccountBindings.set(
           role.id,
-          new Map(
-            (await c.roles.listServiceAccounts(role.id)).map(
-              (a) => [a.service_account.id, bindingOf(a)] as const,
-            ),
-          ),
+          bySubject(await c.roles.listServiceAccounts(role.id), (a) => a.service_account.id),
         );
       }
     }
@@ -343,11 +358,20 @@ export class ManifestApi {
       const parentId = spec.parent ? resolved.resources.get(spec.parent) : undefined;
       // A child whose parent is itself pending cannot already exist, so
       // matching it against a root of the same name would be wrong.
-      const existing = parentPending
-        ? undefined
-        : snapshot.resources.find(
+      const sameName = parentPending
+        ? []
+        : snapshot.resources.filter(
             (r) => r.name === spec.name && (r.parent_id ?? undefined) === parentId,
           );
+      // §27.6 rule 2: the identity is a name within a parent, and the server does
+      // not enforce it. Picking one would reconcile an arbitrary resource.
+      if (sameName.length > 1) {
+        throw new NetworkError(
+          `resource ${JSON.stringify(spec.name)} (manifest key ${JSON.stringify(spec.key)}) matches ` +
+            `${sameName.length} existing resources under the same parent`,
+        );
+      }
+      const existing = sameName[0];
       const summary = `resource ${JSON.stringify(spec.name)} (${spec.resourceType})`;
       if (existing) {
         resolved.resources.set(spec.key, existing.id);
@@ -752,11 +776,14 @@ export class ManifestApi {
 
   /**
    * §27.6.1 item 2 — one subject's `roles[]` against the server's existing
-   * bindings for it. Shared by groups, users and service accounts: the
-   * comparison, the natural key `(subject, role)`, and the `Create`/`Update`/
-   * `NoChange` shape are identical for all three, differing only in which
-   * `Target` a step is labelled with and which `Snapshot` map holds the
-   * existing bindings.
+   * assignments, for groups, users and service accounts alike. For each role
+   * named, the natural key is `(subject, role, resource)` and the listed scopes
+   * are the complete list: listed and held is `NoChange`, or `Update` when
+   * `inherit` differs; listed and not held is `Create`; held and not listed is
+   * `Remove`. `Create`s come first, then `Update`s, then `Remove`s (tenant-wide
+   * first, then by resource id), so access both states give is never lost.
+   *
+   * @throws ValidationError when a `Create` has no single `tenant_scope` to carry.
    */
   #roleBindingSteps(
     subjectKind: BindingSubjectKind,
@@ -766,47 +793,79 @@ export class ManifestApi {
     bindings: RoleBinding[],
     subjectId: string | undefined,
     resolved: Resolved,
-    bindingsByRole: Map<string, Map<string, ExistingBinding>>,
+    existingByRole: RoleBindings,
     push: (change: PlannedAction['change'], target: Target, key: string, summary: string, step: Step) => void,
   ): void {
+    const byRole = new Map<string, RoleBinding[]>();
     for (const binding of bindings) {
       const roleKey = roleKeyOf(binding);
+      byRole.set(roleKey, [...(byRole.get(roleKey) ?? []), binding]);
+    }
+    for (const [roleKey, listed] of byRole) {
       const roleId = resolved.roles.get(roleKey);
-      const resourceKey = resourceKeyOf(binding);
-      const resourceId = resourceKey ? resolved.resources.get(resourceKey) : undefined;
-      const desiredInherit = inheritOf(binding);
-      const existing = roleId !== undefined && subjectId !== undefined
-        ? bindingsByRole.get(roleId)?.get(subjectId)
-        : undefined;
-      const summary =
-        `${subjectLabel} holds role ${JSON.stringify(roleKey)}` +
-        (resourceKey ? ` on ${JSON.stringify(resourceKey)}` : '') +
-        (desiredInherit ? '' : ' (inherit: false)');
+      const existing =
+        (roleId !== undefined && subjectId !== undefined ? existingByRole.get(roleId)?.get(subjectId) : undefined) ??
+        [];
+      const unlisted = new Map(existing.map((held) => [held.resourceId, held] as const));
+      const head = `${subjectLabel} holds role ${JSON.stringify(roleKey)}`;
+      const creates: Array<{ summary: string; resource?: string; inherit: boolean }> = [];
+      const updates: Array<{ summary: string; inherit: boolean; previous: ExistingBinding }> = [];
 
-      if (!existing) {
-        push('create', target, specKey, summary, {
+      for (const binding of listed) {
+        const resource = resourceKeyOf(binding);
+        const resourceId = resource ? resolved.resources.get(resource) : undefined;
+        const inherit = inheritOf(binding);
+        // A resource still to be created holds nothing yet; it is not the tenant-wide scope.
+        const pending = resource !== undefined && resourceId === undefined;
+        const held = pending ? undefined : unlisted.get(resourceId);
+        const summary =
+          head + (resource ? ` on ${JSON.stringify(resource)}` : '') + (inherit ? '' : ' (inherit: false)');
+        if (!held) {
+          creates.push({ summary, resource, inherit });
+          continue;
+        }
+        unlisted.delete(resourceId);
+        if (held.inherit === inherit) push('no-change', target, specKey, summary, { kind: 'noop' });
+        else updates.push({ summary, inherit, previous: held });
+      }
+
+      const tenantScope = creates.length ? commonTenantScope(existing, subjectLabel, roleKey) : undefined;
+      for (const { summary, resource, inherit } of creates) {
+        const carried = tenantScope ? ` (tenant_scope ${[...tenantScope].sort(byCodeUnit).join(', ')})` : '';
+        push('create', target, specKey, summary + carried, {
           kind: 'assign-role',
           subjectKind,
           role: roleKey,
           subject: specKey,
-          resource: resourceKey,
-          inherit: desiredInherit,
+          resource,
+          inherit,
+          tenantScope,
+          holdsRole: existing.length > 0,
         });
-        continue;
       }
-      if (bindingDrifted({ resource: resourceId, inherit: desiredInherit }, existing)) {
+      for (const { summary, inherit, previous } of updates) {
         push('update', target, specKey, summary, {
           kind: 'rebind-role',
           subjectKind,
           role: roleKey,
           subject: specKey,
-          resource: resourceKey,
-          inherit: desiredInherit,
-          previous: existing,
+          inherit,
+          previous,
         });
-        continue;
       }
-      push('no-change', target, specKey, summary, { kind: 'noop' });
+      // `sort` would put the tenant-wide `undefined` last, so it sorts as `''`.
+      const ids = [...unlisted.keys()].map((id) => id ?? '').sort(byCodeUnit);
+      for (const resourceId of ids.map((id) => id || undefined)) {
+        const scope = scopeName(resolved, resourceId);
+        push('remove', target, specKey, `${head} ${scope}`, {
+          kind: 'remove-role',
+          subjectKind,
+          role: roleKey,
+          subject: specKey,
+          resourceId,
+          scope,
+        });
+      }
     }
   }
 
@@ -846,22 +905,12 @@ export class ManifestApi {
         // the next planned step would blindly build on a subject whose
         // binding is not in the state the plan assumed (restored to the
         // OLD shape, or — if the restore itself failed too — in neither).
-        if (outcome.status === 'rebind-failed') {
+        if (outcome.status === 'rebind-failed' || outcome.status === 'failed') {
           stopped = true;
         }
       } catch (err) {
         stopped = true;
-        // §27.6.2 item 5: a `409` is that action's failure and exposes its
-        // `reason_code`, so a caller branches on it rather than on `message`.
-        const reasonCode = err instanceof ConflictError ? err.reasonCode : undefined;
-        out.push({
-          action,
-          outcome: {
-            status: 'failed',
-            message: err instanceof Error ? err.message : String(err),
-            ...(reasonCode === undefined ? {} : { reasonCode }),
-          },
-        });
+        out.push({ action, outcome: failedOutcome(step, err) });
       }
     }
     return { steps: out };
@@ -1003,10 +1052,25 @@ export class ManifestApi {
         });
         return undefined;
       case 'assign-role':
-        await this.#assign(step, resolved);
+        await this.#assignExplicit(
+          step.subjectKind,
+          lookup(resolved.roles, step.role, 'role'),
+          this.#subjectId(step.subjectKind, step.subject, resolved),
+          step.resource ? lookup(resolved.resources, step.resource, 'resource') : undefined,
+          step.inherit,
+          step.tenantScope,
+        );
         return undefined;
       case 'rebind-role':
         return this.#rebind(step, resolved);
+      case 'remove-role':
+        await this.#unassignForPlan(
+          step.subjectKind,
+          lookup(resolved.roles, step.role, 'role'),
+          this.#subjectId(step.subjectKind, step.subject, resolved),
+          step.resourceId,
+        );
+        return { status: 'removed' };
     }
   }
 
@@ -1019,38 +1083,6 @@ export class ManifestApi {
         return lookup(resolved.users, subjectKey, 'user');
       case 'service-account':
         return lookup(resolved.serviceAccounts, subjectKey, 'service account');
-    }
-  }
-
-  /**
-   * Assign `role` to a group/user/service-account subject (§27.6.1 item 2's
-   * `Create` — the server holds no such binding yet). `inherit` is sent only
-   * when `false` (§27.13 S-10 rule 1: an inheritable assignment's body stays
-   * byte-for-byte a pre-1.51 body); `tenant_scope` is never sent here — it
-   * is not part of a manifest binding in 1.51 (§27.6.1 item 2).
-   */
-  async #assign(
-    step: Extract<Step, { kind: 'assign-role' }>,
-    resolved: Resolved,
-  ): Promise<void> {
-    const roleId = lookup(resolved.roles, step.role, 'role');
-    const resourceId = step.resource ? lookup(resolved.resources, step.resource, 'resource') : undefined;
-    const subjectId = this.#subjectId(step.subjectKind, step.subject, resolved);
-    const inherit = step.inherit ? undefined : false;
-    switch (step.subjectKind) {
-      case 'group':
-        await this.#client.roles.assignToGroup(roleId, { group_id: subjectId, resource_id: resourceId, inherit });
-        return;
-      case 'user':
-        await this.#client.roles.assignToUser(roleId, { user_id: subjectId, resource_id: resourceId, inherit });
-        return;
-      case 'service-account':
-        await this.#client.roles.assignToServiceAccount(roleId, {
-          service_account_id: subjectId,
-          resource_id: resourceId,
-          inherit,
-        });
-        return;
     }
   }
 
@@ -1069,7 +1101,24 @@ export class ManifestApi {
     }
   }
 
-  /** `assignTo*` for `step.subjectKind`, with an explicit resource/inherit/tenantScope — used by both the new binding and the restore path. */
+  /**
+   * {@link #unassign} for `apply` (contract 1.75, S2-R6): AXIAM's own `404`
+   * (`error` is `not_found`) says the subject no longer holds what the plan
+   * wanted gone, so it counts as done and yields `false`. Every other error is
+   * thrown, a `404` of something in front of the server included. An unknown
+   * role or subject answers `not_found` too; there is nothing to remove then.
+   */
+  async #unassignForPlan(...args: [BindingSubjectKind, string, string, string | undefined]): Promise<boolean> {
+    try {
+      await this.#unassign(...args);
+      return true;
+    } catch (err) {
+      if (err instanceof NotFoundError && err.error === 'not_found') return false;
+      throw err;
+    }
+  }
+
+  /** `assignTo*` for `subjectKind`; `inherit` is sent only when `false`, an absent `tenantScope` not at all. */
   async #assignExplicit(
     subjectKind: BindingSubjectKind,
     roleId: string,
@@ -1110,20 +1159,23 @@ export class ManifestApi {
   async #rebind(step: Extract<Step, { kind: 'rebind-role' }>, resolved: Resolved): Promise<StepOutcome> {
     const roleId = lookup(resolved.roles, step.role, 'role');
     const subjectId = this.#subjectId(step.subjectKind, step.subject, resolved);
-    const newResourceId = step.resource ? lookup(resolved.resources, step.resource, 'resource') : undefined;
 
-    await this.#unassign(step.subjectKind, roleId, subjectId, step.previous.resourceId);
+    const removed = await this.#unassignForPlan(step.subjectKind, roleId, subjectId, step.previous.resourceId);
     try {
       await this.#assignExplicit(
         step.subjectKind,
         roleId,
         subjectId,
-        newResourceId,
+        step.previous.resourceId,
         step.inherit,
         step.previous.tenantScope,
       );
       return { status: 'updated' };
     } catch (err) {
+      // Nothing was removed by this run, so there is nothing to restore.
+      if (!removed) {
+        return failedOutcome(step, err, '; the previous assignment was already gone; the subject holds no such binding');
+      }
       const message = err instanceof Error ? err.message : String(err);
       try {
         await this.#assignExplicit(
@@ -1145,6 +1197,19 @@ export class ManifestApi {
       }
     }
   }
+}
+
+/**
+ * §27.6.2 item 5: a `409` is that action's failure and exposes its
+ * `reason_code`, so a caller branches on it rather than on `message`.
+ */
+function failedOutcome(step: Step, err: unknown, more = ''): StepOutcome {
+  const reasonCode = err instanceof ConflictError ? err.reasonCode : undefined;
+  return {
+    status: 'failed',
+    message: `${failureMessage(step, err)}${more}`,
+    ...(reasonCode === undefined ? {} : { reasonCode }),
+  };
 }
 
 /**
@@ -1318,31 +1383,62 @@ function profileReplaceInput(
   return profile;
 }
 
-/**
- * Read one role-side assignment (`RoleUserAssignment`/`RoleGroupAssignment`/
- * `RoleServiceAccountAssignment`) into the shape `#compute` compares
- * manifest bindings against. `models.roleAssignmentInherits` is the one
- * place `inherit` is read (§27.13 S-10 rule 3: absent means `true`, never a
- * decode failure and never `false` — see scripts/gen-management.mjs's
- * FORCE_OPTIONAL override, which is what makes the field optional here in
- * the first place).
- */
-function bindingOf(assignment: { resource_id?: string | null; inherit?: boolean; tenant_scope?: string[] | null }): ExistingBinding {
-  return {
-    resourceId: assignment.resource_id ?? undefined,
-    inherit: models.roleAssignmentInherits(assignment),
-    tenantScope: assignment.tenant_scope ?? undefined,
-  };
+/** Every listed assignment, grouped by subject: a subject can hold one role on several scopes. */
+function bySubject<T extends { resource_id?: string | null; inherit?: boolean; tenant_scope?: string[] | null }>(
+  assignments: T[],
+  subjectOf: (assignment: T) => string,
+): Map<string, ExistingBinding[]> {
+  const out = new Map<string, ExistingBinding[]>();
+  for (const a of assignments) {
+    const held = out.get(subjectOf(a)) ?? [];
+    held.push({
+      resourceId: a.resource_id ?? undefined,
+      inherit: models.roleAssignmentInherits(a),
+      // Carried as absent, never as `[]` (§5.2.3 rule 1).
+      tenantScope: a.tenant_scope?.length ? a.tenant_scope : undefined,
+    });
+    out.set(subjectOf(a), held);
+  }
+  return out;
 }
 
 /**
- * Whether a manifest binding's resource/inherit drifted from the server's
- * existing one (§27.6.1 item 2: the binding's natural key is `(subject,
- * role)`, and its resource and `inherit` are fields — `NoChange` for the
- * same resource and `inherit`, `Update` otherwise).
+ * The `tenant_scope` a new assignment of a role carries: the one all the
+ * subject's assignments of it have (§27.6.1). Being silent about it must not
+ * widen anybody's reach, so differing ones leave no value to carry.
+ *
+ * @throws ValidationError
  */
-function bindingDrifted(desired: { resource?: string; inherit: boolean }, existing: ExistingBinding): boolean {
-  return desired.resource !== existing.resourceId || desired.inherit !== existing.inherit;
+function commonTenantScope(held: ExistingBinding[], subjectLabel: string, role: string): string[] | undefined {
+  const distinct = new Set(held.map((h) => JSON.stringify(h.tenantScope && [...new Set(h.tenantScope)].sort(byCodeUnit))));
+  if (distinct.size > 1) {
+    const message =
+      `${subjectLabel}, role ${JSON.stringify(role)}: the existing assignments have different ` +
+      'tenant_scope values, so there is none to give a new one. Make that assignment with roles.assignTo*';
+    throw new ValidationError('manifest.plan', 400, message, [{ field: 'tenant_scope', message }]);
+  }
+  return held[0]?.tenantScope;
+}
+
+/** An assignment's scope in words: the manifest key of a declared resource, else its id. */
+function scopeName(resolved: Resolved, resourceId: string | undefined): string {
+  if (resourceId === undefined) return 'tenant-wide';
+  const key = [...resolved.resources].find(([, id]) => id === resourceId)?.[0];
+  return key === undefined ? `on resource ${resourceId}` : `on ${JSON.stringify(key)}`;
+}
+
+function failureMessage(step: Step, err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (step.kind === 'remove-role') {
+    return `${message}; the assignment of role ${JSON.stringify(step.role)} ${step.scope} remains`;
+  }
+  if (step.kind === 'assign-role' && step.holdsRole && err instanceof ConflictError) {
+    return (
+      `${message} (holding one role on several scopes needs AXIAM 1.8.0 or later; ` +
+      'nothing was unassigned)'
+    );
+  }
+  return message;
 }
 
 /**

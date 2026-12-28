@@ -23,22 +23,26 @@ import {
   type AuthzVerifiableSession,
   type AxiamRequest,
 } from 'axiam-sdk/middleware';
+import { signInServiceAccount } from './service-account.js';
 
 const baseUrl = process.env.AXIAM_BASE_URL ?? 'https://localhost:8443';
-const tenantSlug = process.env.AXIAM_TENANT_SLUG ?? 'default';
+// The tenant UUID: the guard compares it with the token's `tenant_id` claim.
+const tenantId = process.env.AXIAM_TENANT_ID ?? '00000000-0000-0000-0000-000000000000';
+// What a token must be issued for: 'axiam:user' for people, 'axiam:m2m' for machines.
+const expectedAudience = process.env.AXIAM_AUDIENCE ?? 'axiam:user';
 const listenAddr = process.env.AXIAM_LISTEN_ADDR ?? '127.0.0.1:8080';
 
-const session = createNodeSession({ baseUrl, tenantSlug });
+const session = createNodeSession({ baseUrl, tenantId, expectedAudience });
 
 // Declarative authorization helpers (CONTRACT.md §11) additionally need an
-// authz-capable client on the session — `AxiamClient`'s session-injection
-// constructor adopts the SAME `NodeSession` built above (rather than
-// `createNodeClient`, which would build an independent one), so
-// `requireAccess` and the base `axiamMiddleware` share one cookie
-// jar/refresh guard for this app.
+// authz-capable client on the session, and that client must be signed in: see
+// ./service-account.ts (the service account needs `authz:check_as`). The
+// decisions go over a second session, so the guard's own JWKS traffic and the
+// service's credential stay apart.
+const serviceSession = createNodeSession({ baseUrl, tenantId });
 const authzSession: AuthzVerifiableSession = {
   ...session,
-  authzClient: new AxiamClient({ baseUrl, tenantSlug }, session),
+  authzClient: new AxiamClient({ baseUrl, tenantId }, serviceSession),
 };
 
 const app = express();
@@ -76,6 +80,14 @@ app.get('/admin', requireRole(session, 'admin'), (_req: Request, res: Response) 
 });
 
 const [host, port] = listenAddr.split(':');
-app.listen(Number(port), host, () => {
-  console.log(`Listening on http://${listenAddr} — GET /protected requires an AXIAM session`);
-});
+// Not listening until the service is signed in.
+signInServiceAccount(serviceSession).then(
+  () =>
+    app.listen(Number(port), host, () => {
+      console.log(`Listening on http://${listenAddr} — GET /protected requires an AXIAM session`);
+    }),
+  (err: unknown) => {
+    console.error(err);
+    process.exitCode = 1;
+  },
+);

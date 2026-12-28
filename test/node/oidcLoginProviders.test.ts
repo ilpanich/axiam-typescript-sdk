@@ -522,6 +522,12 @@ describe('ssoCompleteOauth2 / ssoCompleteHandoff (§12.1 notes 6 and 12, §4)', 
     );
   }
 
+  // What the server sets on a completed sign-in; the values the tests seed their jar with.
+  const SESSION_COOKIES: [string, string][] = [
+    ['set-cookie', 'axiam_access=federation-session-access-token; Path=/'],
+    ['set-cookie', 'axiam_csrf=federation-csrf-value; Path=/'],
+  ];
+
   const successBody = {
     user_id: '99999999-8888-7777-6666-555555555555',
     session_id: '12121212-3434-5656-7878-909090909090',
@@ -534,7 +540,7 @@ describe('ssoCompleteOauth2 / ssoCompleteHandoff (§12.1 notes 6 and 12, §4)', 
     server.use(
       http.post(`${BASE_URL}${SSO_OAUTH2_CALLBACK_PATH}`, async ({ request }) => {
         captured = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json(successBody);
+        return HttpResponse.json(successBody, { headers: SESSION_COOKIES });
       }),
     );
     const { oidc } = createClient();
@@ -552,7 +558,7 @@ describe('ssoCompleteOauth2 / ssoCompleteHandoff (§12.1 notes 6 and 12, §4)', 
     server.use(
       http.post(`${BASE_URL}${SSO_HANDOFF_PATH}`, async ({ request }) => {
         captured = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json(successBody);
+        return HttpResponse.json(successBody, { headers: SESSION_COOKIES });
       }),
     );
     const { oidc } = createClient();
@@ -568,7 +574,7 @@ describe('ssoCompleteOauth2 / ssoCompleteHandoff (§12.1 notes 6 and 12, §4)', 
     ['ssoCompleteOauth2', SSO_OAUTH2_CALLBACK_PATH],
     ['ssoCompleteHandoff', SSO_HANDOFF_PATH],
   ])('%s takes the session from the §4 cookie jar via the same sync as login()', async (op, path) => {
-    server.use(http.post(`${BASE_URL}${path}`, () => HttpResponse.json(successBody)));
+    server.use(http.post(`${BASE_URL}${path}`, () => HttpResponse.json(successBody, { headers: SESSION_COOKIES })));
     const session = await seededSession({
       axiam_access: 'federation-session-access-token',
       axiam_csrf: 'federation-csrf-value',

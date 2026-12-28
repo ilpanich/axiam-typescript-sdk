@@ -5,8 +5,9 @@
 // (no window.location access anywhere in this module).
 
 import type { AxiosError, AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
-import { csrfHeaderForMethod, mapHttpStatusToError } from '../core/index.js';
-import type { SharedSession } from './session.js';
+import { AuthError, csrfHeaderForMethod, mapHttpStatusToError } from '../core/index.js';
+import { trimTrailingSlashes } from '../core/url.js';
+import type { SessionRequestMarks, SharedSession } from './session.js';
 
 /**
  * Endpoints that must never trigger a silent refresh (§9.3, §12.3 rule 3).
@@ -63,6 +64,26 @@ export const SKIP_REFRESH = [
  */
 export const NO_REFRESH_REPLAY = 'axiamNoRefreshReplay';
 
+/** The body members that are the current password or a single-use proof. */
+const SENT_ONCE_MEMBERS = ['current_password', 'step_up_token', 'totp_code', 'state_token', 'setup_token', 'state', 'token'];
+
+/**
+ * Whether a request body carries the current password or a single-use proof (contract 1.74,
+ * §38.1 rule 12): such a request is sent once, and its `401` starts no refresh. `data` is the
+ * object before serialization or the JSON string after it.
+ */
+export function isSentOnce(data: unknown): boolean {
+  let body = data;
+  if (typeof body === 'string') {
+    try {
+      body = JSON.parse(body) as unknown;
+    } catch {
+      return false; // a form body: the /oauth2 endpoints are never refreshed
+    }
+  }
+  return typeof body === 'object' && body !== null && SENT_ONCE_MEMBERS.some((member) => member in body);
+}
+
 /** A request config carrying {@link NO_REFRESH_REPLAY}, to spread into a call's own config. */
 export function noRefreshReplay(): AxiosRequestConfig {
   return { [NO_REFRESH_REPLAY]: true } as AxiosRequestConfig;
@@ -70,8 +91,12 @@ export function noRefreshReplay(): AxiosRequestConfig {
 
 type RetryableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
+  /** The session this request was first sent under (§9 rule 8). */
+  axiamEpoch?: number;
+  /** How many times the session had been renewed when this request was sent. */
+  axiamRenewals?: number;
   [NO_REFRESH_REPLAY]?: boolean;
-};
+} & SessionRequestMarks;
 
 /**
  * Request interceptor: forwards the axiam_csrf cookie as X-CSRF-Token on
@@ -85,7 +110,8 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
 export function installCsrfInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
   axiosInstance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     // Host-isolation (3A): never echo the CSRF token to an off-origin host.
-    if (session.isForeignHost(config.url)) {
+    const marks = config as RetryableRequestConfig;
+    if (session.isForeignHost(config.url) || marks.axiamDetached) {
       return config;
     }
     // CONTRACT.md §6.1 rule 11, §12.1 rule 3, §14.6 (contract 1.63): no
@@ -99,7 +125,8 @@ export function installCsrfInterceptor(axiosInstance: AxiosInstance, session: Sh
     const csrfToken =
       typeof document !== 'undefined' ? csrfHeaderForMethod(method, cookieString) : csrfHeaderForMethod(method, session.csrfToken ? `axiam_csrf=${session.csrfToken}` : '');
 
-    if (csrfToken) {
+    // §9 rule 10: a sign-in carries nothing of the previous session.
+    if (csrfToken && !((marks.axiamSignIn || marks.axiamSignInStart) && session.ownsCookies)) {
       config.headers = config.headers ?? {};
       config.headers['X-CSRF-Token'] = csrfToken;
     }
@@ -127,12 +154,20 @@ export function installRefreshInterceptor(axiosInstance: AxiosInstance, session:
       const status = error.response.status;
       const url = originalRequest.url ?? '';
       const isSkipRefresh =
-        SKIP_REFRESH.some((skipUrl) => url.includes(skipUrl)) || originalRequest[NO_REFRESH_REPLAY] === true;
+        SKIP_REFRESH.some((skipUrl) => url.includes(skipUrl)) ||
+        originalRequest[NO_REFRESH_REPLAY] === true ||
+        isSentOnce(originalRequest.data);
       // §6.1 rule 6 (contract 1.51): a device token has no refresh token
       // behind it. A later 401 on it is AuthError, never a refresh attempt —
       // there is nothing the §9 guard could spend, and the recovery path is
       // calling authenticateDevice() again (one TLS handshake), not this.
-      const isDeviceSession = session.deviceAccessToken !== undefined;
+      const isDeviceSession = session.bearerToken !== undefined;
+
+      const epoch = originalRequest.axiamEpoch ?? session.credentialEpoch;
+      // §9 rule 8: a request of an earlier session is never replayed under the next one.
+      if (status === 401 && !isSkipRefresh && epoch !== session.credentialEpoch) {
+        return Promise.reject(mapHttpStatusToError(401, 'the session changed while the request was in flight', { cause: error }));
+      }
 
       if (status === 401 && !originalRequest._retry && !isSkipRefresh && session.authenticated && !isDeviceSession) {
         // CQ-F32: set _retry BEFORE the refresh call so a 401 on the replayed
@@ -140,19 +175,18 @@ export function installRefreshInterceptor(axiosInstance: AxiosInstance, session:
         originalRequest._retry = true;
 
         try {
-          await session.refreshGuard(async () => {
-            await session.axios.post('/api/v1/auth/refresh', session.buildRefreshBody());
-            // H8 fix: resync the Node persona's cached access token + CSRF
-            // token after a reactive refresh too — see the matching fix
-            // and comment on rest/auth.ts's explicit refresh(). Without
-            // this the replayed request below (and every request after it)
-            // echoes a stale X-CSRF-Token and 403s.
-            await session.onAuthenticated?.();
-          });
+          // Renewed since this request went out: replay with the new token, no second refresh.
+          if ((originalRequest.axiamRenewals ?? session.renewals) === session.renewals) {
+            await session.refreshShared();
+          }
+          session.requireCurrent(epoch);
           return axiosInstance(originalRequest);
         } catch (refreshError) {
-          session.authenticated = false;
-          session.csrfToken = undefined;
+          // Only the session that failed to refresh is signed out; a newer one is left alone.
+          if (epoch === session.credentialEpoch) {
+            session.authenticated = false;
+            session.csrfToken = undefined;
+          }
           return Promise.reject(
             mapHttpStatusToError(401, 'session refresh failed; re-authentication required', {
               cause: refreshError,
@@ -193,7 +227,7 @@ export function isOAuth2Endpoint(url: string | undefined, baseUrl: string): bool
   try {
     const base = new URL(baseUrl);
     let path = new URL(url, base).pathname;
-    const prefix = base.pathname.replace(/\/+$/, '');
+    const prefix = trimTrailingSlashes(base.pathname);
     if (prefix !== '' && path.startsWith(`${prefix}/`)) {
       path = path.slice(prefix.length);
     }
@@ -202,6 +236,8 @@ export function isOAuth2Endpoint(url: string | undefined, baseUrl: string): bool
     return false;
   }
 }
+
+const BEARER_INSTALLED = new WeakSet<AxiosInstance>();
 
 /**
  * Request interceptor: once `authenticateDevice()` has adopted a token
@@ -229,8 +265,16 @@ export function isOAuth2Endpoint(url: string | undefined, baseUrl: string): bool
  * `deviceAccessToken` `authenticateDevice()` actually sets.
  */
 export function installDeviceTokenInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
+  if (BEARER_INSTALLED.has(axiosInstance)) return;
+  BEARER_INSTALLED.add(axiosInstance);
   axiosInstance.interceptors.request.use((config) => {
-    const deviceToken = session.deviceAccessToken;
+    // A sign-in and a logout choose their own credentials.
+    const marks = config as RetryableRequestConfig;
+    if (marks.axiamSignIn || marks.axiamSignInStart || marks.axiamDetached) {
+      if (marks.axiamSignIn || marks.axiamSignInStart) session.withholdSession(config);
+      return config;
+    }
+    const deviceToken = session.deviceAccessToken ?? session.clientAccessToken;
     const oauth2 = isOAuth2Endpoint(config.url, session.baseUrl);
     if (session.isForeignHost(config.url) || (deviceToken === undefined && !oauth2)) {
       return config;
@@ -263,9 +307,105 @@ export function installDeviceTokenInterceptor(axiosInstance: AxiosInstance, sess
   });
 }
 
+/** The `/api/v1/auth/*` operations that act for the signed-in account. */
+const SIGNED_IN_AUTH = /\/api\/v1\/auth\/(mfa\/enroll|mfa\/confirm|webauthn\/register\/)/;
+
+/** The instances that already have the commit interceptor: a `NodeSession` installs its own. */
+const committing = new WeakSet<AxiosInstance>();
+
+/**
+ * Takes what a response sets into the session (§9 rule 10): a sign-in whole, an ordinary answer
+ * only if it was sent under the current session. Installed first, so that the handlers after it
+ * see the session as the response left it.
+ */
+export function installResponseCommitInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
+  if (committing.has(axiosInstance)) return;
+  committing.add(axiosInstance);
+  axiosInstance.interceptors.request.use((config) => {
+    (config as RetryableRequestConfig).axiamEpoch ??= session.credentialEpoch;
+    return config;
+  });
+  const ordinary = (config: RetryableRequestConfig): boolean =>
+    !config.axiamDetached &&
+    !config.axiamSignIn &&
+    // A refresh commits its own cookies, after its own session check.
+    !config.url?.endsWith('/api/v1/auth/refresh') &&
+    !session.isForeignHost(config.url) &&
+    !isOAuth2Endpoint(config.url, session.baseUrl);
+  axiosInstance.interceptors.response.use(
+    (response) => {
+      const config = response.config as RetryableRequestConfig;
+      if (config.axiamSignIn && !config.axiamDetached && response.status === 200) {
+        session.adopt(config.axiamSignIn, response);
+      } else if (ordinary(config)) {
+        session.storeResponseCookies(config.axiamEpoch ?? session.credentialEpoch, response);
+      }
+      return response;
+    },
+    (error: AxiosError) => {
+      const config = error.config as RetryableRequestConfig | undefined;
+      if (config && error.response && ordinary(config)) {
+        session.storeResponseCookies(config.axiamEpoch ?? session.credentialEpoch, error.response);
+      }
+      return Promise.reject(error);
+    },
+  );
+}
+
+/**
+ * Records the session each request is sent under, and after a logout refuses an authenticated
+ * call without sending it (§9 rule 8).
+ */
+export function installSessionEpochInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
+  axiosInstance.interceptors.request.use((config) => {
+    const request = config as RetryableRequestConfig;
+    if (request.axiamDetached) {
+      return config;
+    }
+    request.axiamEpoch ??= session.credentialEpoch;
+    // Compared again as the last step before a replay goes out (§9 rule 8).
+    if (request.axiamEpoch !== session.credentialEpoch) {
+      throw new AuthError('the session changed while the request was in flight');
+    }
+    request.axiamRenewals = session.renewals;
+    const url = config.url ?? '';
+    const needsSession = url.includes('/api/v1/') && (!url.includes('/api/v1/auth/') || SIGNED_IN_AUTH.test(url));
+    if (session.signedOut && needsSession) {
+      throw new AuthError('logged out; call login() first');
+    }
+    return config;
+  });
+}
+
+/**
+ * No redirect is followed for a request other than `GET` or `HEAD`, whatever the host: a `307` or
+ * `308` would send the body, a password included, again. (Node; a browser follows by itself.)
+ *
+ * A request that is sent once ({@link isSentOnce}, {@link NO_REFRESH_REPLAY}) and whose access
+ * token is known to be gone is preceded by the refresh, since it cannot be replayed after one. The
+ * link-offer routes under `/api/v1/auth/` need no session, so they do not wait for one.
+ */
+function installWriteInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
+  axiosInstance.interceptors.request.use(async (config) => {
+    const method = (config.method ?? 'get').toLowerCase();
+    if (method !== 'get' && method !== 'head') config.maxRedirects = 0;
+    const marked = (config as RetryableRequestConfig)[NO_REFRESH_REPLAY] === true && !config.url?.includes('/api/v1/auth/');
+    const sentOnce = marked || isSentOnce(config.data);
+    if (session.authenticated && session.bearerToken === undefined && sentOnce && session.accessGone()) {
+      // A failed refresh is left to the request's own answer.
+      await session.refreshShared().catch(() => undefined);
+    }
+    return config;
+  });
+}
+
 /** Install the CSRF, reactive single-flight refresh, and §6.1 device-token interceptors. */
 export function installInterceptors(axiosInstance: AxiosInstance, session: SharedSession): void {
+  // Registered first, so run last: request interceptors run in reverse order.
+  installWriteInterceptor(axiosInstance, session);
   installCsrfInterceptor(axiosInstance, session);
+  installResponseCommitInterceptor(axiosInstance, session);
   installRefreshInterceptor(axiosInstance, session);
   installDeviceTokenInterceptor(axiosInstance, session);
+  installSessionEpochInterceptor(axiosInstance, session);
 }

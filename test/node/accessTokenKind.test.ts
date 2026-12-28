@@ -69,7 +69,7 @@ async function mint(options: MintOptions = {}): Promise<string> {
 }
 
 async function verify(token: string): Promise<unknown> {
-  return createVerifier(BASE_URL).verifyAccessToken(token, { expectedTenantId: TENANT });
+  return createVerifier(BASE_URL).verifyAccessToken(token, { expectedTenantId: TENANT, acceptAnyTenantAudience: true });
 }
 
 describe('§10.1 rules 10–12 — access-token kind (N14)', () => {
@@ -135,7 +135,7 @@ describe('§10.1 rules 10–12 — access-token kind (N14)', () => {
 
     it('the §10 guard (authenticateRequest) refuses a purpose token too', async () => {
       serveJwks();
-      const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: TENANT };
+      const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: TENANT, acceptAnyTenantAudience: true };
       await expect(
         authenticateRequest(session, await mint({ claims: { purpose: 'mfa_challenge' } })),
       ).rejects.toThrow();
@@ -143,7 +143,7 @@ describe('§10.1 rules 10–12 — access-token kind (N14)', () => {
 
     it('the Express middleware answers 401 for an MFA-challenge-shaped token', async () => {
       serveJwks();
-      const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: TENANT };
+      const session = { jwksVerifier: createVerifier(BASE_URL), tenantHeaderValue: TENANT, acceptAnyTenantAudience: true };
       const token = await mint({ noKid: true, claims: { purpose: 'mfa_challenge' } });
       const req = { headers: { authorization: `Bearer ${token}` } } as unknown as Request;
       const res: Partial<Response> = {};

@@ -39,6 +39,7 @@ import {
   sanitizeAxiosError,
   Sensitive,
 } from '../core/index.js';
+import { assertFiniteOption } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import { retryAfterMs, retryableNetworkError, statusIsRetryable } from '../rest/bareTransport.js';
 import { isOAuth2Endpoint } from '../rest/interceptors.js';
@@ -46,6 +47,8 @@ import { withRetry } from '../rest/retry.js';
 import { nodeTlsOptionsOf, type SharedSession } from '../rest/session.js';
 import { createJwksVerifier, type JwksVerifier } from './jwks.js';
 import { resolveClockSkewSec, type IdTokenClaims } from './oidcIdToken.js';
+import { installDeviceTokenInterceptor } from '../rest/interceptors.js';
+import { idTokenAuthError } from './oidcIdToken.js';
 import {
   CODE_CHALLENGE_METHOD_S256,
   computeCodeChallenge,
@@ -462,7 +465,7 @@ export interface OidcClientOptions {
    */
   discoveryTtlMs?: number;
   /**
-   * Permitted ID-token clock skew in seconds. Defaults to 60 and is clamped to
+   * Permitted ID-token and logout-token clock skew in seconds. Defaults to 60 and is clamped to
    * 60 — §12.4 rule 5 forbids configuring it higher.
    */
   clockSkewSec?: number;
@@ -1004,9 +1007,6 @@ export class OidcClient {
   readonly #discoveryCache: DiscoveryCache;
   /** One verifier per `jwks_uri` — the same node/jwks.ts implementation the §10 middleware uses. */
   readonly #verifiers = new Map<string, JwksVerifier>();
-  /** The access token adopted by `loginClientCredentials({ adoptAsCredential: true })`, if any. */
-  #adoptedCredential: Sensitive<string> | null = null;
-  #adoptionInterceptorInstalled = false;
   /**
    * In-flight `oidcRefresh` calls, one per refresh token (§9 rule 2: a burst is the callers of ONE
    * token). Keyed by {@link refreshFlightKey}, a SHA-256 digest, never the raw token. A key's slot is
@@ -1028,6 +1028,7 @@ export class OidcClient {
     }
     this.#session = session;
     this.#options = options;
+    assertFiniteOption('createOidcClient', 'discoveryTtlMs', options.discoveryTtlMs);
     this.#discoveryCache = new DiscoveryCache(options.discoveryTtlMs ?? MIN_DISCOVERY_TTL_MS);
   }
 
@@ -1143,6 +1144,11 @@ export class OidcClient {
     this.#appendClientSecret(form);
 
     const wire = await this.#postToken(configuration, form, params.tenantId);
+    // This exchange asked for openid: an answer without an id_token would skip the signature,
+    // audience and nonce checks (§12.4), so none of it is used.
+    if (!wire.id_token) {
+      throw idTokenAuthError('id_token_missing', 'the code exchange returned no id_token');
+    }
     return this.#toTokenSet(wire, configuration, params.nonce);
   }
 
@@ -1218,6 +1224,20 @@ export class OidcClient {
    *   be performed by a public client.
    */
   async loginClientCredentials(params: LoginClientCredentialsParams = {}): Promise<OidcTokenSet> {
+    if (!params.adoptAsCredential) {
+      return this.#clientCredentials(params);
+    }
+    // An adoption is a sign-in: a logout, close or later-started sign-in overtakes it.
+    return this.#session.changeCredentials(async (signIn) => {
+      const tokenSet = await this.#clientCredentials(params);
+      // A session made without `AxiamClient` has no bearer interceptor of its own yet.
+      installDeviceTokenInterceptor(this.#session.axios, this.#session);
+      this.#session.adoptBearer(signIn, tokenSet.accessToken, 'client');
+      return tokenSet;
+    });
+  }
+
+  async #clientCredentials(params: LoginClientCredentialsParams): Promise<OidcTokenSet> {
     const configuration = params.configuration ?? (await this.oidcDiscover());
     const form = new URLSearchParams();
     form.set('grant_type', 'client_credentials');
@@ -1230,10 +1250,6 @@ export class OidcClient {
     const wire = await this.#postToken(configuration, form, params.tenantId);
     // No nonce: rule 6 does not apply to this grant (§12.4 rule 6).
     const tokenSet = await this.#toTokenSet(wire, configuration, undefined);
-
-    if (params.adoptAsCredential) {
-      this.#adoptCredential(tokenSet.accessToken);
-    }
     return tokenSet;
   }
 
@@ -1393,14 +1409,16 @@ export class OidcClient {
    * Only a `401` (client authentication failed) is an error, surfaced as
    * `OAuthProtocolError` (§12.1 note 5, §12.3 rule 3).
    *
-   * @throws AuthError when no `clientSecret` is configured.
+   * A public client (no `clientSecret`) sends its `client_id` alone (RFC 7009 §2.1).
    */
   async revoke(params: RevokeParams): Promise<void> {
     const configuration = params.configuration ?? (await this.oidcDiscover());
     const form = new URLSearchParams();
     form.set('token', exposeSecret(params.token));
     form.set('client_id', this.#options.clientId);
-    form.set('client_secret', this.#requireClientSecret('revoke'));
+    if (this.#options.clientSecret !== undefined) {
+      form.set('client_secret', this.#requireClientSecret('revoke'));
+    }
     if (params.tokenTypeHint !== undefined) {
       form.set('token_type_hint', params.tokenTypeHint);
     }
@@ -1509,25 +1527,30 @@ export class OidcClient {
    * federation path.
    */
   async ssoComplete(params: SsoCompleteParams): Promise<SsoCompleteResult> {
-    const response = await this.#postJson<SsoLoginSuccessResponseWire>(
-      SSO_CALLBACK_PATH,
-      { state: params.state, code: params.code },
-      'ssoComplete request failed',
-    );
+    return this.#session.changeCredentials(async (signIn) => {
+      const response = await this.#postJson<SsoLoginSuccessResponseWire>(
+        SSO_CALLBACK_PATH,
+        { state: params.state, code: params.code },
+        'ssoComplete request failed',
+        this.#session.signInConfig(signIn, 'session_id'),
+      );
+      this.#session.requireLive(signIn);
 
-    this.#session.authenticated = true;
-    this.#forgetPreviousPrincipal();
-    // Same post-login sync login()/verifyMfa() perform (CR-01/D-05): reads the
-    // freshly-set axiam_csrf/axiam_access cookies out of the jar. A no-op on
-    // the browser SharedSession, which has no jar.
-    await this.#session.onAuthenticated?.();
+      this.#session.authenticated = true;
+      this.#session.adoptIdentity();
+      this.#forgetPreviousPrincipal();
+      // Same post-login sync login()/verifyMfa() perform (CR-01/D-05): reads the
+      // freshly-set axiam_csrf/axiam_access cookies out of the jar. A no-op on
+      // the browser SharedSession, which has no jar.
+      await this.#session.onAuthenticated?.();
 
-    return {
-      userId: response.data.user_id,
-      sessionId: response.data.session_id,
-      expiresIn: response.data.expires_in,
-      redirectUri: response.data.redirect_uri,
-    };
+      return {
+        userId: response.data.user_id,
+        sessionId: response.data.session_id,
+        expiresIn: response.data.expires_in,
+        redirectUri: response.data.redirect_uri,
+      };
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -1965,7 +1988,7 @@ export class OidcClient {
    */
   async deviceLogin(params: DeviceLoginParams): Promise<OidcTokenSet> {
     const configuration = params.configuration ?? (await this.oidcDiscover());
-    const clock = params.clock ?? SYSTEM_CIBA_CLOCK;
+    const clock = this.#sessionClock(params.clock ?? SYSTEM_CIBA_CLOCK);
     const authorization = await this.deviceAuthorize({
       ...(params.scope !== undefined ? { scope: params.scope } : {}),
       ...(params.tenantId !== undefined ? { tenantId: params.tenantId } : {}),
@@ -1999,7 +2022,7 @@ export class OidcClient {
       await clock.sleep(waitSecs * 1000);
 
       try {
-        return await this.#devicePoll(
+        const tokens = await this.#devicePoll(
           {
             deviceCode: authorization.deviceCode,
             ...(params.tenantId !== undefined ? { tenantId: params.tenantId } : {}),
@@ -2007,6 +2030,8 @@ export class OidcClient {
           },
           { deadline, clock },
         );
+        clock.check();
+        return tokens;
       } catch (err) {
         if (err instanceof OAuthProtocolError) {
           if (err.error === 'authorization_pending') {
@@ -2101,6 +2126,9 @@ export class OidcClient {
     }
     if (params.resource !== undefined) {
       form.set('resource', params.resource);
+    }
+    if (params.clientIp !== undefined) {
+      form.set('axiam_client_ip', params.clientIp);
     }
     form.set('client_id', this.#options.clientId);
     form.set('client_secret', this.#requireClientSecret('tokenExchange'));
@@ -2425,6 +2453,14 @@ export class OidcClient {
       if (typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ERR_JWKS_NO_MATCHING_KEY') {
         throw new AuthError('no JWKS key matches the logout token kid (unknown_kid)', 'unknown_kid');
       }
+      // Every other refusal of `jose` leaves as the typed failure; a time claim is `token_expired`.
+      const code = String((err as { code?: unknown } | null)?.code ?? '');
+      if (code === 'ERR_JWT_EXPIRED' || code === 'ERR_JWT_CLAIM_VALIDATION_FAILED') {
+        throw new AuthError('logout token has a time claim that does not hold (token_expired)', 'token_expired');
+      }
+      if (code.startsWith('ERR_J')) {
+        throw new AuthError('logout token signature verification failed');
+      }
       throw err;
     }
 
@@ -2455,14 +2491,18 @@ export class OidcClient {
     if (claims.sid === undefined && claims.sub === undefined) {
       throw new AuthError('logout token names neither sid nor sub, so it identifies no session');
     }
+    // §12.7.3 rule 5: each one present is a non-empty string.
+    if ([claims.sid, claims.sub].some((v) => v !== undefined && (typeof v !== 'string' || v === ''))) {
+      throw new AuthError('logout token carries a sid or sub that is not a non-empty string');
+    }
 
     const nowSec = Math.floor(Date.now() / 1000);
-    const skew = this.#options.clockSkewSec ?? 0;
-    if (typeof claims.exp !== 'number' || claims.exp + skew < nowSec) {
-      throw new AuthError('logout token has expired');
+    const skew = resolveClockSkewSec(this.#options.clockSkewSec);
+    if (typeof claims.exp !== 'number' || Math.floor(claims.exp) + skew < nowSec) {
+      throw new AuthError('logout token has expired', 'token_expired');
     }
-    if (typeof claims.iat !== 'number' || claims.iat - skew > nowSec) {
-      throw new AuthError('logout token was issued in the future');
+    if (typeof claims.iat !== 'number' || Math.ceil(claims.iat) - skew > nowSec) {
+      throw new AuthError('logout token was issued in the future', 'token_expired');
     }
     if (nowSec - claims.iat > MAX_LOGOUT_TOKEN_AGE_SECS + skew) {
       throw new AuthError('logout token is too old to be a live delivery');
@@ -2716,7 +2756,7 @@ export class OidcClient {
    * least once, never exactly once, and may not arrive at all (§33.7 rule 6).
    */
   async cibaAwait(initiated: CibaInitiateResponse, params: CibaAwaitParams = {}): Promise<OidcTokenSet> {
-    const clock = params.clock ?? SYSTEM_CIBA_CLOCK;
+    const clock = this.#sessionClock(params.clock ?? SYSTEM_CIBA_CLOCK);
     const configuration = params.configuration ?? (await this.oidcDiscover());
     const deadline = initiated.receivedAt + initiated.expiresIn * 1000;
     let interval = initiated.interval > 0 ? initiated.interval : DEFAULT_CIBA_INTERVAL_SECS;
@@ -2730,7 +2770,7 @@ export class OidcClient {
       }
       await clock.sleep(waitMs);
       try {
-        return await this.#cibaPoll(
+        const tokens = await this.#cibaPoll(
           {
             authReqId: initiated.authReqId,
             configuration,
@@ -2738,6 +2778,8 @@ export class OidcClient {
           },
           { deadline, clock },
         );
+        clock.check();
+        return tokens;
       } catch (err) {
         if (err instanceof OAuthProtocolError) {
           if (err.error === 'authorization_pending' || err.error === 'rate_limit_exceeded') continue;
@@ -3031,15 +3073,26 @@ export class OidcClient {
     return url.toString();
   }
 
+  #tenantCandidate(explicit: string | undefined): string | undefined {
+    return explicit ?? this.#options.tenantId ?? this.#session.tenantId ?? this.#session.resolvedTenantId;
+  }
+
+  /** The tenant UUID a `/oauth2` call would name, or `undefined` when it would be refused. @internal */
+  resolveTenant(explicit?: string): string | undefined {
+    const candidate = this.#tenantCandidate(explicit);
+    return candidate !== undefined && UUID_RE.test(candidate) ? candidate : undefined;
+  }
+
   /**
    * Resolve the tenant UUID for the `tenant_id` query parameter (§12.3
    * rule 4): the explicit argument, else the client-level `tenantId`, else the
-   * session's `tenantId` — and only ever a UUID. A slug-only client raises the
-   * taxonomy error client-side, with no wire call, rather than sending a slug
-   * where the server requires a UUID.
+   * session's `tenantId`, else the tenant an earlier login resolved — and only
+   * ever a UUID. A slug-only client that never signed in raises the taxonomy
+   * error client-side, with no wire call, rather than sending a slug where the
+   * server requires a UUID.
    */
   #resolveTenantId(explicit: string | undefined): string {
-    const candidate = explicit ?? this.#options.tenantId ?? this.#session.tenantId;
+    const candidate = this.#tenantCandidate(explicit);
     if (!candidate) {
       throw new AuthError(
         'this operation requires a tenant_id UUID for the /oauth2 query parameter: pass tenantId explicitly, ' +
@@ -3080,48 +3133,27 @@ export class OidcClient {
   }
 
   /**
-   * Adopt an access token as this session's bearer credential (§12.1, opt-in).
-   *
-   * The token lives only inside the interceptor closure, behind
-   * {@link Sensitive} — never on `axios.defaults`, a public property or the
-   * cookie jar — so it stays unreachable through any public getter (§12.3
-   * rule 2). It is deliberately NOT sent to `/oauth2/*`: those endpoints
-   * authenticate the client through the form body (§12.1 note 3).
+   * `clock` for one device or CIBA loop, which acts for the session it began under: once that
+   * session changes, or the client is closed, every wait ends with `AuthError`, and so does the
+   * loop's result (§9 rule 10). The waits of a poll's own §16 retry go through it too.
    */
-  #adoptCredential(accessToken: Sensitive<string>): void {
-    this.#adoptedCredential = accessToken;
-    // CONTRACT 1.52 N4.4 (C-12): client-credentials adoption is one of the
-    // session-establishing calls that REPLACES a previously-adopted device
-    // credential. Without this, a client that had called
-    // authenticateDevice() and then adopted client-credentials kept riding
-    // the stale device token on every later same-origin request —
-    // installDeviceTokenInterceptor sends it unconditionally whenever
-    // `deviceAccessToken` is set, regardless of what new credential was
-    // just adopted here.
-    this.#session.deviceAccessToken = undefined;
-    // CONTRACT 1.52 N5.5 (C-12): client-credentials adoption carries no
-    // LoginUserInfo, so it resets the §5.2 acting-tenant gate to unknown —
-    // the same as a WebAuthn authentication, an SSO completion, or a device
-    // login. Without this, a session that had recorded an earlier login's
-    // (possibly non-organization-level) principalScope kept gating
-    // actingTenant() on that STALE report after adopting an unrelated
-    // service-account credential, instead of letting the server's 403
-    // decide as N5.5 requires.
-    this.#session.principalScope = undefined;
-    if (this.#adoptionInterceptorInstalled) {
-      return;
-    }
-    this.#adoptionInterceptorInstalled = true;
-    this.#session.axios.interceptors.request.use((config) => {
-      const adopted = this.#adoptedCredential;
-      const url = config.url ?? '';
-      if (!adopted || this.#session.isForeignHost(url) || isOAuth2Endpoint(url, this.#session.baseUrl)) {
-        return config;
+  #sessionClock<C extends { now(): number; sleep(ms: number): Promise<void> }>(
+    clock: C,
+  ): { now(): number; sleep(ms: number): Promise<void>; check(): void } {
+    const epoch = this.#session.credentialEpoch;
+    const check = (): void => {
+      if (this.#session.closed || this.#session.credentialEpoch !== epoch) {
+        throw new AuthError('the session changed, or the client was closed, while polling');
       }
-      config.headers = config.headers ?? {};
-      config.headers['Authorization'] = `Bearer ${adopted.expose()}`;
-      return config;
-    });
+    };
+    return {
+      now: () => clock.now(),
+      sleep: async (ms) => {
+        await clock.sleep(ms);
+        check();
+      },
+      check,
+    };
   }
 
   /** GET through the session transport, mapping failures onto the §2 taxonomy. */
@@ -3197,6 +3229,7 @@ export class OidcClient {
     // `deviceAccessToken` is set, regardless of what new session was just
     // established.
     this.#session.deviceAccessToken = undefined;
+    this.#session.clientAccessToken = undefined;
   }
 
   async #completeFederationSession(
@@ -3204,18 +3237,27 @@ export class OidcClient {
     body: Record<string, string>,
     fallbackMessage: string,
   ): Promise<SsoCompleteResult> {
-    const response = await this.#postJson<SsoLoginSuccessResponseWire>(url, body, fallbackMessage);
+    return this.#session.changeCredentials(async (signIn) => {
+      const response = await this.#postJson<SsoLoginSuccessResponseWire>(
+        url,
+        body,
+        fallbackMessage,
+        this.#session.signInConfig(signIn, 'session_id'),
+      );
+      this.#session.requireLive(signIn);
 
-    this.#session.authenticated = true;
-    this.#forgetPreviousPrincipal();
-    await this.#session.onAuthenticated?.();
+      this.#session.authenticated = true;
+      this.#session.adoptIdentity();
+      this.#forgetPreviousPrincipal();
+      await this.#session.onAuthenticated?.();
 
-    return {
-      userId: response.data.user_id,
-      sessionId: response.data.session_id,
-      expiresIn: response.data.expires_in,
-      redirectUri: response.data.redirect_uri,
-    };
+      return {
+        userId: response.data.user_id,
+        sessionId: response.data.session_id,
+        expiresIn: response.data.expires_in,
+        redirectUri: response.data.redirect_uri,
+      };
+    });
   }
 
   /** POST a JSON body (the federation endpoints) through the session transport. */
@@ -3223,9 +3265,10 @@ export class OidcClient {
     url: string,
     body: Record<string, string>,
     fallbackMessage: string,
+    config?: AxiosRequestConfig,
   ): Promise<AxiosResponse<T>> {
     try {
-      return await this.#session.axios.post<T>(url, body);
+      return await this.#session.axios.post<T>(url, body, config);
     } catch (err) {
       throw mapOidcError(err, url, fallbackMessage);
     }

@@ -89,6 +89,11 @@ export interface AmqpTlsOptions {
   readonly clientCert?: string;
   /** PEM private key matching {@link clientCert}. Secret material (§7). */
   readonly clientKey?: string;
+  /**
+   * §6.2 rule 8: offer `SecP384r1MLKEM1024` before `X25519MLKEM768` on this
+   * connection. Default `false`; see `AxiamClientOptions.preferStrongestKex`.
+   */
+  readonly preferStrongestKex?: boolean;
 }
 
 /**
@@ -167,6 +172,6 @@ export function buildAmqpConnectOptions(
     ...(identity !== undefined
       ? { cert: identity.cert, key: identity.key.expose() }
       : {}),
-    ...sdkTlsOptions(),
+    ...sdkTlsOptions(tls.preferStrongestKex),
   };
 }

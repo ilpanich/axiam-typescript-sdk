@@ -12,7 +12,7 @@
 
 import type { AxiosResponse } from 'axios';
 
-import { AuthError, AxiamError, mapHttpStatusToError } from '../core/index.js';
+import { AuthError, AxiamError, errorDetailsFromBody, mapHttpStatusToError } from '../core/index.js';
 import type { Sensitive } from '../core/sensitive.js';
 import { noRefreshReplay } from '../rest/interceptors.js';
 import { withRetry } from '../rest/retry.js';
@@ -69,6 +69,7 @@ export function stepUpBody(currentPassword: Sensitive<string> | undefined): unkn
 export async function sendManagement<T>(client: AxiamClient, call: ManagementCall): Promise<T> {
   // §18.1 rule 4: use-after-close is an error, never a silent reconnect.
   client.ensureOpen();
+  client.requirePinned();
 
   // §27.4 rule 1: no session, no wire call. Letting the request go out trades
   // a clear local error for a 401 that then enters the §9 refresh guard and
@@ -83,7 +84,10 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
     Object.entries(call.query ?? {}).filter(([, v]) => v !== undefined),
   );
 
+  // §9 rule 8: a repeat is only sent under the session the first attempt was.
+  const epoch = client.session.credentialEpoch;
   const attempt = async (n: number): Promise<T> => {
+    if (n > 1) client.session.requireCurrent(epoch);
     const done = client.telemetry.startRequest(call.operation, call.method, call.pathTemplate, n);
     try {
       const response: AxiosResponse<T> = await client.session.axios.request<T>({
@@ -162,18 +166,15 @@ function mapManagementError(operation: string, err: unknown): unknown {
     return new NotFoundError(
       operation,
       `${operation}: not found (or not visible to this tenant)${detail}`,
+      errorDetailsFromBody(body),
     );
   }
   if (status === 409) {
     // §36.4: a `409` of the `network` operations names its sub-code in
     // `reason_code`. Any string is surfaced as the server spelled it (the
     // vocabulary is open, §36.3 rule 2); a body without one leaves it unset.
-    const code = (body as { reason_code?: unknown } | null | undefined)?.reason_code;
-    return new ConflictError(
-      operation,
-      `${operation}: conflict${detail}`,
-      typeof code === 'string' ? code : undefined,
-    );
+    const details = errorDetailsFromBody(body);
+    return new ConflictError(operation, `${operation}: conflict${detail}`, details.reasonCode, details);
   }
   if (status === 400 || status === 422) {
     return new ValidationError(

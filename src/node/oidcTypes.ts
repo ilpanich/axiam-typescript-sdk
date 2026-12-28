@@ -993,6 +993,13 @@ export interface TokenExchangeParams {
   audience?: string;
   /** RFC 8707 synonym of `audience`; the server refuses the pair when they disagree. */
   resource?: string;
+  /**
+   * The end user's address as your backend saw it: one IPv4 or IPv6 address, without a port. Sent as
+   * `axiam_client_ip`, exactly as given; left out when absent. The server records it, marked as
+   * unverified, in its audit and reactor events and decides nothing on it (§15.2 rule 11). The SDK
+   * never reads it from a request header and never logs it. AXIAM before 1.8.0 ignores it.
+   */
+  clientIp?: string;
   /** Tenant UUID for the `tenant_id` query parameter. */
   tenantId?: string;
   /** A pre-fetched discovery document. */

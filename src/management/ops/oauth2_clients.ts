@@ -55,7 +55,7 @@ export class Oauth2ClientsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.OAuth2ClientResponse[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /**
@@ -154,6 +154,25 @@ export class Oauth2ClientsApi {
       path: '/api/v1/oauth2-clients/registration-tokens',
     });
     return wire;
+  }
+
+  /**
+   * `DELETE /api/v1/oauth2-clients/registration-tokens/{token_id}`
+   *
+   * `404`: not a token of the acting tenant, or already cleaned up. `409`: the
+   * token has been used; if a client was registered with it, delete that
+   * client. Repeating a revocation succeeds (§27.1, contract 1.75).
+   *
+   * Not retried on failure (§27.4 rule 8): every write on this surface is
+   * issued exactly once, including the ones that look idempotent.
+   */
+  async revokeRegistrationToken(tokenId: string): Promise<void> {
+    await sendManagement<void>(this.#client, {
+      operation: 'oauth2_clients.revoke_registration_token',
+      method: 'DELETE',
+      pathTemplate: '/api/v1/oauth2-clients/registration-tokens/{token_id}',
+      path: `/api/v1/oauth2-clients/registration-tokens/${encodeURIComponent(tokenId)}`,
+    });
   }
 
 }

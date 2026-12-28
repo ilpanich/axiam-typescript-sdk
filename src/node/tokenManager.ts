@@ -64,6 +64,11 @@ export class TokenManager {
     this.#cachedAccess = value === undefined ? null : new Sensitive(value);
   }
 
+  /** Cache `access` without going to the jar, for a sign-in adopted in one step. @internal */
+  setCached(access: string | undefined): void {
+    this.#cachedAccess = access === undefined ? null : new Sensitive(access);
+  }
+
   /** The resolved tenant identifier (slug or UUID form), if known. */
   tenantId(): string | undefined {
     return this.#tenantId;

@@ -40,6 +40,7 @@ export {
   type OidcLoginSuccessBody,
 } from './oidcLoginCore.js';
 export { authenticateRequest, type AxiamIdentity, type VerifiableSession } from './verifyCore.js';
+export type { AxiamPermission } from '../core/guardPolicy.js';
 // §20.3 challenge emission, wired into the §11 guards via RequireAccessOptions.umaChallenge.
 export type { UmaChallenger, UmaTicketMinter } from './authzCore.js';
 // CONTRACT.md §28 (contract 1.48) — the MCP resource-server helpers: the RFC

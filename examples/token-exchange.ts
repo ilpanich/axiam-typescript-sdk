@@ -49,6 +49,10 @@ const exchanged = await oidc.tokenExchange({
   actorToken: actor.accessToken, // the same client's client_credentials token (§15.2 rule 9)
   scopes: ['orders:read'],
   audience: 'orders-service',
+  // Optional: the user's address as this gateway saw it, for the server's audit
+  // log. Nothing is decided on it. Take it from the connection or from a proxy
+  // you trust; the SDK never reads a header for you (§15.2 rule 11).
+  clientIp: process.env.AXIAM_CLIENT_IP,
 });
 
 // Read what you actually got. On success the granted scope may still be

@@ -12,16 +12,13 @@ export default defineConfig({
     'nestjs/index': 'src/nestjs/index.ts',
   },
   format: ['esm', 'cjs'],
-  // package.json's `type: module` makes tsup's default extension mapping
-  // ESM=.js / CJS=.cjs — the reverse of the `exports` map's `import`/
-  // `require` condition paths (which point at .mjs for ESM and .js for
-  // CJS/require, per the exports map established in 17-01). Force the
-  // conventional extensions explicitly so `require()` never lands on an
-  // ESM file — load-bearing for the CI CJS-require smoke gate
-  // (`require('./dist/grpc/index.js')` must resolve to the actual CJS
-  // build). (Rule 1 fix, 17-06.)
+  // The names the `exports` map of package.json points at. The package is
+  // `type: module`, so Node reads a `.js` file as ESM whatever is in it: the
+  // CommonJS build must be `.cjs`. The declarations keep tsup's own names,
+  // `.d.ts` for ESM and `.d.cts` for CommonJS. `npm run check-package` tests
+  // every entry of the packed package.
   outExtension({ format }) {
-    return format === 'cjs' ? { js: '.js' } : { js: '.mjs' };
+    return { js: format === 'cjs' ? '.cjs' : '.mjs' };
   },
   dts: true,
   sourcemap: true,

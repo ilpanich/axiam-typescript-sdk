@@ -70,13 +70,6 @@ jobs:
           fi
           echo "OK: docs will be labelled v${pkg_version}."
 
-      # buf generate needs the buf CLI: the gRPC surface is generated from
-      # proto/ at build time, so TypeDoc cannot resolve those types without it.
-      - name: Install buf
-        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6  # v1.7.0
-        with:
-          setup_only: true
-
       - name: Build API docs
         run: |
           set -euo pipefail

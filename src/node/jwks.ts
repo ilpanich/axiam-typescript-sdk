@@ -23,6 +23,13 @@
 // CJS entry that reaches this module) from throwing at import time.
 
 import { AuthError } from '../core/index.js';
+import {
+  assertAudiencePolicy,
+  assertPermissionToken,
+  assertSubject,
+  CLOCK_SKEW_LEEWAY_SEC,
+  hasValidTimeClaims,
+} from '../core/guardPolicy.js';
 import { sdkTlsOptions } from '../rest/pqKex.js';
 import {
   assertIdTokenAlg,
@@ -371,6 +378,8 @@ export interface JwksTlsOptions {
   cert?: string;
   /** PEM private key for `cert` (§6.1). Secret: never logged or retained. */
   key?: string;
+  /** §6.2 rule 8: `SecP384r1MLKEM1024` first. */
+  preferStrongestKex?: boolean;
 }
 
 /**
@@ -398,7 +407,7 @@ export async function fetchWithTls(
   // ADDED anchor, so it goes into a secure context that starts from that store.
   let secureContext: import('node:tls').SecureContext | undefined;
   // §6.3: TLS 1.3 minimum; §6.2: the hybrid-first group list where the runtime has it. This agent only.
-  const groups = sdkTlsOptions();
+  const groups = sdkTlsOptions(tls.preferStrongestKex);
   if (tls.ca !== undefined) {
     secureContext = tlsMod.createSecureContext({
       ...(tls.cert !== undefined ? { cert: tls.cert } : {}),
@@ -581,7 +590,11 @@ class JwksCache {
     }
     // Entries are taken one by one: a JWK object with a string `kty` counts even if jose cannot
     // use it (it is skipped at lookup); anything else is dropped rather than refusing the set.
-    const usable = (doc.keys as unknown[]).filter(isJwk);
+    // §12.4 rule 1: a key whose `alg` is present and is not a string is dropped here, so that
+    // nothing rests on how `jose` reads it.
+    const usable = (doc.keys as unknown[])
+      .filter(isJwk)
+      .filter((k) => !Object.prototype.hasOwnProperty.call(k, 'alg') || typeof (k as { alg: unknown }).alg === 'string');
     const resolver = this.jose.createLocalJWKSet({ keys: usable } as Parameters<JoseModule['createLocalJWKSet']>[0]);
     this.#resolver = resolver;
     const etag = res.headers.get('etag');
@@ -593,17 +606,7 @@ class JwksCache {
   }
 }
 
-/**
- * Clock-skew leeway applied to the `exp` and `nbf` checks (CONTRACT.md §10.1
- * rule 7).
- *
- * A **named, bounded, non-configurable** constant, fixed at the contract's
- * RECOMMENDED 60 seconds. Rule 7 forbids both an inline literal and an
- * operator-settable value that could be widened without bound, so there is
- * deliberately no option to override it — widening the window is a source
- * change, reviewable as such.
- */
-export const CLOCK_SKEW_LEEWAY_SEC = 60;
+export { CLOCK_SKEW_LEEWAY_SEC };
 
 /**
  * The verification policy {@link Verifier.verifyAccessToken} enforces, per
@@ -611,9 +614,10 @@ export const CLOCK_SKEW_LEEWAY_SEC = 60;
  *
  * `expectedTenantId` is **required** (rule 4): the `/oauth2/jwks` trust
  * anchor is organization-wide, so a valid signature proves only "some tenant
- * in this organization". `expectedIssuer` and `expectedAudience` are
- * **conditional** (rules 5 and 6) — omitted means the check is not performed,
- * and the SDK never assumes a default issuer.
+ * in this organization". `expectedIssuer` is **conditional**
+ * (rule 5): omitted means the check is not performed, and the SDK never assumes
+ * a default issuer. `expectedAudience` (rule 6) is required unless
+ * `acceptAnyTenantAudience` opts out; no default audience is filled in.
  */
 export interface AccessTokenExpectations {
   /**
@@ -625,10 +629,23 @@ export interface AccessTokenExpectations {
   /** §10.1 rule 5 — expected `iss`. Omit for no issuer check. */
   expectedIssuer?: string;
   /**
-   * §10.1 rule 6 — expected `aud`. Omit for no audience check. A resource
-   * server guarding user-facing routes SHOULD pass `"axiam:user"`.
+   * §10.1 rule 6 — expected `aud`, one value or several; the token's `aud` must
+   * contain at least one. A resource server guarding user-facing routes SHOULD
+   * pass `"axiam:user"`, one serving machines `"axiam:m2m"`. Required unless
+   * `acceptAnyTenantAudience` is set.
    */
-  expectedAudience?: string;
+  expectedAudience?: string | readonly string[];
+  /**
+   * §10.1 rule 6 opt-out: admit a token of this tenant issued for any audience,
+   * one minted for another resource server or a machine included. Every other
+   * rule still applies. Cannot be combined with `expectedAudience`.
+   */
+  acceptAnyTenantAudience?: boolean;
+  /**
+   * §10.1 rule 14: admit a UMA permission token (an RPT), which is refused by
+   * default. For a UMA resource server only; it does not replace the audience.
+   */
+  acceptPermissionTokens?: boolean;
 }
 
 /** Verifies an AXIAM access token's EdDSA signature against the org-wide remote JWKS. */
@@ -644,7 +661,8 @@ export interface Verifier {
    * | 3 | `nbf` | honoured by `jose` when present, bounded by {@link CLOCK_SKEW_LEEWAY_SEC}. |
    * | 4 | `tenant_id` | asserted against {@link AccessTokenExpectations.expectedTenantId}; absent claim, absent expectation, or mismatch all reject. |
    * | 5 | `iss` | checked only when `expectedIssuer` is supplied. |
-   * | 6 | `aud` | checked only when `expectedAudience` is supplied. |
+   * | 6 | `aud` | must contain an `expectedAudience` value unless `acceptAnyTenantAudience` is set; with neither, the call rejects with a `ValidationError` before reading the token. |
+   * | 14 | `permissions` | (contract 1.75) a payload with a `permissions` member is a UMA permission token and is refused unless `acceptPermissionTokens` is set and the claim is well-formed. |
    * | 7 | clock skew | {@link CLOCK_SKEW_LEEWAY_SEC}, passed as `clockTolerance`. |
    * | 9 | `cnf` | (contract 1.51 fix) `proofs` defaults to `{}` — no evidence — so a token carrying `cnf` is refused unless the caller supplies matching evidence. Enforced by handing the verified claims and `proofs` to {@link verifyTokenBinding}, the same function {@link verifyCertificateBinding}, `authenticateRequest` and a hand-rolled guard share, so local verification never disagrees with itself about whether a token is a bearer token. An unbound token is unaffected whether or not `proofs` is supplied. |
    * | 10 | `typ` | (contract 1.68) a header `typ` that is present must be `at+jwt` (case-insensitive, `application/` allowed); `JWT`, `logout+jwt`, `secevent+jwt` and every `axiam-…+jwt` purpose type are refused. No `typ` is not refused by this rule. See `isAccessTokenTyp` (exported from `axiam-sdk/node`). |
@@ -781,6 +799,9 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       expectations: AccessTokenExpectations,
       proofs: PresentedProofs = {},
     ): Promise<AxiamClaims> {
+      // §10.1 "Rule 6 at start-up": this is a guard entry point, so a missing
+      // audience policy is a configuration error, raised before the token is read.
+      const audiences = assertAudiencePolicy(expectations, 'verifyAccessToken');
       const { jwtVerify } = await import('jose');
 
       // §10.1 rules 10 and 12 (contract 1.68; N14) — read from the header
@@ -821,9 +842,7 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
         ...(expectations.expectedIssuer !== undefined
           ? { issuer: expectations.expectedIssuer }
           : {}),
-        ...(expectations.expectedAudience !== undefined
-          ? { audience: expectations.expectedAudience }
-          : {}),
+        ...(audiences.length > 0 ? { audience: audiences } : {}),
       });
 
       // §10.1 rule 4 — the tenant assertion, which no JWT library can do for
@@ -839,6 +858,13 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       // included) and whatever `typ` said. Read off the verified payload
       // itself, not a claims model that might drop unknown members.
       assertNoPurposeClaim(payload);
+
+      // §10.1 rules 2 and 13.
+      assertTimeClaims(payload);
+      assertSubject(payload);
+
+      // §10.1 rule 14: a permission token is not a sign-in.
+      assertPermissionToken(payload, expectations.acceptPermissionTokens);
 
       const claims = payload as unknown as AxiamClaims;
 
@@ -866,6 +892,7 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       // no `exp` at all is accepted, which is exactly why this entry point
       // must never guard a route.
       const { payload } = await jwtVerify(token, jwks, { algorithms: ['EdDSA'] });
+      assertTimeClaims(payload);
       return payload as unknown as AxiamClaims;
     },
 
@@ -907,10 +934,27 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       } catch (err) {
         throw mapJoseVerifyError(err);
       }
-
       return checkIdTokenClaims(claims, { ...expectations, clockSkewSec: skew });
     },
   };
+}
+
+/**
+ * §10.1 "Time claims": an `exp` of `1e300` would be a permanent credential. `jose` compares with
+ * the current whole second, so a fractional `exp` is rounded down and `nbf` up here.
+ */
+function assertTimeClaims(payload: object, clockSkewSec = CLOCK_SKEW_LEEWAY_SEC): void {
+  if (!hasValidTimeClaims(payload)) {
+    throw new AuthError('token carries an exp, nbf or iat that is not a valid time (CONTRACT.md §10.1)', 'token_expired');
+  }
+  const { exp, nbf } = payload as { exp?: number; nbf?: number };
+  const now = Math.floor(Date.now() / 1000);
+  if (exp !== undefined && Math.floor(exp) + clockSkewSec <= now) {
+    throw new AuthError('token has expired', 'token_expired');
+  }
+  if (nbf !== undefined && Math.ceil(nbf) - clockSkewSec > now) {
+    throw new AuthError('token is not yet valid', 'token_expired');
+  }
 }
 
 /**

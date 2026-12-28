@@ -52,7 +52,13 @@ export class SettingsApi {
     return new SettingsApi(this.#client, { ...this.#scope, tenantId });
   }
 
-  /** `GET /api/v1/organizations/{org_id}/settings` */
+  /**
+   * `GET /api/v1/organizations/{org_id}/settings`
+   *
+   * For organization-level principals only: a tenant-level caller is `403`
+   * whatever its roles grant (§34.11 (b)). So is one whose role assignments
+   * are restricted to particular tenants.
+   */
   async getOrg(): Promise<models.SecuritySettings> {
     const orgId = resolveOrg(this.#client, this.#scope, "settings.get_org");
     const wire = await sendManagement<models.SecuritySettings>(this.#client, {
@@ -66,6 +72,10 @@ export class SettingsApi {
 
   /**
    * `PUT /api/v1/organizations/{org_id}/settings`
+   *
+   * For organization-level principals only: a tenant-level caller is `403`
+   * whatever its roles grant (§34.11 (b)). So is one whose role assignments
+   * are restricted to particular tenants.
    *
    * **This is a replacement, not a patch** (§27.4 rule 5). Only the required
    * members must be set, but what you do not carry over from a prior read is

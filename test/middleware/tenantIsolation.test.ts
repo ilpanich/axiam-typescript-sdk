@@ -54,7 +54,7 @@ describe('tenant isolation in middleware verify core (CR-03)', () => {
     const { privateKey, kid } = await setupJwks();
     const token = await signedToken(privateKey, kid);
     const verifier = createVerifier(BASE_URL);
-    const session = { jwksVerifier: verifier, tenantHeaderValue: 'tenant-2' };
+    const session = { jwksVerifier: verifier, tenantHeaderValue: 'tenant-2', acceptAnyTenantAudience: true };
 
     await expect(authenticateRequest(session, token)).rejects.toBeInstanceOf(AuthError);
     await expect(authenticateRequest(session, token)).rejects.toThrow(
@@ -66,7 +66,7 @@ describe('tenant isolation in middleware verify core (CR-03)', () => {
     const { privateKey, kid } = await setupJwks();
     const token = await signedToken(privateKey, kid);
     const verifier = createVerifier(BASE_URL);
-    const session = { jwksVerifier: verifier, tenantHeaderValue: 'tenant-1' };
+    const session = { jwksVerifier: verifier, tenantHeaderValue: 'tenant-1', acceptAnyTenantAudience: true };
 
     const identity = await authenticateRequest(session, token);
 
@@ -78,7 +78,7 @@ describe('tenant isolation in middleware verify core (CR-03)', () => {
     const { privateKey, kid } = await setupJwks();
     const token = await signedToken(privateKey, kid);
     const verifier = createVerifier(BASE_URL);
-    const session = { jwksVerifier: verifier, tenantHeaderValue: 'tenant-2' };
+    const session = { jwksVerifier: verifier, tenantHeaderValue: 'tenant-2', acceptAnyTenantAudience: true };
 
     const req = { headers: { cookie: `axiam_access=${token}` } } as unknown as Request;
     const res = fakeRes();

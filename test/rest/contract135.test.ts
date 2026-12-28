@@ -23,6 +23,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AxiamClient } from '../../src/rest/client.js';
 import { NetworkError } from '../../src/core/index.js';
 import { omitEmptyTenantScope } from '../../src/management/models.js';
+import { ValidationError } from '../../src/management/errors.js';
 import {
   __resetOpaqueModuleForTests,
   __setOpaqueModuleForTests,
@@ -146,6 +147,21 @@ describe('§5.2.2 acting tenant vs principal tenant', () => {
     expect(result.user.orgId).toBe(orgId);
   });
 
+  it('surfaces tenant_name as a label, and nothing when the server sends none (contract 1.75)', async () => {
+    const tenant_id = '44444444-4444-4444-8444-444444444444';
+    server.use(loginReturning({ tenant_id, tenant_name: 'Acme Production' }));
+    const named = await client().login('alice@example.com', PASSWORD);
+    if (named.status !== 'authenticated') throw new Error('expected authenticated');
+    expect(named.user.tenantName).toBe('Acme Production');
+
+    for (const body of [{ tenant_id }, { tenant_id, tenant_name: null }]) {
+      server.use(loginReturning(body));
+      const unnamed = await client().login('alice@example.com', PASSWORD);
+      if (unnamed.status !== 'authenticated') throw new Error('expected authenticated');
+      expect(unnamed.user.tenantName).toBeUndefined();
+    }
+  });
+
   it('surfaces reachable_tenant_ids alongside organization_level, not instead of it', async () => {
     const reachable = '77777777-7777-4777-8777-777777777777';
     server.use(
@@ -258,23 +274,41 @@ describe('§5.2.3 tenant_scope', () => {
     expect(omitEmptyTenantScope(body)).toBe(body);
   });
 
-  it('sends an empty tenant_scope nowhere on the wire', async () => {
-    const bodies: unknown[] = [];
+  it('refuses an empty tenant_scope the caller passed, and sends nothing', async () => {
+    // Rule 1: leaving the member out would assign the role for every tenant.
+    let sent = 0;
+    const count = () => {
+      sent += 1;
+      return new HttpResponse(null, { status: 204 });
+    };
     server.use(
       loginReturning({ tenant_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' }),
-      http.post(`${BASE_URL}/api/v1/roles/:roleId/users`, async ({ request }) => {
-        bodies.push(await request.json());
-        return new HttpResponse(null, { status: 204 });
-      }),
+      http.post(`${BASE_URL}/api/v1/roles/:roleId/users`, count),
+      http.post(`${BASE_URL}/api/v1/roles/:roleId/groups`, count),
+      http.post(`${BASE_URL}/api/v1/roles/:roleId/service-accounts`, count),
     );
 
     const c = client();
     await c.login('alice@example.com', PASSWORD);
-    await c.management.roles.assignToUser('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', {
-      user_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
-      tenant_scope: [],
-    });
-
-    expect(bodies[0]).not.toHaveProperty('tenant_scope');
+    const role = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const who = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const calls = [
+      () => c.management.roles.assignToUser(role, { user_id: who, tenant_scope: [] }),
+      () => c.management.roles.assignToGroup(role, { group_id: who, tenant_scope: [] }),
+      () =>
+        c.management.roles.assignToServiceAccount(role, {
+          service_account_id: who,
+          tenant_scope: [],
+        }),
+    ];
+    for (const call of calls) {
+      const refused = await call().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(refused).toBeInstanceOf(ValidationError);
+      expect((refused as Error).message).toContain('tenant_scope');
+    }
+    expect(sent).toBe(0);
   });
 });

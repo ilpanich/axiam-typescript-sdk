@@ -5,8 +5,8 @@
 /**
  * Generated §27 surface conformance: every operation is reached once.
  *
- * Per operation: the SDK issues the registry's method against the registry's
- * path, and parses the response shape `openapi.json` declares. Semantics that
+ * Per operation: the SDK sends one request with the registry's method, path,
+ * query and body, and returns the response shape `openapi.json` declares. Semantics that
  * are not per-operation — sparse-update key sets, secret redaction, error
  * mapping, pagination walks, the manifest — are tested by hand in the other
  * `test/management.*.test.ts` files.
@@ -14,27 +14,41 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { EXAMPLE_ID, ORG_ID, TENANT_ID, expectedSurface, mountJson, withServer } from './managementSupport.js';
+import { EXAMPLE_ID, ORG_ID, TENANT_ID, expectedSurface, exposed, mountJson, withServer } from './managementSupport.js';
 import { Sensitive } from '../src/core/sensitive.js';
 
 describe('organizations namespace', () => {
   it('organizations.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/organizations`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","slug":"example","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.organizations.list({ limit: 50 });
-      await client.organizations.listAll({ limit: 50 });
+      const path = `/api/v1/organizations`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","slug":"example","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.organizations.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.organizations.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('organizations.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/organizations/${ORG_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","slug":"example","updated_at":"2026-08-26T00:00:00Z"});
-      await client.organizations.get();
+      const path = `/api/v1/organizations/${ORG_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","slug":"example","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.organizations.get();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('organizations.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/organizations/${ORG_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","slug":"example","updated_at":"2026-08-26T00:00:00Z"});
-      await client.organizations.update({  });
+      const path = `/api/v1/organizations/${ORG_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","slug":"example","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.organizations.update({  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -42,39 +56,65 @@ describe('organizations namespace', () => {
 describe('tenants namespace', () => {
   it('tenants.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/organizations/${ORG_ID}/tenants`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","organization_id":"11111111-1111-4111-8111-111111111111","slug":"example","status":"Active","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.tenants.list({ limit: 50 });
-      await client.tenants.listAll({ limit: 50 });
+      const path = `/api/v1/organizations/${ORG_ID}/tenants`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","organization_id":"11111111-1111-4111-8111-111111111111","slug":"example","status":"Active","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.tenants.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.tenants.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('tenants.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/organizations/${ORG_ID}/tenants`, 201, {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","organization_id":"11111111-1111-4111-8111-111111111111","slug":"example","status":"Active","updated_at":"2026-08-26T00:00:00Z"});
-      await client.tenants.create({ name: 'example', slug: 'example' });
+      const path = `/api/v1/organizations/${ORG_ID}/tenants`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","organization_id":"11111111-1111-4111-8111-111111111111","slug":"example","status":"Active","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.tenants.create({ name: 'example', slug: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ name: 'example', slug: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('tenants.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","organization_id":"11111111-1111-4111-8111-111111111111","slug":"example","status":"Active","updated_at":"2026-08-26T00:00:00Z"});
-      await client.tenants.get(EXAMPLE_ID);
+      const path = `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","organization_id":"11111111-1111-4111-8111-111111111111","slug":"example","status":"Active","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.tenants.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('tenants.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","organization_id":"11111111-1111-4111-8111-111111111111","slug":"example","status":"Active","updated_at":"2026-08-26T00:00:00Z"});
-      await client.tenants.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","organization_id":"11111111-1111-4111-8111-111111111111","slug":"example","status":"Active","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.tenants.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('tenants.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}`, 204, undefined);
-      await client.tenants.delete(EXAMPLE_ID);
+      const path = `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.tenants.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('tenants.export_audit', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}/audit-export`, 200, undefined);
-      await client.tenants.exportAudit(EXAMPLE_ID);
+      const path = `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}/audit-export`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.tenants.exportAudit(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -82,94 +122,158 @@ describe('tenants namespace', () => {
 describe('users namespace', () => {
   it('users.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/users`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"}],"total":1,"offset":0,"limit":50});
-      await client.users.list({ limit: 50 });
-      await client.users.listAll({ limit: 50 });
+      const path = `/api/v1/users`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.users.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.users.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('users.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/users`, 201, {"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"});
-      await client.users.create({ email: 'example', password: new Sensitive('example'), username: 'example' });
+      const path = `/api/v1/users`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.users.create({ email: 'example', password: new Sensitive('example'), username: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ email: 'example', password: new Sensitive('example'), username: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('users.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/users/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"});
-      await client.users.get(EXAMPLE_ID);
+      const path = `/api/v1/users/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.users.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('users.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/users/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"});
-      await client.users.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/users/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.users.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('users.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/users/${EXAMPLE_ID}`, 204, undefined);
-      await client.users.delete(EXAMPLE_ID);
+      const path = `/api/v1/users/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.users.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('users.list_mfa_methods', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/users/${EXAMPLE_ID}/mfa-methods`, 200, [{"created_at":"example","method_id":"example","method_type":"Totp","name":"example"}]);
-      await client.users.listMfaMethods(EXAMPLE_ID);
+      const path = `/api/v1/users/${EXAMPLE_ID}/mfa-methods`;
+      const answer = [{"created_at":"example","method_id":"example","method_type":"Totp","name":"example"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.users.listMfaMethods(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('users.delete_mfa_method', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/users/${EXAMPLE_ID}/mfa-methods/example`, 204, undefined);
-      await client.users.deleteMfaMethod(EXAMPLE_ID, 'example');
+      const path = `/api/v1/users/${EXAMPLE_ID}/mfa-methods/example`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.users.deleteMfaMethod(EXAMPLE_ID, 'example');
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('users.reset_mfa', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/users/${EXAMPLE_ID}/reset-mfa`, 204, undefined);
-      await client.users.resetMfa(EXAMPLE_ID);
+      const path = `/api/v1/users/${EXAMPLE_ID}/reset-mfa`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 204, answer);
+      const result = await client.users.resetMfa(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('users.unlock', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/users/${EXAMPLE_ID}/unlock`, 200, {"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"});
-      await client.users.unlock(EXAMPLE_ID);
+      const path = `/api/v1/users/${EXAMPLE_ID}/unlock`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.users.unlock(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('users.list_roles', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/users/${EXAMPLE_ID}/roles`, 200, [{"role":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"},"source":"direct"}]);
-      await client.users.listRoles(EXAMPLE_ID);
+      const path = `/api/v1/users/${EXAMPLE_ID}/roles`;
+      const answer = [{"role":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"},"source":"direct"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.users.listRoles(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('users.list_sessions', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/users/${EXAMPLE_ID}/sessions`, 200, [{"amr":[],"authenticated_at":"example","created_at":"example","expires_at":"example","id":"11111111-1111-4111-8111-111111111111","refresh_replay_grace_accepted":1,"refresh_replay_refused":1,"refresh_replay_verdict":"example"}]);
-      await client.users.listSessions(EXAMPLE_ID);
+      const path = `/api/v1/users/${EXAMPLE_ID}/sessions`;
+      const answer = [{"amr":[],"authenticated_at":"example","created_at":"example","expires_at":"example","id":"11111111-1111-4111-8111-111111111111","refresh_replay_grace_accepted":1,"refresh_replay_refused":1,"refresh_replay_verdict":"example"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.users.listSessions(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('users.list_lock_reports', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/account-lock-reports`, 200, {"items":[{"change_id":"11111111-1111-4111-8111-111111111111","changed_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","lock_incomplete":true,"new_email":"example","old_email":"example","previous_address_restored":true,"reported_at":"2026-08-26T00:00:00Z","status":"open","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"}],"total":1,"offset":0,"limit":50});
-      await client.users.listLockReports(undefined, { limit: 50 });
-      await client.users.listLockReportsAll(undefined, { limit: 50 });
+      const path = `/api/v1/account-lock-reports`;
+      const answer = {"items":[{"change_id":"11111111-1111-4111-8111-111111111111","changed_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","lock_incomplete":true,"new_email":"example","old_email":"example","previous_address_restored":true,"reported_at":"2026-08-26T00:00:00Z","status":"open","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.users.listLockReports(undefined, { limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.users.listLockReportsAll(undefined, { limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('users.get_lock_report', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/account-lock-reports/${EXAMPLE_ID}`, 200, {"change_id":"11111111-1111-4111-8111-111111111111","changed_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","lock_incomplete":true,"new_email":"example","old_email":"example","previous_address_restored":true,"reported_at":"2026-08-26T00:00:00Z","status":"open","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"});
-      await client.users.getLockReport(EXAMPLE_ID);
+      const path = `/api/v1/account-lock-reports/${EXAMPLE_ID}`;
+      const answer = {"change_id":"11111111-1111-4111-8111-111111111111","changed_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","lock_incomplete":true,"new_email":"example","old_email":"example","previous_address_restored":true,"reported_at":"2026-08-26T00:00:00Z","status":"open","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.users.getLockReport(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('users.resolve_lock_report', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/account-lock-reports/${EXAMPLE_ID}/unlock`, 200, {"account_status":"Active","password_reset_sent":true,"report":{"change_id":"11111111-1111-4111-8111-111111111111","changed_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","lock_incomplete":true,"new_email":"example","old_email":"example","previous_address_restored":true,"reported_at":"2026-08-26T00:00:00Z","status":"open","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"}});
-      await client.users.resolveLockReport(EXAMPLE_ID, { outcome: "restore_previous" });
+      const path = `/api/v1/account-lock-reports/${EXAMPLE_ID}/unlock`;
+      const answer = {"account_status":"Active","password_reset_sent":true,"report":{"change_id":"11111111-1111-4111-8111-111111111111","changed_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","lock_incomplete":true,"new_email":"example","old_email":"example","previous_address_restored":true,"reported_at":"2026-08-26T00:00:00Z","status":"open","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"}};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.users.resolveLockReport(EXAMPLE_ID, { outcome: "restore_previous" });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ outcome: "restore_previous" }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('users.invite_provider_link', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/users/${EXAMPLE_ID}/federation-link-invitations`, 201, {"expires_at":"2026-08-26T00:00:00Z","federation_config_id":"11111111-1111-4111-8111-111111111111","id":"11111111-1111-4111-8111-111111111111","mail_sent":true,"user_id":"11111111-1111-4111-8111-111111111111"});
-      await client.users.inviteProviderLink(EXAMPLE_ID, { federation_config_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/users/${EXAMPLE_ID}/federation-link-invitations`;
+      const answer = {"expires_at":"2026-08-26T00:00:00Z","federation_config_id":"11111111-1111-4111-8111-111111111111","id":"11111111-1111-4111-8111-111111111111","mail_sent":true,"user_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.users.inviteProviderLink(EXAMPLE_ID, { federation_config_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ federation_config_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -177,77 +281,131 @@ describe('users namespace', () => {
 describe('groups namespace', () => {
   it('groups.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/groups`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.groups.list({ limit: 50 });
-      await client.groups.listAll({ limit: 50 });
+      const path = `/api/v1/groups`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.groups.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.groups.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('groups.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/groups`, 201, {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.groups.create({ description: 'example', name: 'example' });
+      const path = `/api/v1/groups`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.groups.create({ description: 'example', name: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ description: 'example', name: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('groups.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/groups/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.groups.get(EXAMPLE_ID);
+      const path = `/api/v1/groups/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.groups.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('groups.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/groups/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.groups.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/groups/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.groups.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('groups.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/groups/${EXAMPLE_ID}`, 204, undefined);
-      await client.groups.delete(EXAMPLE_ID);
+      const path = `/api/v1/groups/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.groups.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('groups.list_members', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/groups/${EXAMPLE_ID}/members`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"}],"total":1,"offset":0,"limit":50});
-      await client.groups.listMembers(EXAMPLE_ID, { limit: 50 });
-      await client.groups.listMembersAll(EXAMPLE_ID, { limit: 50 });
+      const path = `/api/v1/groups/${EXAMPLE_ID}/members`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.groups.listMembers(EXAMPLE_ID, { limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.groups.listMembersAll(EXAMPLE_ID, { limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('groups.add_member', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/groups/${EXAMPLE_ID}/members`, 204, undefined);
-      await client.groups.addMember(EXAMPLE_ID, { user_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/groups/${EXAMPLE_ID}/members`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 204, answer);
+      const result = await client.groups.addMember(EXAMPLE_ID, { user_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ user_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('groups.remove_member', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/groups/${EXAMPLE_ID}/members/${EXAMPLE_ID}`, 204, undefined);
-      await client.groups.removeMember(EXAMPLE_ID, EXAMPLE_ID);
+      const path = `/api/v1/groups/${EXAMPLE_ID}/members/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.groups.removeMember(EXAMPLE_ID, EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('groups.list_roles', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/groups/${EXAMPLE_ID}/roles`, 200, [{"role":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}}]);
-      await client.groups.listRoles(EXAMPLE_ID);
+      const path = `/api/v1/groups/${EXAMPLE_ID}/roles`;
+      const answer = [{"role":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.groups.listRoles(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('groups.list_service_accounts', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/groups/${EXAMPLE_ID}/service-accounts`, 200, {"items":[{"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.groups.listServiceAccounts(EXAMPLE_ID, { limit: 50 });
-      await client.groups.listServiceAccountsAll(EXAMPLE_ID, { limit: 50 });
+      const path = `/api/v1/groups/${EXAMPLE_ID}/service-accounts`;
+      const answer = {"items":[{"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.groups.listServiceAccounts(EXAMPLE_ID, { limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.groups.listServiceAccountsAll(EXAMPLE_ID, { limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('groups.add_service_account', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/groups/${EXAMPLE_ID}/service-accounts`, 204, undefined);
-      await client.groups.addServiceAccount(EXAMPLE_ID, { service_account_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/groups/${EXAMPLE_ID}/service-accounts`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 204, answer);
+      const result = await client.groups.addServiceAccount(EXAMPLE_ID, { service_account_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ service_account_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('groups.remove_service_account', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/groups/${EXAMPLE_ID}/service-accounts/${EXAMPLE_ID}`, 204, undefined);
-      await client.groups.removeServiceAccount(EXAMPLE_ID, EXAMPLE_ID);
+      const path = `/api/v1/groups/${EXAMPLE_ID}/service-accounts/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.groups.removeServiceAccount(EXAMPLE_ID, EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -255,105 +413,175 @@ describe('groups namespace', () => {
 describe('roles namespace', () => {
   it('roles.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/roles`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.roles.list({ limit: 50 });
-      await client.roles.listAll({ limit: 50 });
+      const path = `/api/v1/roles`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.roles.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.roles.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('roles.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/roles`, 201, {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.roles.create({ description: 'example', is_global: true, name: 'example' });
+      const path = `/api/v1/roles`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.roles.create({ description: 'example', is_global: true, name: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ description: 'example', is_global: true, name: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('roles.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/roles/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.roles.get(EXAMPLE_ID);
+      const path = `/api/v1/roles/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.roles.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('roles.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/roles/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.roles.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/roles/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.roles.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('roles.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/roles/${EXAMPLE_ID}`, 204, undefined);
-      await client.roles.delete(EXAMPLE_ID);
+      const path = `/api/v1/roles/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.roles.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('roles.list_users', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/roles/${EXAMPLE_ID}/users`, 200, [{"inherit":true,"user":{"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"}}]);
-      await client.roles.listUsers(EXAMPLE_ID);
+      const path = `/api/v1/roles/${EXAMPLE_ID}/users`;
+      const answer = [{"inherit":true,"user":{"created_at":"2026-08-26T00:00:00Z","email":"example","email_verified":true,"failed_login_attempts":1,"id":"11111111-1111-4111-8111-111111111111","is_locked":true,"metadata":{},"mfa_enabled":true,"status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","username":"example"}}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.roles.listUsers(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('roles.assign_to_user', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/roles/${EXAMPLE_ID}/users`, 204, undefined);
-      await client.roles.assignToUser(EXAMPLE_ID, { user_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/roles/${EXAMPLE_ID}/users`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 204, answer);
+      const result = await client.roles.assignToUser(EXAMPLE_ID, { user_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ user_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('roles.unassign_from_user', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/roles/${EXAMPLE_ID}/users/${EXAMPLE_ID}`, 204, undefined);
-      await client.roles.unassignFromUser(EXAMPLE_ID, EXAMPLE_ID, undefined);
+      const path = `/api/v1/roles/${EXAMPLE_ID}/users/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.roles.unassignFromUser(EXAMPLE_ID, EXAMPLE_ID, undefined);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('roles.list_groups', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/roles/${EXAMPLE_ID}/groups`, 200, [{"group":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"},"inherit":true}]);
-      await client.roles.listGroups(EXAMPLE_ID);
+      const path = `/api/v1/roles/${EXAMPLE_ID}/groups`;
+      const answer = [{"group":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"},"inherit":true}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.roles.listGroups(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('roles.assign_to_group', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/roles/${EXAMPLE_ID}/groups`, 204, undefined);
-      await client.roles.assignToGroup(EXAMPLE_ID, { group_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/roles/${EXAMPLE_ID}/groups`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 204, answer);
+      const result = await client.roles.assignToGroup(EXAMPLE_ID, { group_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ group_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('roles.unassign_from_group', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/roles/${EXAMPLE_ID}/groups/${EXAMPLE_ID}`, 204, undefined);
-      await client.roles.unassignFromGroup(EXAMPLE_ID, EXAMPLE_ID, undefined);
+      const path = `/api/v1/roles/${EXAMPLE_ID}/groups/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.roles.unassignFromGroup(EXAMPLE_ID, EXAMPLE_ID, undefined);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('roles.list_permissions', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/roles/${EXAMPLE_ID}/permissions`, 200, [{"effect":"allow","permission":{"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"},"scope_ids":[],"scopes":[]}]);
-      await client.roles.listPermissions(EXAMPLE_ID);
+      const path = `/api/v1/roles/${EXAMPLE_ID}/permissions`;
+      const answer = [{"effect":"allow","permission":{"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"},"scope_ids":[],"scopes":[]}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.roles.listPermissions(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('roles.grant_permission', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/roles/${EXAMPLE_ID}/permissions`, 204, undefined);
-      await client.roles.grantPermission(EXAMPLE_ID, { permission_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/roles/${EXAMPLE_ID}/permissions`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 204, answer);
+      const result = await client.roles.grantPermission(EXAMPLE_ID, { permission_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ permission_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('roles.revoke_permission', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/roles/${EXAMPLE_ID}/permissions/${EXAMPLE_ID}`, 204, undefined);
-      await client.roles.revokePermission(EXAMPLE_ID, EXAMPLE_ID);
+      const path = `/api/v1/roles/${EXAMPLE_ID}/permissions/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.roles.revokePermission(EXAMPLE_ID, EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('roles.list_service_accounts', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/roles/${EXAMPLE_ID}/service-accounts`, 200, [{"inherit":true,"service_account":{"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}}]);
-      await client.roles.listServiceAccounts(EXAMPLE_ID);
+      const path = `/api/v1/roles/${EXAMPLE_ID}/service-accounts`;
+      const answer = [{"inherit":true,"service_account":{"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.roles.listServiceAccounts(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('roles.assign_to_service_account', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/roles/${EXAMPLE_ID}/service-accounts`, 204, undefined);
-      await client.roles.assignToServiceAccount(EXAMPLE_ID, { service_account_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/roles/${EXAMPLE_ID}/service-accounts`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 204, answer);
+      const result = await client.roles.assignToServiceAccount(EXAMPLE_ID, { service_account_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ service_account_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('roles.unassign_from_service_account', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/roles/${EXAMPLE_ID}/service-accounts/${EXAMPLE_ID}`, 204, undefined);
-      await client.roles.unassignFromServiceAccount(EXAMPLE_ID, EXAMPLE_ID, undefined);
+      const path = `/api/v1/roles/${EXAMPLE_ID}/service-accounts/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.roles.unassignFromServiceAccount(EXAMPLE_ID, EXAMPLE_ID, undefined);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -361,33 +589,55 @@ describe('roles namespace', () => {
 describe('permissions namespace', () => {
   it('permissions.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/permissions`, 200, {"items":[{"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.permissions.list({ limit: 50 });
-      await client.permissions.listAll({ limit: 50 });
+      const path = `/api/v1/permissions`;
+      const answer = {"items":[{"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.permissions.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.permissions.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('permissions.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/permissions`, 201, {"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.permissions.create({ action: 'example', description: 'example' });
+      const path = `/api/v1/permissions`;
+      const answer = {"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.permissions.create({ action: 'example', description: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ action: 'example', description: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('permissions.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/permissions/${EXAMPLE_ID}`, 200, {"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.permissions.get(EXAMPLE_ID);
+      const path = `/api/v1/permissions/${EXAMPLE_ID}`;
+      const answer = {"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.permissions.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('permissions.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/permissions/${EXAMPLE_ID}`, 200, {"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.permissions.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/permissions/${EXAMPLE_ID}`;
+      const answer = {"action":"example","created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.permissions.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('permissions.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/permissions/${EXAMPLE_ID}`, 204, undefined);
-      await client.permissions.delete(EXAMPLE_ID);
+      const path = `/api/v1/permissions/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.permissions.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -395,45 +645,75 @@ describe('permissions namespace', () => {
 describe('resources namespace', () => {
   it('resources.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/resources`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.resources.list({ limit: 50 });
-      await client.resources.listAll({ limit: 50 });
+      const path = `/api/v1/resources`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.resources.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.resources.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('resources.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/resources`, 201, {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.resources.create({ name: 'example', resource_type: 'example' });
+      const path = `/api/v1/resources`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.resources.create({ name: 'example', resource_type: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ name: 'example', resource_type: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('resources.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/resources/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.resources.get(EXAMPLE_ID);
+      const path = `/api/v1/resources/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.resources.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('resources.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/resources/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.resources.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/resources/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.resources.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('resources.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/resources/${EXAMPLE_ID}`, 204, undefined);
-      await client.resources.delete(EXAMPLE_ID);
+      const path = `/api/v1/resources/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.resources.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('resources.list_children', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/resources/${EXAMPLE_ID}/children`, 200, [{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}]);
-      await client.resources.listChildren(EXAMPLE_ID);
+      const path = `/api/v1/resources/${EXAMPLE_ID}/children`;
+      const answer = [{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.resources.listChildren(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('resources.list_ancestors', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/resources/${EXAMPLE_ID}/ancestors`, 200, [{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}]);
-      await client.resources.listAncestors(EXAMPLE_ID);
+      const path = `/api/v1/resources/${EXAMPLE_ID}/ancestors`;
+      const answer = [{"created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","resource_type":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.resources.listAncestors(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -441,32 +721,52 @@ describe('resources namespace', () => {
 describe('scopes namespace', () => {
   it('scopes.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/resources/${EXAMPLE_ID}/scopes`, 200, [{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","resource_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}]);
-      await client.scopes.list(EXAMPLE_ID);
+      const path = `/api/v1/resources/${EXAMPLE_ID}/scopes`;
+      const answer = [{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","resource_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.scopes.list(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('scopes.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/resources/${EXAMPLE_ID}/scopes`, 201, {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","resource_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.scopes.create(EXAMPLE_ID, { description: 'example', name: 'example' });
+      const path = `/api/v1/resources/${EXAMPLE_ID}/scopes`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","resource_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.scopes.create(EXAMPLE_ID, { description: 'example', name: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ description: 'example', name: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('scopes.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/resources/${EXAMPLE_ID}/scopes/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","resource_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.scopes.get(EXAMPLE_ID, EXAMPLE_ID);
+      const path = `/api/v1/resources/${EXAMPLE_ID}/scopes/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","resource_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.scopes.get(EXAMPLE_ID, EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('scopes.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/resources/${EXAMPLE_ID}/scopes/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","resource_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.scopes.update(EXAMPLE_ID, EXAMPLE_ID, {  });
+      const path = `/api/v1/resources/${EXAMPLE_ID}/scopes/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","resource_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.scopes.update(EXAMPLE_ID, EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('scopes.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/resources/${EXAMPLE_ID}/scopes/${EXAMPLE_ID}`, 204, undefined);
-      await client.scopes.delete(EXAMPLE_ID, EXAMPLE_ID);
+      const path = `/api/v1/resources/${EXAMPLE_ID}/scopes/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.scopes.delete(EXAMPLE_ID, EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -474,57 +774,95 @@ describe('scopes namespace', () => {
 describe('service_accounts namespace', () => {
   it('service_accounts.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/service-accounts`, 200, {"items":[{"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.serviceAccounts.list({ limit: 50 });
-      await client.serviceAccounts.listAll({ limit: 50 });
+      const path = `/api/v1/service-accounts`;
+      const answer = {"items":[{"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.serviceAccounts.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.serviceAccounts.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('service_accounts.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/service-accounts`, 201, {"client_id":"example","client_secret":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.serviceAccounts.create({ name: 'example' });
+      const path = `/api/v1/service-accounts`;
+      const answer = {"client_id":"example","client_secret":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.serviceAccounts.create({ name: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ name: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('service_accounts.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/service-accounts/${EXAMPLE_ID}`, 200, {"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.serviceAccounts.get(EXAMPLE_ID);
+      const path = `/api/v1/service-accounts/${EXAMPLE_ID}`;
+      const answer = {"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.serviceAccounts.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('service_accounts.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/service-accounts/${EXAMPLE_ID}`, 200, {"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.serviceAccounts.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/service-accounts/${EXAMPLE_ID}`;
+      const answer = {"client_id":"example","created_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.serviceAccounts.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('service_accounts.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/service-accounts/${EXAMPLE_ID}`, 204, undefined);
-      await client.serviceAccounts.delete(EXAMPLE_ID);
+      const path = `/api/v1/service-accounts/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.serviceAccounts.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('service_accounts.rotate_secret', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/service-accounts/${EXAMPLE_ID}/rotate-secret`, 200, {"client_secret":"example"});
-      await client.serviceAccounts.rotateSecret(EXAMPLE_ID);
+      const path = `/api/v1/service-accounts/${EXAMPLE_ID}/rotate-secret`;
+      const answer = {"client_secret":"example"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.serviceAccounts.rotateSecret(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('service_accounts.bind_certificate', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/service-accounts/${EXAMPLE_ID}/bind-certificate`, 200, undefined);
-      await client.serviceAccounts.bindCertificate(EXAMPLE_ID, { certificate_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/service-accounts/${EXAMPLE_ID}/bind-certificate`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.serviceAccounts.bindCertificate(EXAMPLE_ID, { certificate_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ certificate_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('service_accounts.list_roles', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/service-accounts/${EXAMPLE_ID}/roles`, 200, [{"role":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}}]);
-      await client.serviceAccounts.listRoles(EXAMPLE_ID);
+      const path = `/api/v1/service-accounts/${EXAMPLE_ID}/roles`;
+      const answer = [{"role":{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","is_global":true,"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.serviceAccounts.listRoles(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('service_accounts.list_groups', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/service-accounts/${EXAMPLE_ID}/groups`, 200, [{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}]);
-      await client.serviceAccounts.listGroups(EXAMPLE_ID);
+      const path = `/api/v1/service-accounts/${EXAMPLE_ID}/groups`;
+      const answer = [{"created_at":"2026-08-26T00:00:00Z","description":"example","id":"11111111-1111-4111-8111-111111111111","metadata":{},"name":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.serviceAccounts.listGroups(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -532,33 +870,55 @@ describe('service_accounts namespace', () => {
 describe('certificates namespace', () => {
   it('certificates.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/certificates`, 200, {"items":[{"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111"}],"total":1,"offset":0,"limit":50});
-      await client.certificates.list({ limit: 50 });
-      await client.certificates.listAll({ limit: 50 });
+      const path = `/api/v1/certificates`;
+      const answer = {"items":[{"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.certificates.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.certificates.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('certificates.generate', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/certificates`, 201, {"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111","private_key_pem":"example"});
-      await client.certificates.generate({ cert_type: "User", issuer_ca_id: '11111111-1111-4111-8111-111111111111', key_algorithm: "Rsa4096", subject: 'example', validity_days: 1 });
+      const path = `/api/v1/certificates`;
+      const answer = {"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111","private_key_pem":"example"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.certificates.generate({ cert_type: "User", issuer_ca_id: '11111111-1111-4111-8111-111111111111', key_algorithm: "Rsa4096", subject: 'example', validity_days: 1 });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ cert_type: "User", issuer_ca_id: '11111111-1111-4111-8111-111111111111', key_algorithm: "Rsa4096", subject: 'example', validity_days: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('certificates.sign_csr', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/certificates/sign-csr`, 201, {"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111"});
-      await client.certificates.signCsr({ cert_type: "User", csr_pem: 'example', issuer_ca_id: '11111111-1111-4111-8111-111111111111', validity_days: 1 });
+      const path = `/api/v1/certificates/sign-csr`;
+      const answer = {"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.certificates.signCsr({ cert_type: "User", csr_pem: 'example', issuer_ca_id: '11111111-1111-4111-8111-111111111111', validity_days: 1 });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ cert_type: "User", csr_pem: 'example', issuer_ca_id: '11111111-1111-4111-8111-111111111111', validity_days: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('certificates.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/certificates/${EXAMPLE_ID}`, 200, {"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111"});
-      await client.certificates.get(EXAMPLE_ID);
+      const path = `/api/v1/certificates/${EXAMPLE_ID}`;
+      const answer = {"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.certificates.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('certificates.revoke', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/certificates/${EXAMPLE_ID}/revoke`, 200, undefined);
-      await client.certificates.revoke(EXAMPLE_ID);
+      const path = `/api/v1/certificates/${EXAMPLE_ID}/revoke`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.certificates.revoke(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -566,64 +926,108 @@ describe('certificates namespace', () => {
 describe('ca_certificates namespace', () => {
   it('ca_certificates.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/organizations/${ORG_ID}/ca-certificates`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"}],"total":1,"offset":0,"limit":50});
-      await client.caCertificates.list({ limit: 50 });
-      await client.caCertificates.listAll({ limit: 50 });
+      const path = `/api/v1/organizations/${ORG_ID}/ca-certificates`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.caCertificates.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.caCertificates.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('ca_certificates.generate', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/organizations/${ORG_ID}/ca-certificates`, 201, {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"});
-      await client.caCertificates.generate({ key_algorithm: "Rsa4096", subject: 'example', validity_days: 1 });
+      const path = `/api/v1/organizations/${ORG_ID}/ca-certificates`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.caCertificates.generate({ key_algorithm: "Rsa4096", subject: 'example', validity_days: 1 });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ key_algorithm: "Rsa4096", subject: 'example', validity_days: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('ca_certificates.import_ca', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/organizations/${ORG_ID}/ca-certificates/import`, 201, {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"});
-      await client.caCertificates.importCa({ public_cert_pem: 'example' });
+      const path = `/api/v1/organizations/${ORG_ID}/ca-certificates/import`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.caCertificates.importCa({ public_cert_pem: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ public_cert_pem: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('ca_certificates.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/organizations/${ORG_ID}/ca-certificates/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"});
-      await client.caCertificates.get(EXAMPLE_ID);
+      const path = `/api/v1/organizations/${ORG_ID}/ca-certificates/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.caCertificates.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('ca_certificates.revoke', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/organizations/${ORG_ID}/ca-certificates/${EXAMPLE_ID}/revoke`, 200, undefined);
-      await client.caCertificates.revoke(EXAMPLE_ID);
+      const path = `/api/v1/organizations/${ORG_ID}/ca-certificates/${EXAMPLE_ID}/revoke`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.caCertificates.revoke(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('ca_certificates.migrate_custody', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/organizations/${ORG_ID}/ca-certificates/${EXAMPLE_ID}/migrate-custody`, 200, {"ca_certificate_id":"11111111-1111-4111-8111-111111111111","key_custody":"example","previous_custody":"example"});
-      await client.caCertificates.migrateCustody(EXAMPLE_ID);
+      const path = `/api/v1/organizations/${ORG_ID}/ca-certificates/${EXAMPLE_ID}/migrate-custody`;
+      const answer = {"ca_certificate_id":"11111111-1111-4111-8111-111111111111","key_custody":"example","previous_custody":"example"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.caCertificates.migrateCustody(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('ca_certificates.set_mtls_trust_anchor', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/organizations/${ORG_ID}/ca-certificates/${EXAMPLE_ID}/mtls-trust-anchor`, 200, {"ca_certificate_id":"11111111-1111-4111-8111-111111111111","message":"example","mtls_trust_anchor":true,"restart_required":true});
-      await client.caCertificates.setMtlsTrustAnchor(EXAMPLE_ID, { enabled: true });
+      const path = `/api/v1/organizations/${ORG_ID}/ca-certificates/${EXAMPLE_ID}/mtls-trust-anchor`;
+      const answer = {"ca_certificate_id":"11111111-1111-4111-8111-111111111111","message":"example","mtls_trust_anchor":true,"restart_required":true};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.caCertificates.setMtlsTrustAnchor(EXAMPLE_ID, { enabled: true });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ enabled: true }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('ca_certificates.list_signing_cas', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}/signing-cas`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"}],"total":1,"offset":0,"limit":50});
-      await client.caCertificates.listSigningCas(EXAMPLE_ID, { limit: 50 });
-      await client.caCertificates.listSigningCasAll(EXAMPLE_ID, { limit: 50 });
+      const path = `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}/signing-cas`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.caCertificates.listSigningCas(EXAMPLE_ID, { limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.caCertificates.listSigningCasAll(EXAMPLE_ID, { limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('ca_certificates.generate_signing_ca', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}/signing-cas`, 201, {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"});
-      await client.caCertificates.generateSigningCa(EXAMPLE_ID, { key_algorithm: "Rsa4096", parent_ca_id: '11111111-1111-4111-8111-111111111111', subject: 'example', validity_days: 1 });
+      const path = `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}/signing-cas`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.caCertificates.generateSigningCa(EXAMPLE_ID, { key_algorithm: "Rsa4096", parent_ca_id: '11111111-1111-4111-8111-111111111111', subject: 'example', validity_days: 1 });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ key_algorithm: "Rsa4096", parent_ca_id: '11111111-1111-4111-8111-111111111111', subject: 'example', validity_days: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('ca_certificates.sign_signing_ca_csr', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}/signing-cas/sign-csr`, 201, {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"});
-      await client.caCertificates.signSigningCaCsr(EXAMPLE_ID, { csr_pem: 'example', parent_ca_id: '11111111-1111-4111-8111-111111111111', validity_days: 1 });
+      const path = `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}/signing-cas/sign-csr`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","organization_id":"11111111-1111-4111-8111-111111111111","public_cert_pem":"example","status":"Active","subject":"example"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.caCertificates.signSigningCaCsr(EXAMPLE_ID, { csr_pem: 'example', parent_ca_id: '11111111-1111-4111-8111-111111111111', validity_days: 1 });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ csr_pem: 'example', parent_ca_id: '11111111-1111-4111-8111-111111111111', validity_days: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -631,39 +1035,65 @@ describe('ca_certificates namespace', () => {
 describe('pgp_keys namespace', () => {
   it('pgp_keys.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/pgp-keys`, 200, {"items":[{"algorithm":"Rsa4096","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","public_key_armored":"example","purpose":"AuditSigning","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111"}],"total":1,"offset":0,"limit":50});
-      await client.pgpKeys.list({ limit: 50 });
-      await client.pgpKeys.listAll({ limit: 50 });
+      const path = `/api/v1/pgp-keys`;
+      const answer = {"items":[{"algorithm":"Rsa4096","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","public_key_armored":"example","purpose":"AuditSigning","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.pgpKeys.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.pgpKeys.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('pgp_keys.generate', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/pgp-keys`, 201, {"algorithm":"Rsa4096","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","public_key_armored":"example","purpose":"AuditSigning","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111"});
-      await client.pgpKeys.generate({ algorithm: "Rsa4096", email: 'example', name: 'example', purpose: "AuditSigning" });
+      const path = `/api/v1/pgp-keys`;
+      const answer = {"algorithm":"Rsa4096","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","public_key_armored":"example","purpose":"AuditSigning","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.pgpKeys.generate({ algorithm: "Rsa4096", email: 'example', name: 'example', purpose: "AuditSigning" });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ algorithm: "Rsa4096", email: 'example', name: 'example', purpose: "AuditSigning" }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('pgp_keys.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/pgp-keys/${EXAMPLE_ID}`, 200, {"algorithm":"Rsa4096","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","public_key_armored":"example","purpose":"AuditSigning","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111"});
-      await client.pgpKeys.get(EXAMPLE_ID);
+      const path = `/api/v1/pgp-keys/${EXAMPLE_ID}`;
+      const answer = {"algorithm":"Rsa4096","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","public_key_armored":"example","purpose":"AuditSigning","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.pgpKeys.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('pgp_keys.revoke', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/pgp-keys/${EXAMPLE_ID}/revoke`, 200, undefined);
-      await client.pgpKeys.revoke(EXAMPLE_ID);
+      const path = `/api/v1/pgp-keys/${EXAMPLE_ID}/revoke`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.pgpKeys.revoke(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('pgp_keys.encrypt', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/pgp-keys/${EXAMPLE_ID}/encrypt`, 200, {"ciphertext_armored":"example","recipient_key_id":"11111111-1111-4111-8111-111111111111"});
-      await client.pgpKeys.encrypt(EXAMPLE_ID, { data_base64: 'example' });
+      const path = `/api/v1/pgp-keys/${EXAMPLE_ID}/encrypt`;
+      const answer = {"ciphertext_armored":"example","recipient_key_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.pgpKeys.encrypt(EXAMPLE_ID, { data_base64: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ data_base64: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('pgp_keys.sign_audit_batch', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/pgp-keys/sign-audit-batch`, 200, {"batch_id":"11111111-1111-4111-8111-111111111111","entry_ids":[],"signature_armored":"example","signed_at":"2026-08-26T00:00:00Z","signing_key_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111"});
-      await client.pgpKeys.signAuditBatch({ entry_ids: [] });
+      const path = `/api/v1/pgp-keys/sign-audit-batch`;
+      const answer = {"batch_id":"11111111-1111-4111-8111-111111111111","entry_ids":[],"signature_armored":"example","signed_at":"2026-08-26T00:00:00Z","signing_key_id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.pgpKeys.signAuditBatch({ entry_ids: [] });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ entry_ids: [] }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -671,33 +1101,55 @@ describe('pgp_keys namespace', () => {
 describe('webhooks namespace', () => {
   it('webhooks.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/webhooks`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","retry_policy":{"backoff_multiplier":1,"initial_delay_secs":1,"max_retries":1},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","url":"example"}],"total":1,"offset":0,"limit":50});
-      await client.webhooks.list({ limit: 50 });
-      await client.webhooks.listAll({ limit: 50 });
+      const path = `/api/v1/webhooks`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","retry_policy":{"backoff_multiplier":1,"initial_delay_secs":1,"max_retries":1},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","url":"example"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.webhooks.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.webhooks.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('webhooks.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/webhooks`, 201, {"created_at":"2026-08-26T00:00:00Z","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","retry_policy":{"backoff_multiplier":1,"initial_delay_secs":1,"max_retries":1},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","url":"example"});
-      await client.webhooks.create({ events: [], secret: new Sensitive('example'), url: 'example' });
+      const path = `/api/v1/webhooks`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","retry_policy":{"backoff_multiplier":1,"initial_delay_secs":1,"max_retries":1},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","url":"example"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.webhooks.create({ events: [], secret: new Sensitive('example'), url: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ events: [], secret: new Sensitive('example'), url: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('webhooks.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/webhooks/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","retry_policy":{"backoff_multiplier":1,"initial_delay_secs":1,"max_retries":1},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","url":"example"});
-      await client.webhooks.get(EXAMPLE_ID);
+      const path = `/api/v1/webhooks/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","retry_policy":{"backoff_multiplier":1,"initial_delay_secs":1,"max_retries":1},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","url":"example"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.webhooks.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('webhooks.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/webhooks/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","retry_policy":{"backoff_multiplier":1,"initial_delay_secs":1,"max_retries":1},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","url":"example"});
-      await client.webhooks.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/webhooks/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","retry_policy":{"backoff_multiplier":1,"initial_delay_secs":1,"max_retries":1},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","url":"example"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.webhooks.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('webhooks.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/webhooks/${EXAMPLE_ID}`, 204, undefined);
-      await client.webhooks.delete(EXAMPLE_ID);
+      const path = `/api/v1/webhooks/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.webhooks.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -705,45 +1157,85 @@ describe('webhooks namespace', () => {
 describe('oauth2_clients namespace', () => {
   it('oauth2_clients.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/oauth2-clients`, 200, {"items":[{"allowed_resources":[],"authn_request_params":"ignore","browser_sso":true,"client_id":"example","created_at":"2026-08-26T00:00:00Z","dpop_bound_access_tokens":true,"dpop_require_nonce":true,"grant_types":[],"id":"11111111-1111-4111-8111-111111111111","managed_by":"admin","name":"example","profile":"standard","redirect_uris":[],"require_par":true,"scopes":[],"self_signed_tls_client_auth_thumbprints":[],"tenant_id":"11111111-1111-4111-8111-111111111111","tls_client_certificate_bound_access_tokens":true,"token_endpoint_auth_method":"client_secret_post","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.oauth2Clients.list({ limit: 50 });
-      await client.oauth2Clients.listAll({ limit: 50 });
+      const path = `/api/v1/oauth2-clients`;
+      const answer = {"items":[{"allowed_resources":[],"authn_request_params":"ignore","browser_sso":true,"client_id":"example","created_at":"2026-08-26T00:00:00Z","dpop_bound_access_tokens":true,"dpop_require_nonce":true,"grant_types":[],"id":"11111111-1111-4111-8111-111111111111","managed_by":"admin","name":"example","profile":"standard","redirect_uris":[],"require_par":true,"scopes":[],"self_signed_tls_client_auth_thumbprints":[],"tenant_id":"11111111-1111-4111-8111-111111111111","tls_client_certificate_bound_access_tokens":true,"token_endpoint_auth_method":"client_secret_post","updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.oauth2Clients.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.oauth2Clients.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('oauth2_clients.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/oauth2-clients`, 201, {"client_id":"example","created_at":"2026-08-26T00:00:00Z","grant_types":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","redirect_uris":[],"scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.oauth2Clients.create({ grant_types: [], name: 'example', redirect_uris: [], scopes: [] });
+      const path = `/api/v1/oauth2-clients`;
+      const answer = {"client_id":"example","created_at":"2026-08-26T00:00:00Z","grant_types":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","redirect_uris":[],"scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.oauth2Clients.create({ grant_types: [], name: 'example', redirect_uris: [], scopes: [] });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ grant_types: [], name: 'example', redirect_uris: [], scopes: [] }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('oauth2_clients.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/oauth2-clients/${EXAMPLE_ID}`, 200, {"allowed_resources":[],"authn_request_params":"ignore","browser_sso":true,"client_id":"example","created_at":"2026-08-26T00:00:00Z","dpop_bound_access_tokens":true,"dpop_require_nonce":true,"grant_types":[],"id":"11111111-1111-4111-8111-111111111111","managed_by":"admin","name":"example","profile":"standard","redirect_uris":[],"require_par":true,"scopes":[],"self_signed_tls_client_auth_thumbprints":[],"tenant_id":"11111111-1111-4111-8111-111111111111","tls_client_certificate_bound_access_tokens":true,"token_endpoint_auth_method":"client_secret_post","updated_at":"2026-08-26T00:00:00Z"});
-      await client.oauth2Clients.get(EXAMPLE_ID);
+      const path = `/api/v1/oauth2-clients/${EXAMPLE_ID}`;
+      const answer = {"allowed_resources":[],"authn_request_params":"ignore","browser_sso":true,"client_id":"example","created_at":"2026-08-26T00:00:00Z","dpop_bound_access_tokens":true,"dpop_require_nonce":true,"grant_types":[],"id":"11111111-1111-4111-8111-111111111111","managed_by":"admin","name":"example","profile":"standard","redirect_uris":[],"require_par":true,"scopes":[],"self_signed_tls_client_auth_thumbprints":[],"tenant_id":"11111111-1111-4111-8111-111111111111","tls_client_certificate_bound_access_tokens":true,"token_endpoint_auth_method":"client_secret_post","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.oauth2Clients.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('oauth2_clients.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/oauth2-clients/${EXAMPLE_ID}`, 200, {"allowed_resources":[],"authn_request_params":"ignore","browser_sso":true,"client_id":"example","created_at":"2026-08-26T00:00:00Z","dpop_bound_access_tokens":true,"dpop_require_nonce":true,"grant_types":[],"id":"11111111-1111-4111-8111-111111111111","managed_by":"admin","name":"example","profile":"standard","redirect_uris":[],"require_par":true,"scopes":[],"self_signed_tls_client_auth_thumbprints":[],"tenant_id":"11111111-1111-4111-8111-111111111111","tls_client_certificate_bound_access_tokens":true,"token_endpoint_auth_method":"client_secret_post","updated_at":"2026-08-26T00:00:00Z"});
-      await client.oauth2Clients.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/oauth2-clients/${EXAMPLE_ID}`;
+      const answer = {"allowed_resources":[],"authn_request_params":"ignore","browser_sso":true,"client_id":"example","created_at":"2026-08-26T00:00:00Z","dpop_bound_access_tokens":true,"dpop_require_nonce":true,"grant_types":[],"id":"11111111-1111-4111-8111-111111111111","managed_by":"admin","name":"example","profile":"standard","redirect_uris":[],"require_par":true,"scopes":[],"self_signed_tls_client_auth_thumbprints":[],"tenant_id":"11111111-1111-4111-8111-111111111111","tls_client_certificate_bound_access_tokens":true,"token_endpoint_auth_method":"client_secret_post","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.oauth2Clients.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('oauth2_clients.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/oauth2-clients/${EXAMPLE_ID}`, 204, undefined);
-      await client.oauth2Clients.delete(EXAMPLE_ID);
+      const path = `/api/v1/oauth2-clients/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.oauth2Clients.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('oauth2_clients.create_registration_token', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/oauth2-clients/registration-tokens`, 201, {"initial_access_token":"example","token":{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","expires_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","tenant_id":"11111111-1111-4111-8111-111111111111"}});
-      await client.oauth2Clients.createRegistrationToken({ name: 'example' });
+      const path = `/api/v1/oauth2-clients/registration-tokens`;
+      const answer = {"initial_access_token":"example","token":{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","expires_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","tenant_id":"11111111-1111-4111-8111-111111111111"}};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.oauth2Clients.createRegistrationToken({ name: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ name: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('oauth2_clients.list_registration_tokens', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/oauth2-clients/registration-tokens`, 200, [{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","expires_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","tenant_id":"11111111-1111-4111-8111-111111111111"}]);
-      await client.oauth2Clients.listRegistrationTokens();
+      const path = `/api/v1/oauth2-clients/registration-tokens`;
+      const answer = [{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","expires_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","tenant_id":"11111111-1111-4111-8111-111111111111"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.oauth2Clients.listRegistrationTokens();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
+  it('oauth2_clients.revoke_registration_token', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/oauth2-clients/registration-tokens/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.oauth2Clients.revokeRegistrationToken(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -751,57 +1243,95 @@ describe('oauth2_clients namespace', () => {
 describe('federation namespace', () => {
   it('federation.list_configs', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/federation-configs`, 200, {"items":[{"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.federation.listConfigs({ limit: 50 });
-      await client.federation.listConfigsAll({ limit: 50 });
+      const path = `/api/v1/federation-configs`;
+      const answer = {"items":[{"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.federation.listConfigs({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.federation.listConfigsAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('federation.create_config', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/federation-configs`, 201, {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"});
-      await client.federation.createConfig({ client_id: 'example', client_secret: new Sensitive('example'), protocol: 'example', provider: 'example' });
+      const path = `/api/v1/federation-configs`;
+      const answer = {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.federation.createConfig({ client_id: 'example', client_secret: new Sensitive('example'), protocol: 'example', provider: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ client_id: 'example', client_secret: new Sensitive('example'), protocol: 'example', provider: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('federation.get_config', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/federation-configs/${EXAMPLE_ID}`, 200, {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"});
-      await client.federation.getConfig(EXAMPLE_ID);
+      const path = `/api/v1/federation-configs/${EXAMPLE_ID}`;
+      const answer = {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.federation.getConfig(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('federation.update_config', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/federation-configs/${EXAMPLE_ID}`, 200, {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"});
-      await client.federation.updateConfig(EXAMPLE_ID, {  });
+      const path = `/api/v1/federation-configs/${EXAMPLE_ID}`;
+      const answer = {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.federation.updateConfig(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('federation.delete_config', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/federation-configs/${EXAMPLE_ID}`, 204, undefined);
-      await client.federation.deleteConfig(EXAMPLE_ID);
+      const path = `/api/v1/federation-configs/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.federation.deleteConfig(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('federation.list_user_links', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/federation-links/user/${EXAMPLE_ID}`, 200, [{"created_at":"2026-08-26T00:00:00Z","external_subject":"example","federation_config_id":"11111111-1111-4111-8111-111111111111","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_id":"11111111-1111-4111-8111-111111111111"}]);
-      await client.federation.listUserLinks(EXAMPLE_ID);
+      const path = `/api/v1/federation-links/user/${EXAMPLE_ID}`;
+      const answer = [{"created_at":"2026-08-26T00:00:00Z","external_subject":"example","federation_config_id":"11111111-1111-4111-8111-111111111111","id":"11111111-1111-4111-8111-111111111111","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_id":"11111111-1111-4111-8111-111111111111"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.federation.listUserLinks(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('federation.delete_link', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/federation-links/${EXAMPLE_ID}`, 204, undefined);
-      await client.federation.deleteLink(EXAMPLE_ID);
+      const path = `/api/v1/federation-links/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.federation.deleteLink(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('federation.oidc_authorize', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/federation/oidc/authorize`, 200, {"state":"example","url":"example"});
-      await client.federation.oidcAuthorize({ config_id: '11111111-1111-4111-8111-111111111111', nonce: 'example', redirect_uri: 'example' });
+      const path = `/api/v1/federation/oidc/authorize`;
+      const answer = {"state":"example","url":"example"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.federation.oidcAuthorize({ config_id: '11111111-1111-4111-8111-111111111111', nonce: 'example', redirect_uri: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ config_id: '11111111-1111-4111-8111-111111111111', nonce: 'example', redirect_uri: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('federation.oidc_callback', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/federation/oidc/callback`, 200, {"external_account":"example","federation_link_id":"11111111-1111-4111-8111-111111111111","newly_provisioned":true,"user_id":"11111111-1111-4111-8111-111111111111"});
-      await client.federation.oidcCallback({ code: 'example', config_id: '11111111-1111-4111-8111-111111111111', nonce: 'example', redirect_uri: 'example', state: 'example' });
+      const path = `/api/v1/federation/oidc/callback`;
+      const answer = {"external_account":"example","federation_link_id":"11111111-1111-4111-8111-111111111111","newly_provisioned":true,"user_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.federation.oidcCallback({ code: 'example', config_id: '11111111-1111-4111-8111-111111111111', nonce: 'example', redirect_uri: 'example', state: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ code: 'example', config_id: '11111111-1111-4111-8111-111111111111', nonce: 'example', redirect_uri: 'example', state: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -809,33 +1339,55 @@ describe('federation namespace', () => {
 describe('notification_rules namespace', () => {
   it('notification_rules.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/notification-rules`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","recipient_emails":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","window_minutes":1}],"total":1,"offset":0,"limit":50});
-      await client.notificationRules.list({ limit: 50 });
-      await client.notificationRules.listAll({ limit: 50 });
+      const path = `/api/v1/notification-rules`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","recipient_emails":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","window_minutes":1}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.notificationRules.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.notificationRules.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('notification_rules.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/notification-rules`, 201, {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","recipient_emails":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","window_minutes":1});
-      await client.notificationRules.create({ description: 'example', events: [], name: 'example', recipient_emails: [] });
+      const path = `/api/v1/notification-rules`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","recipient_emails":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","window_minutes":1};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.notificationRules.create({ description: 'example', events: [], name: 'example', recipient_emails: [] });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ description: 'example', events: [], name: 'example', recipient_emails: [] }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('notification_rules.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/notification-rules/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","recipient_emails":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","window_minutes":1});
-      await client.notificationRules.get(EXAMPLE_ID);
+      const path = `/api/v1/notification-rules/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","recipient_emails":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","window_minutes":1};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.notificationRules.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('notification_rules.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/notification-rules/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","recipient_emails":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","window_minutes":1});
-      await client.notificationRules.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/notification-rules/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"id":"11111111-1111-4111-8111-111111111111","name":"example","recipient_emails":[],"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","window_minutes":1};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.notificationRules.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('notification_rules.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/notification-rules/${EXAMPLE_ID}`, 204, undefined);
-      await client.notificationRules.delete(EXAMPLE_ID);
+      const path = `/api/v1/notification-rules/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.notificationRules.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -843,50 +1395,82 @@ describe('notification_rules namespace', () => {
 describe('email_config namespace', () => {
   it('email_config.get_org', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/organizations/${ORG_ID}/email-config`, 200, {"created_at":"2026-08-26T00:00:00Z","enabled":true,"from_email":"example","from_name":"example","id":"11111111-1111-4111-8111-111111111111","provider":{"host":"example","port":1,"starttls":true,"username":"example","kind":"smtp"},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.emailConfig.getOrg();
+      const path = `/api/v1/organizations/${ORG_ID}/email-config`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","enabled":true,"from_email":"example","from_name":"example","id":"11111111-1111-4111-8111-111111111111","provider":{"host":"example","port":1,"starttls":true,"username":"example","kind":"smtp"},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.emailConfig.getOrg();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('email_config.set_org', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/organizations/${ORG_ID}/email-config`, 200, {"created_at":"2026-08-26T00:00:00Z","enabled":true,"from_email":"example","from_name":"example","id":"11111111-1111-4111-8111-111111111111","provider":{"host":"example","port":1,"starttls":true,"username":"example","kind":"smtp"},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"});
-      await client.emailConfig.setOrg({ enabled: true, from_email: 'example', from_name: 'example', provider: { kind: "smtp", ...{ host: 'example', port: 1, starttls: true, username: 'example' } } });
+      const path = `/api/v1/organizations/${ORG_ID}/email-config`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","enabled":true,"from_email":"example","from_name":"example","id":"11111111-1111-4111-8111-111111111111","provider":{"host":"example","port":1,"starttls":true,"username":"example","kind":"smtp"},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.emailConfig.setOrg({ enabled: true, from_email: 'example', from_name: 'example', provider: { kind: "smtp", ...{ host: 'example', port: 1, starttls: true, username: 'example' } } });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ enabled: true, from_email: 'example', from_name: 'example', provider: { kind: "smtp", ...{ host: 'example', port: 1, starttls: true, username: 'example' } } }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('email_config.delete_org', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/organizations/${ORG_ID}/email-config`, 204, undefined);
-      await client.emailConfig.deleteOrg();
+      const path = `/api/v1/organizations/${ORG_ID}/email-config`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.emailConfig.deleteOrg();
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('email_config.test_org', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/organizations/${ORG_ID}/email-config/test`, 200, {"provider":"example","to":"example"});
-      await client.emailConfig.testOrg();
+      const path = `/api/v1/organizations/${ORG_ID}/email-config/test`;
+      const answer = {"provider":"example","to":"example"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.emailConfig.testOrg();
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('email_config.get_tenant', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/email-config`, 200, {});
-      await client.emailConfig.getTenant();
+      const path = `/api/v1/tenants/${TENANT_ID}/email-config`;
+      const answer = {};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.emailConfig.getTenant();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('email_config.set_tenant', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/tenants/${TENANT_ID}/email-config`, 200, {});
-      await client.emailConfig.setTenant({  });
+      const path = `/api/v1/tenants/${TENANT_ID}/email-config`;
+      const answer = {};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.emailConfig.setTenant({  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('email_config.delete_tenant', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/tenants/${TENANT_ID}/email-config`, 204, undefined);
-      await client.emailConfig.deleteTenant();
+      const path = `/api/v1/tenants/${TENANT_ID}/email-config`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.emailConfig.deleteTenant();
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('email_config.test_tenant', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/tenants/${TENANT_ID}/email-config/test`, 200, {"provider":"example","to":"example"});
-      await client.emailConfig.testTenant();
+      const path = `/api/v1/tenants/${TENANT_ID}/email-config/test`;
+      const answer = {"provider":"example","to":"example"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.emailConfig.testTenant();
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -894,38 +1478,62 @@ describe('email_config namespace', () => {
 describe('directory namespace', () => {
   it('directory.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/directory`, 200, {"base_dn":"example","bind_dn":"example","created_at":"2026-08-26T00:00:00Z","enabled":true,"group_mappings":[],"group_member_attribute":"example","group_nesting_depth":1,"id":"11111111-1111-4111-8111-111111111111","jit_provisioning":true,"kind":"open_ldap","start_tls":true,"sync_interval_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","trust_anchors_pem":[],"updated_at":"2026-08-26T00:00:00Z","url":"example","user_attribute_map":{"display_name":"example","email":"example","external_id":"example","username":"example"},"user_filter":"example"});
-      await client.directory.get();
+      const path = `/api/v1/tenants/${TENANT_ID}/directory`;
+      const answer = {"base_dn":"example","bind_dn":"example","created_at":"2026-08-26T00:00:00Z","enabled":true,"group_mappings":[],"group_member_attribute":"example","group_nesting_depth":1,"id":"11111111-1111-4111-8111-111111111111","jit_provisioning":true,"kind":"open_ldap","start_tls":true,"sync_interval_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","trust_anchors_pem":[],"updated_at":"2026-08-26T00:00:00Z","url":"example","user_attribute_map":{"display_name":"example","email":"example","external_id":"example","username":"example"},"user_filter":"example"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.directory.get();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('directory.set', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/tenants/${TENANT_ID}/directory`, 200, {"base_dn":"example","bind_dn":"example","created_at":"2026-08-26T00:00:00Z","enabled":true,"group_mappings":[],"group_member_attribute":"example","group_nesting_depth":1,"id":"11111111-1111-4111-8111-111111111111","jit_provisioning":true,"kind":"open_ldap","start_tls":true,"sync_interval_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","trust_anchors_pem":[],"updated_at":"2026-08-26T00:00:00Z","url":"example","user_attribute_map":{"display_name":"example","email":"example","external_id":"example","username":"example"},"user_filter":"example"});
-      await client.directory.set({ base_dn: 'example', bind_dn: 'example', enabled: true, kind: "open_ldap", start_tls: true, url: 'example', user_filter: 'example' });
+      const path = `/api/v1/tenants/${TENANT_ID}/directory`;
+      const answer = {"base_dn":"example","bind_dn":"example","created_at":"2026-08-26T00:00:00Z","enabled":true,"group_mappings":[],"group_member_attribute":"example","group_nesting_depth":1,"id":"11111111-1111-4111-8111-111111111111","jit_provisioning":true,"kind":"open_ldap","start_tls":true,"sync_interval_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","trust_anchors_pem":[],"updated_at":"2026-08-26T00:00:00Z","url":"example","user_attribute_map":{"display_name":"example","email":"example","external_id":"example","username":"example"},"user_filter":"example"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.directory.set({ base_dn: 'example', bind_dn: 'example', enabled: true, kind: "open_ldap", start_tls: true, url: 'example', user_filter: 'example' });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ base_dn: 'example', bind_dn: 'example', enabled: true, kind: "open_ldap", start_tls: true, url: 'example', user_filter: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('directory.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PATCH', `/api/v1/tenants/${TENANT_ID}/directory`, 200, {"base_dn":"example","bind_dn":"example","created_at":"2026-08-26T00:00:00Z","enabled":true,"group_mappings":[],"group_member_attribute":"example","group_nesting_depth":1,"id":"11111111-1111-4111-8111-111111111111","jit_provisioning":true,"kind":"open_ldap","start_tls":true,"sync_interval_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","trust_anchors_pem":[],"updated_at":"2026-08-26T00:00:00Z","url":"example","user_attribute_map":{"display_name":"example","email":"example","external_id":"example","username":"example"},"user_filter":"example"});
-      await client.directory.update({  });
+      const path = `/api/v1/tenants/${TENANT_ID}/directory`;
+      const answer = {"base_dn":"example","bind_dn":"example","created_at":"2026-08-26T00:00:00Z","enabled":true,"group_mappings":[],"group_member_attribute":"example","group_nesting_depth":1,"id":"11111111-1111-4111-8111-111111111111","jit_provisioning":true,"kind":"open_ldap","start_tls":true,"sync_interval_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","trust_anchors_pem":[],"updated_at":"2026-08-26T00:00:00Z","url":"example","user_attribute_map":{"display_name":"example","email":"example","external_id":"example","username":"example"},"user_filter":"example"};
+      const sent = mountJson(server, 'PATCH', path, 200, answer);
+      const result = await client.directory.update({  });
+      expect(sent).toEqual([{ method: 'PATCH', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('directory.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/tenants/${TENANT_ID}/directory`, 204, undefined);
-      await client.directory.delete();
+      const path = `/api/v1/tenants/${TENANT_ID}/directory`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.directory.delete();
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('directory.link_account', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/tenants/${TENANT_ID}/directory/links`, 200, {"certificates_revoked":1,"directory_external_id":"example","user_id":"11111111-1111-4111-8111-111111111111","was_already_linked":true,"webauthn_credentials_deleted":1});
-      await client.directory.linkAccount({ user_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/tenants/${TENANT_ID}/directory/links`;
+      const answer = {"certificates_revoked":1,"directory_external_id":"example","user_id":"11111111-1111-4111-8111-111111111111","was_already_linked":true,"webauthn_credentials_deleted":1};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.directory.linkAccount({ user_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ user_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('directory.get_sync_status', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/directory/sync-status`, 200, {"full_required":true,"has_watermark":true});
-      await client.directory.getSyncStatus();
+      const path = `/api/v1/tenants/${TENANT_ID}/directory/sync-status`;
+      const answer = {"full_required":true,"has_watermark":true};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.directory.getSyncStatus();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -933,69 +1541,115 @@ describe('directory namespace', () => {
 describe('saml namespace', () => {
   it('saml.get_idp', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/saml/idp`, 200, {"entity_id":"example","metadata_served":true,"metadata_url":"example","saml_available":true,"saml_idp_enabled":true,"slo_url":"example","sso_url":"example","tenant_id":"11111111-1111-4111-8111-111111111111"});
-      await client.saml.getIdp();
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/idp`;
+      const answer = {"entity_id":"example","metadata_served":true,"metadata_url":"example","saml_available":true,"saml_idp_enabled":true,"slo_url":"example","sso_url":"example","tenant_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.saml.getIdp();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('saml.list_service_providers', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/saml/service-providers`, 200, {"items":[{"acs_urls":[],"allow_idp_initiated":true,"allowed_groups":[],"attribute_mappings":[],"created_at":"2026-08-26T00:00:00Z","display_name":"example","enabled":true,"encrypt_assertions":true,"entity_id":"example","id":"11111111-1111-4111-8111-111111111111","name_id_format":"persistent","sign_responses":true,"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","want_authn_requests_signed":true}],"total":1,"offset":0,"limit":50});
-      await client.saml.listServiceProviders({ limit: 50 });
-      await client.saml.listServiceProvidersAll({ limit: 50 });
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/service-providers`;
+      const answer = {"items":[{"acs_urls":[],"allow_idp_initiated":true,"allowed_groups":[],"attribute_mappings":[],"created_at":"2026-08-26T00:00:00Z","display_name":"example","enabled":true,"encrypt_assertions":true,"entity_id":"example","id":"11111111-1111-4111-8111-111111111111","name_id_format":"persistent","sign_responses":true,"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","want_authn_requests_signed":true}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.saml.listServiceProviders({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.saml.listServiceProvidersAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('saml.create_service_provider', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/tenants/${TENANT_ID}/saml/service-providers`, 201, {"acs_urls":[],"allow_idp_initiated":true,"allowed_groups":[],"attribute_mappings":[],"created_at":"2026-08-26T00:00:00Z","display_name":"example","enabled":true,"encrypt_assertions":true,"entity_id":"example","id":"11111111-1111-4111-8111-111111111111","name_id_format":"persistent","sign_responses":true,"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","want_authn_requests_signed":true});
-      await client.saml.createServiceProvider({ acs_urls: [], display_name: 'example', entity_id: 'example' });
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/service-providers`;
+      const answer = {"acs_urls":[],"allow_idp_initiated":true,"allowed_groups":[],"attribute_mappings":[],"created_at":"2026-08-26T00:00:00Z","display_name":"example","enabled":true,"encrypt_assertions":true,"entity_id":"example","id":"11111111-1111-4111-8111-111111111111","name_id_format":"persistent","sign_responses":true,"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","want_authn_requests_signed":true};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.saml.createServiceProvider({ acs_urls: [], display_name: 'example', entity_id: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ acs_urls: [], display_name: 'example', entity_id: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('saml.get_service_provider', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/saml/service-providers/${EXAMPLE_ID}`, 200, {"acs_urls":[],"allow_idp_initiated":true,"allowed_groups":[],"attribute_mappings":[],"created_at":"2026-08-26T00:00:00Z","display_name":"example","enabled":true,"encrypt_assertions":true,"entity_id":"example","id":"11111111-1111-4111-8111-111111111111","name_id_format":"persistent","sign_responses":true,"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","want_authn_requests_signed":true});
-      await client.saml.getServiceProvider(EXAMPLE_ID);
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/service-providers/${EXAMPLE_ID}`;
+      const answer = {"acs_urls":[],"allow_idp_initiated":true,"allowed_groups":[],"attribute_mappings":[],"created_at":"2026-08-26T00:00:00Z","display_name":"example","enabled":true,"encrypt_assertions":true,"entity_id":"example","id":"11111111-1111-4111-8111-111111111111","name_id_format":"persistent","sign_responses":true,"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","want_authn_requests_signed":true};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.saml.getServiceProvider(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('saml.update_service_provider', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/tenants/${TENANT_ID}/saml/service-providers/${EXAMPLE_ID}`, 200, {"acs_urls":[],"allow_idp_initiated":true,"allowed_groups":[],"attribute_mappings":[],"created_at":"2026-08-26T00:00:00Z","display_name":"example","enabled":true,"encrypt_assertions":true,"entity_id":"example","id":"11111111-1111-4111-8111-111111111111","name_id_format":"persistent","sign_responses":true,"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","want_authn_requests_signed":true});
-      await client.saml.updateServiceProvider(EXAMPLE_ID, { acs_urls: [], display_name: 'example', entity_id: 'example' });
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/service-providers/${EXAMPLE_ID}`;
+      const answer = {"acs_urls":[],"allow_idp_initiated":true,"allowed_groups":[],"attribute_mappings":[],"created_at":"2026-08-26T00:00:00Z","display_name":"example","enabled":true,"encrypt_assertions":true,"entity_id":"example","id":"11111111-1111-4111-8111-111111111111","name_id_format":"persistent","sign_responses":true,"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","want_authn_requests_signed":true};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.saml.updateServiceProvider(EXAMPLE_ID, { acs_urls: [], display_name: 'example', entity_id: 'example' });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ acs_urls: [], display_name: 'example', entity_id: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('saml.delete_service_provider', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/tenants/${TENANT_ID}/saml/service-providers/${EXAMPLE_ID}`, 204, undefined);
-      await client.saml.deleteServiceProvider(EXAMPLE_ID);
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/service-providers/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.saml.deleteServiceProvider(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('saml.parse_sp_metadata', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/tenants/${TENANT_ID}/saml/parse-sp-metadata`, 200, {"service_provider":{"acs_urls":[],"display_name":"example","entity_id":"example"},"warnings":[]});
-      await client.saml.parseSpMetadata({ metadata_url: 'https://sp.example/metadata' });
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/parse-sp-metadata`;
+      const answer = {"service_provider":{"acs_urls":[],"display_name":"example","entity_id":"example"},"warnings":[]};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.saml.parseSpMetadata({ metadata_url: 'https://sp.example/metadata' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ metadata_url: 'https://sp.example/metadata' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('saml.list_idp_credentials', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/saml/idp-credentials`, 200, [{"certificate_pem":"example","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","serial":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111"}]);
-      await client.saml.listIdpCredentials();
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/idp-credentials`;
+      const answer = [{"certificate_pem":"example","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","serial":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.saml.listIdpCredentials();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('saml.issue_idp_credential', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/tenants/${TENANT_ID}/saml/idp-credentials`, 201, {"certificate_pem":"example","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","serial":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111"});
-      await client.saml.issueIdpCredential({ issuer_ca_id: '11111111-1111-4111-8111-111111111111', slot: "active" });
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/idp-credentials`;
+      const answer = {"certificate_pem":"example","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","serial":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.saml.issueIdpCredential({ issuer_ca_id: '11111111-1111-4111-8111-111111111111', slot: "active" });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ issuer_ca_id: '11111111-1111-4111-8111-111111111111', slot: "active" }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('saml.promote_idp_credential', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/tenants/${TENANT_ID}/saml/idp-credentials/${EXAMPLE_ID}/promote`, 200, {"active":{"certificate_pem":"example","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","serial":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111"}});
-      await client.saml.promoteIdpCredential(EXAMPLE_ID);
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/idp-credentials/${EXAMPLE_ID}/promote`;
+      const answer = {"active":{"certificate_pem":"example","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","serial":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111"}};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.saml.promoteIdpCredential(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('saml.retire_idp_credential', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/tenants/${TENANT_ID}/saml/idp-credentials/${EXAMPLE_ID}/retire`, 200, {"certificate_pem":"example","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","serial":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111"});
-      await client.saml.retireIdpCredential(EXAMPLE_ID);
+      const path = `/api/v1/tenants/${TENANT_ID}/saml/idp-credentials/${EXAMPLE_ID}/retire`;
+      const answer = {"certificate_pem":"example","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","serial":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.saml.retireIdpCredential(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -1003,33 +1657,55 @@ describe('saml namespace', () => {
 describe('ssf namespace', () => {
   it('ssf.list_streams', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/ssf/streams`, 200, {"items":[{"audience":"example","authorization_header_set":true,"created_at":"2026-08-26T00:00:00Z","delivery_method":"push","events_allowed":[],"events_delivered":[],"events_requested":[],"id":"11111111-1111-4111-8111-111111111111","receiver_client_id":"example","status":"enabled","status_actor":"admin","subject_format":"iss_sub","tenant_id":"11111111-1111-4111-8111-111111111111","transmitter_active":true,"updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.ssf.listStreams({ limit: 50 });
-      await client.ssf.listStreamsAll({ limit: 50 });
+      const path = `/api/v1/tenants/${TENANT_ID}/ssf/streams`;
+      const answer = {"items":[{"audience":"example","authorization_header_set":true,"created_at":"2026-08-26T00:00:00Z","delivery_method":"push","events_allowed":[],"events_delivered":[],"events_requested":[],"id":"11111111-1111-4111-8111-111111111111","receiver_client_id":"example","status":"enabled","status_actor":"admin","subject_format":"iss_sub","tenant_id":"11111111-1111-4111-8111-111111111111","transmitter_active":true,"updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.ssf.listStreams({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.ssf.listStreamsAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('ssf.create_stream', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/tenants/${TENANT_ID}/ssf/streams`, 201, {"audience":"example","authorization_header_set":true,"created_at":"2026-08-26T00:00:00Z","delivery_method":"push","events_allowed":[],"events_delivered":[],"events_requested":[],"id":"11111111-1111-4111-8111-111111111111","receiver_client_id":"example","status":"enabled","status_actor":"admin","subject_format":"iss_sub","tenant_id":"11111111-1111-4111-8111-111111111111","transmitter_active":true,"updated_at":"2026-08-26T00:00:00Z"});
-      await client.ssf.createStream({ audience: 'example', delivery_method: "push", events_allowed: [], receiver_client_id: 'example' });
+      const path = `/api/v1/tenants/${TENANT_ID}/ssf/streams`;
+      const answer = {"audience":"example","authorization_header_set":true,"created_at":"2026-08-26T00:00:00Z","delivery_method":"push","events_allowed":[],"events_delivered":[],"events_requested":[],"id":"11111111-1111-4111-8111-111111111111","receiver_client_id":"example","status":"enabled","status_actor":"admin","subject_format":"iss_sub","tenant_id":"11111111-1111-4111-8111-111111111111","transmitter_active":true,"updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.ssf.createStream({ audience: 'example', delivery_method: "push", events_allowed: [], receiver_client_id: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ audience: 'example', delivery_method: "push", events_allowed: [], receiver_client_id: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('ssf.get_stream', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/ssf/streams/${EXAMPLE_ID}`, 200, {"audience":"example","authorization_header_set":true,"created_at":"2026-08-26T00:00:00Z","delivery_method":"push","events_allowed":[],"events_delivered":[],"events_requested":[],"id":"11111111-1111-4111-8111-111111111111","receiver_client_id":"example","status":"enabled","status_actor":"admin","subject_format":"iss_sub","tenant_id":"11111111-1111-4111-8111-111111111111","transmitter_active":true,"updated_at":"2026-08-26T00:00:00Z"});
-      await client.ssf.getStream(EXAMPLE_ID);
+      const path = `/api/v1/tenants/${TENANT_ID}/ssf/streams/${EXAMPLE_ID}`;
+      const answer = {"audience":"example","authorization_header_set":true,"created_at":"2026-08-26T00:00:00Z","delivery_method":"push","events_allowed":[],"events_delivered":[],"events_requested":[],"id":"11111111-1111-4111-8111-111111111111","receiver_client_id":"example","status":"enabled","status_actor":"admin","subject_format":"iss_sub","tenant_id":"11111111-1111-4111-8111-111111111111","transmitter_active":true,"updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.ssf.getStream(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('ssf.update_stream', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/tenants/${TENANT_ID}/ssf/streams/${EXAMPLE_ID}`, 200, {"audience":"example","authorization_header_set":true,"created_at":"2026-08-26T00:00:00Z","delivery_method":"push","events_allowed":[],"events_delivered":[],"events_requested":[],"id":"11111111-1111-4111-8111-111111111111","receiver_client_id":"example","status":"enabled","status_actor":"admin","subject_format":"iss_sub","tenant_id":"11111111-1111-4111-8111-111111111111","transmitter_active":true,"updated_at":"2026-08-26T00:00:00Z"});
-      await client.ssf.updateStream(EXAMPLE_ID, { audience: 'example', delivery_method: "push", events_allowed: [], receiver_client_id: 'example' });
+      const path = `/api/v1/tenants/${TENANT_ID}/ssf/streams/${EXAMPLE_ID}`;
+      const answer = {"audience":"example","authorization_header_set":true,"created_at":"2026-08-26T00:00:00Z","delivery_method":"push","events_allowed":[],"events_delivered":[],"events_requested":[],"id":"11111111-1111-4111-8111-111111111111","receiver_client_id":"example","status":"enabled","status_actor":"admin","subject_format":"iss_sub","tenant_id":"11111111-1111-4111-8111-111111111111","transmitter_active":true,"updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.ssf.updateStream(EXAMPLE_ID, { audience: 'example', delivery_method: "push", events_allowed: [], receiver_client_id: 'example' });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ audience: 'example', delivery_method: "push", events_allowed: [], receiver_client_id: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('ssf.delete_stream', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/tenants/${TENANT_ID}/ssf/streams/${EXAMPLE_ID}`, 204, undefined);
-      await client.ssf.deleteStream(EXAMPLE_ID);
+      const path = `/api/v1/tenants/${TENANT_ID}/ssf/streams/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.ssf.deleteStream(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -1037,39 +1713,65 @@ describe('ssf namespace', () => {
 describe('scim_targets namespace', () => {
   it('scim_targets.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/scim-targets`, 200, {"items":[{"auth":{"type":"bearer"},"base_url":"example","created_at":"2026-08-26T00:00:00Z","deprovision":"deactivate","enabled":true,"id":"11111111-1111-4111-8111-111111111111","name":"example","push_groups":true,"scope":{"type":"all_users"},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_name_from":"username"}],"total":1,"offset":0,"limit":50});
-      await client.scimTargets.list({ limit: 50 });
-      await client.scimTargets.listAll({ limit: 50 });
+      const path = `/api/v1/scim-targets`;
+      const answer = {"items":[{"auth":{"type":"bearer"},"base_url":"example","created_at":"2026-08-26T00:00:00Z","deprovision":"deactivate","enabled":true,"id":"11111111-1111-4111-8111-111111111111","name":"example","push_groups":true,"scope":{"type":"all_users"},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_name_from":"username"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.scimTargets.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.scimTargets.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('scim_targets.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/scim-targets`, 201, {"auth":{"type":"bearer"},"base_url":"example","created_at":"2026-08-26T00:00:00Z","deprovision":"deactivate","enabled":true,"id":"11111111-1111-4111-8111-111111111111","name":"example","push_groups":true,"scope":{"type":"all_users"},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_name_from":"username"});
-      await client.scimTargets.create({ auth: { type: "bearer" }, base_url: 'example', name: 'example', scope: { type: "all_users" } });
+      const path = `/api/v1/scim-targets`;
+      const answer = {"auth":{"type":"bearer"},"base_url":"example","created_at":"2026-08-26T00:00:00Z","deprovision":"deactivate","enabled":true,"id":"11111111-1111-4111-8111-111111111111","name":"example","push_groups":true,"scope":{"type":"all_users"},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_name_from":"username"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.scimTargets.create({ auth: { type: "bearer" }, base_url: 'example', name: 'example', scope: { type: "all_users" } });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ auth: { type: "bearer" }, base_url: 'example', name: 'example', scope: { type: "all_users" } }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('scim_targets.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/scim-targets/${EXAMPLE_ID}`, 200, {"auth":{"type":"bearer"},"base_url":"example","created_at":"2026-08-26T00:00:00Z","deprovision":"deactivate","enabled":true,"id":"11111111-1111-4111-8111-111111111111","name":"example","push_groups":true,"scope":{"type":"all_users"},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_name_from":"username"});
-      await client.scimTargets.get(EXAMPLE_ID);
+      const path = `/api/v1/scim-targets/${EXAMPLE_ID}`;
+      const answer = {"auth":{"type":"bearer"},"base_url":"example","created_at":"2026-08-26T00:00:00Z","deprovision":"deactivate","enabled":true,"id":"11111111-1111-4111-8111-111111111111","name":"example","push_groups":true,"scope":{"type":"all_users"},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_name_from":"username"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.scimTargets.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('scim_targets.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/scim-targets/${EXAMPLE_ID}`, 200, {"auth":{"type":"bearer"},"base_url":"example","created_at":"2026-08-26T00:00:00Z","deprovision":"deactivate","enabled":true,"id":"11111111-1111-4111-8111-111111111111","name":"example","push_groups":true,"scope":{"type":"all_users"},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_name_from":"username"});
-      await client.scimTargets.update(EXAMPLE_ID, { auth: { type: "bearer" }, base_url: 'example', name: 'example', scope: { type: "all_users" } });
+      const path = `/api/v1/scim-targets/${EXAMPLE_ID}`;
+      const answer = {"auth":{"type":"bearer"},"base_url":"example","created_at":"2026-08-26T00:00:00Z","deprovision":"deactivate","enabled":true,"id":"11111111-1111-4111-8111-111111111111","name":"example","push_groups":true,"scope":{"type":"all_users"},"tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","user_name_from":"username"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.scimTargets.update(EXAMPLE_ID, { auth: { type: "bearer" }, base_url: 'example', name: 'example', scope: { type: "all_users" } });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ auth: { type: "bearer" }, base_url: 'example', name: 'example', scope: { type: "all_users" } }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('scim_targets.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/scim-targets/${EXAMPLE_ID}`, 204, undefined);
-      await client.scimTargets.delete(EXAMPLE_ID);
+      const path = `/api/v1/scim-targets/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.scimTargets.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('scim_targets.reconcile', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/scim-targets/${EXAMPLE_ID}/reconcile`, 202, {"status":"example","target_id":"11111111-1111-4111-8111-111111111111"});
-      await client.scimTargets.reconcile(EXAMPLE_ID);
+      const path = `/api/v1/scim-targets/${EXAMPLE_ID}/reconcile`;
+      const answer = {"status":"example","target_id":"11111111-1111-4111-8111-111111111111"};
+      const sent = mountJson(server, 'POST', path, 202, answer);
+      const result = await client.scimTargets.reconcile(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -1077,76 +1779,128 @@ describe('scim_targets namespace', () => {
 describe('network namespace', () => {
   it('network.list_segments', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/network/segments`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","enabled":true,"filter_ids":[],"id":"11111111-1111-4111-8111-111111111111","kind":"access","name":"example","path":"example","site_key":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1,"vlan_id":1}],"total":1,"offset":0,"limit":50});
-      await client.network.listSegments(undefined, { limit: 50 });
-      await client.network.listSegmentsAll(undefined, { limit: 50 });
+      const path = `/api/v1/network/segments`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","enabled":true,"filter_ids":[],"id":"11111111-1111-4111-8111-111111111111","kind":"access","name":"example","path":"example","site_key":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1,"vlan_id":1}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.network.listSegments(undefined, { limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.network.listSegmentsAll(undefined, { limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('network.create_segment', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/network/segments`, 201, {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","enabled":true,"filter_ids":[],"id":"11111111-1111-4111-8111-111111111111","kind":"access","name":"example","path":"example","site_key":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1,"vlan_id":1});
-      await client.network.createSegment({ kind: "access", name: 'example', site_key: 'example', vlan_id: 1 });
+      const path = `/api/v1/network/segments`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","enabled":true,"filter_ids":[],"id":"11111111-1111-4111-8111-111111111111","kind":"access","name":"example","path":"example","site_key":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1,"vlan_id":1};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.network.createSegment({ kind: "access", name: 'example', site_key: 'example', vlan_id: 1 });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ kind: "access", name: 'example', site_key: 'example', vlan_id: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('network.get_segment', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/network/segments/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","enabled":true,"filter_ids":[],"id":"11111111-1111-4111-8111-111111111111","kind":"access","name":"example","path":"example","site_key":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1,"vlan_id":1});
-      await client.network.getSegment(EXAMPLE_ID);
+      const path = `/api/v1/network/segments/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","enabled":true,"filter_ids":[],"id":"11111111-1111-4111-8111-111111111111","kind":"access","name":"example","path":"example","site_key":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1,"vlan_id":1};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.network.getSegment(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('network.replace_segment', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/network/segments/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","enabled":true,"filter_ids":[],"id":"11111111-1111-4111-8111-111111111111","kind":"access","name":"example","path":"example","site_key":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1,"vlan_id":1});
-      await client.network.replaceSegment(EXAMPLE_ID, { enabled: true, filter_ids: [], version: 1, vlan_id: 1 });
+      const path = `/api/v1/network/segments/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","enabled":true,"filter_ids":[],"id":"11111111-1111-4111-8111-111111111111","kind":"access","name":"example","path":"example","site_key":"example","tenant_id":"11111111-1111-4111-8111-111111111111","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1,"vlan_id":1};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.network.replaceSegment(EXAMPLE_ID, { enabled: true, filter_ids: [], version: 1, vlan_id: 1 });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ enabled: true, filter_ids: [], version: 1, vlan_id: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('network.delete_segment', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/network/segments/${EXAMPLE_ID}`, 204, undefined);
-      await client.network.deleteSegment(EXAMPLE_ID, 1);
+      const path = `/api/v1/network/segments/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.network.deleteSegment(EXAMPLE_ID, 1);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {"version":"1"}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('network.list_profiles', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/network/profiles`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","dictionary":"example","segment_id":"11111111-1111-4111-8111-111111111111","session_timeout_clamped":true,"session_timeout_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","termination_action":"default","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1}],"total":1,"offset":0,"limit":50});
-      await client.network.listProfiles({ limit: 50 });
-      await client.network.listProfilesAll({ limit: 50 });
+      const path = `/api/v1/network/profiles`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","dictionary":"example","segment_id":"11111111-1111-4111-8111-111111111111","session_timeout_clamped":true,"session_timeout_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","termination_action":"default","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.network.listProfiles({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.network.listProfilesAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('network.create_profile', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/network/profiles`, 201, {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","dictionary":"example","segment_id":"11111111-1111-4111-8111-111111111111","session_timeout_clamped":true,"session_timeout_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","termination_action":"default","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1});
-      await client.network.createProfile({ profile: { session_timeout_secs: 1 }, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1 });
+      const path = `/api/v1/network/profiles`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","dictionary":"example","segment_id":"11111111-1111-4111-8111-111111111111","session_timeout_clamped":true,"session_timeout_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","termination_action":"default","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.network.createProfile({ profile: { session_timeout_secs: 1 }, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1 });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ profile: { session_timeout_secs: 1 }, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('network.get_profile', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/network/profiles/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","dictionary":"example","segment_id":"11111111-1111-4111-8111-111111111111","session_timeout_clamped":true,"session_timeout_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","termination_action":"default","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1});
-      await client.network.getProfile(EXAMPLE_ID);
+      const path = `/api/v1/network/profiles/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","dictionary":"example","segment_id":"11111111-1111-4111-8111-111111111111","session_timeout_clamped":true,"session_timeout_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","termination_action":"default","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.network.getProfile(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('network.replace_profile', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/network/profiles/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","dictionary":"example","segment_id":"11111111-1111-4111-8111-111111111111","session_timeout_clamped":true,"session_timeout_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","termination_action":"default","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1});
-      await client.network.replaceProfile(EXAMPLE_ID, { profile: { session_timeout_secs: 1 }, segment_version: 1, version: 1 });
+      const path = `/api/v1/network/profiles/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","dictionary":"example","segment_id":"11111111-1111-4111-8111-111111111111","session_timeout_clamped":true,"session_timeout_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","termination_action":"default","updated_at":"2026-08-26T00:00:00Z","updated_by":"11111111-1111-4111-8111-111111111111","version":1};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.network.replaceProfile(EXAMPLE_ID, { profile: { session_timeout_secs: 1 }, segment_version: 1, version: 1 });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ profile: { session_timeout_secs: 1 }, segment_version: 1, version: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('network.delete_profile', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/network/profiles/${EXAMPLE_ID}`, 204, undefined);
-      await client.network.deleteProfile(EXAMPLE_ID, 1);
+      const path = `/api/v1/network/profiles/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.network.deleteProfile(EXAMPLE_ID, 1);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {"version":"1"}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('network.get_policy', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/network/policy`, 200, {"session_timeout_max_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","version":1});
-      await client.network.getPolicy();
+      const path = `/api/v1/network/policy`;
+      const answer = {"session_timeout_max_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","version":1};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.network.getPolicy();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('network.replace_policy', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/network/policy`, 200, {"session_timeout_max_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","version":1});
-      await client.network.replacePolicy({ session_timeout_max_secs: 1, version: 1 });
+      const path = `/api/v1/network/policy`;
+      const answer = {"session_timeout_max_secs":1,"tenant_id":"11111111-1111-4111-8111-111111111111","version":1};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.network.replacePolicy({ session_timeout_max_secs: 1, version: 1 });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ session_timeout_max_secs: 1, version: 1 }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -1154,44 +1908,72 @@ describe('network namespace', () => {
 describe('settings namespace', () => {
   it('settings.get_org', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/organizations/${ORG_ID}/settings`, 200, {"certificate":{"default_cert_validity_days":1,"max_cert_validity_days":1},"created_at":"2026-08-26T00:00:00Z","email":{"email_verification_grace_period_hours":1,"email_verification_required":true},"id":"11111111-1111-4111-8111-111111111111","lockout":{"lockout_backoff_multiplier":1,"lockout_duration_secs":1,"max_failed_login_attempts":1,"max_lockout_duration_secs":1},"mfa":{"mfa_challenge_lifetime_secs":1,"mfa_enforced":true},"notification":{"admin_notifications_enabled":true},"oidc":{"sensitive_scopes_enabled":true},"opaque":{"opaque_ksf":"example","opaque_mode":"example","opaque_suite":"example"},"password":{"hibp_check_enabled":true,"min_length":1,"password_history_count":1,"require_digits":true,"require_lowercase":true,"require_symbols":true,"require_uppercase":true},"privacy":{"deletion_grace_period_days":1},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","token":{"access_token_lifetime_secs":1,"refresh_token_lifetime_secs":1},"updated_at":"2026-08-26T00:00:00Z","webauthn":{"webauthn_user_verification":"example"}});
-      await client.settings.getOrg();
+      const path = `/api/v1/organizations/${ORG_ID}/settings`;
+      const answer = {"certificate":{"default_cert_validity_days":1,"max_cert_validity_days":1},"created_at":"2026-08-26T00:00:00Z","email":{"email_verification_grace_period_hours":1,"email_verification_required":true},"id":"11111111-1111-4111-8111-111111111111","lockout":{"lockout_backoff_multiplier":1,"lockout_duration_secs":1,"max_failed_login_attempts":1,"max_lockout_duration_secs":1},"mfa":{"mfa_challenge_lifetime_secs":1,"mfa_enforced":true},"notification":{"admin_notifications_enabled":true},"oidc":{"sensitive_scopes_enabled":true},"opaque":{"opaque_ksf":"example","opaque_mode":"example","opaque_suite":"example"},"password":{"hibp_check_enabled":true,"min_length":1,"password_history_count":1,"require_digits":true,"require_lowercase":true,"require_symbols":true,"require_uppercase":true},"privacy":{"deletion_grace_period_days":1},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","token":{"access_token_lifetime_secs":1,"refresh_token_lifetime_secs":1},"updated_at":"2026-08-26T00:00:00Z","webauthn":{"webauthn_user_verification":"example"}};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.settings.getOrg();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('settings.set_org', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/organizations/${ORG_ID}/settings`, 200, {"certificate":{"default_cert_validity_days":1,"max_cert_validity_days":1},"created_at":"2026-08-26T00:00:00Z","email":{"email_verification_grace_period_hours":1,"email_verification_required":true},"id":"11111111-1111-4111-8111-111111111111","lockout":{"lockout_backoff_multiplier":1,"lockout_duration_secs":1,"max_failed_login_attempts":1,"max_lockout_duration_secs":1},"mfa":{"mfa_challenge_lifetime_secs":1,"mfa_enforced":true},"notification":{"admin_notifications_enabled":true},"oidc":{"sensitive_scopes_enabled":true},"opaque":{"opaque_ksf":"example","opaque_mode":"example","opaque_suite":"example"},"password":{"hibp_check_enabled":true,"min_length":1,"password_history_count":1,"require_digits":true,"require_lowercase":true,"require_symbols":true,"require_uppercase":true},"privacy":{"deletion_grace_period_days":1},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","token":{"access_token_lifetime_secs":1,"refresh_token_lifetime_secs":1},"updated_at":"2026-08-26T00:00:00Z","webauthn":{"webauthn_user_verification":"example"}});
-      await client.settings.setOrg({ access_token_lifetime_secs: 1, admin_notifications_enabled: true, default_cert_validity_days: 1, email_verification_grace_period_hours: 1, email_verification_required: true, hibp_check_enabled: true, lockout_backoff_multiplier: 1, lockout_duration_secs: 1, max_cert_validity_days: 1, max_failed_login_attempts: 1, max_lockout_duration_secs: 1, mfa_challenge_lifetime_secs: 1, mfa_enforced: true, min_length: 1, password_history_count: 1, refresh_token_lifetime_secs: 1, require_digits: true, require_lowercase: true, require_symbols: true, require_uppercase: true });
+      const path = `/api/v1/organizations/${ORG_ID}/settings`;
+      const answer = {"certificate":{"default_cert_validity_days":1,"max_cert_validity_days":1},"created_at":"2026-08-26T00:00:00Z","email":{"email_verification_grace_period_hours":1,"email_verification_required":true},"id":"11111111-1111-4111-8111-111111111111","lockout":{"lockout_backoff_multiplier":1,"lockout_duration_secs":1,"max_failed_login_attempts":1,"max_lockout_duration_secs":1},"mfa":{"mfa_challenge_lifetime_secs":1,"mfa_enforced":true},"notification":{"admin_notifications_enabled":true},"oidc":{"sensitive_scopes_enabled":true},"opaque":{"opaque_ksf":"example","opaque_mode":"example","opaque_suite":"example"},"password":{"hibp_check_enabled":true,"min_length":1,"password_history_count":1,"require_digits":true,"require_lowercase":true,"require_symbols":true,"require_uppercase":true},"privacy":{"deletion_grace_period_days":1},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","token":{"access_token_lifetime_secs":1,"refresh_token_lifetime_secs":1},"updated_at":"2026-08-26T00:00:00Z","webauthn":{"webauthn_user_verification":"example"}};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.settings.setOrg({ access_token_lifetime_secs: 1, admin_notifications_enabled: true, default_cert_validity_days: 1, email_verification_grace_period_hours: 1, email_verification_required: true, hibp_check_enabled: true, lockout_backoff_multiplier: 1, lockout_duration_secs: 1, max_cert_validity_days: 1, max_failed_login_attempts: 1, max_lockout_duration_secs: 1, mfa_challenge_lifetime_secs: 1, mfa_enforced: true, min_length: 1, password_history_count: 1, refresh_token_lifetime_secs: 1, require_digits: true, require_lowercase: true, require_symbols: true, require_uppercase: true });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ access_token_lifetime_secs: 1, admin_notifications_enabled: true, default_cert_validity_days: 1, email_verification_grace_period_hours: 1, email_verification_required: true, hibp_check_enabled: true, lockout_backoff_multiplier: 1, lockout_duration_secs: 1, max_cert_validity_days: 1, max_failed_login_attempts: 1, max_lockout_duration_secs: 1, mfa_challenge_lifetime_secs: 1, mfa_enforced: true, min_length: 1, password_history_count: 1, refresh_token_lifetime_secs: 1, require_digits: true, require_lowercase: true, require_symbols: true, require_uppercase: true }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('settings.get_effective', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/settings`, 200, {"certificate":{"default_cert_validity_days":1,"max_cert_validity_days":1},"created_at":"2026-08-26T00:00:00Z","email":{"email_verification_grace_period_hours":1,"email_verification_required":true},"id":"11111111-1111-4111-8111-111111111111","lockout":{"lockout_backoff_multiplier":1,"lockout_duration_secs":1,"max_failed_login_attempts":1,"max_lockout_duration_secs":1},"mfa":{"mfa_challenge_lifetime_secs":1,"mfa_enforced":true},"notification":{"admin_notifications_enabled":true},"oidc":{"sensitive_scopes_enabled":true},"opaque":{"opaque_ksf":"example","opaque_mode":"example","opaque_suite":"example"},"password":{"hibp_check_enabled":true,"min_length":1,"password_history_count":1,"require_digits":true,"require_lowercase":true,"require_symbols":true,"require_uppercase":true},"privacy":{"deletion_grace_period_days":1},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","token":{"access_token_lifetime_secs":1,"refresh_token_lifetime_secs":1},"updated_at":"2026-08-26T00:00:00Z","webauthn":{"webauthn_user_verification":"example"}});
-      await client.settings.getEffective();
+      const path = `/api/v1/settings`;
+      const answer = {"certificate":{"default_cert_validity_days":1,"max_cert_validity_days":1},"created_at":"2026-08-26T00:00:00Z","email":{"email_verification_grace_period_hours":1,"email_verification_required":true},"id":"11111111-1111-4111-8111-111111111111","lockout":{"lockout_backoff_multiplier":1,"lockout_duration_secs":1,"max_failed_login_attempts":1,"max_lockout_duration_secs":1},"mfa":{"mfa_challenge_lifetime_secs":1,"mfa_enforced":true},"notification":{"admin_notifications_enabled":true},"oidc":{"sensitive_scopes_enabled":true},"opaque":{"opaque_ksf":"example","opaque_mode":"example","opaque_suite":"example"},"password":{"hibp_check_enabled":true,"min_length":1,"password_history_count":1,"require_digits":true,"require_lowercase":true,"require_symbols":true,"require_uppercase":true},"privacy":{"deletion_grace_period_days":1},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","token":{"access_token_lifetime_secs":1,"refresh_token_lifetime_secs":1},"updated_at":"2026-08-26T00:00:00Z","webauthn":{"webauthn_user_verification":"example"}};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.settings.getEffective();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('settings.set_effective', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/settings`, 200, {"certificate":{"default_cert_validity_days":1,"max_cert_validity_days":1},"created_at":"2026-08-26T00:00:00Z","email":{"email_verification_grace_period_hours":1,"email_verification_required":true},"id":"11111111-1111-4111-8111-111111111111","lockout":{"lockout_backoff_multiplier":1,"lockout_duration_secs":1,"max_failed_login_attempts":1,"max_lockout_duration_secs":1},"mfa":{"mfa_challenge_lifetime_secs":1,"mfa_enforced":true},"notification":{"admin_notifications_enabled":true},"oidc":{"sensitive_scopes_enabled":true},"opaque":{"opaque_ksf":"example","opaque_mode":"example","opaque_suite":"example"},"password":{"hibp_check_enabled":true,"min_length":1,"password_history_count":1,"require_digits":true,"require_lowercase":true,"require_symbols":true,"require_uppercase":true},"privacy":{"deletion_grace_period_days":1},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","token":{"access_token_lifetime_secs":1,"refresh_token_lifetime_secs":1},"updated_at":"2026-08-26T00:00:00Z","webauthn":{"webauthn_user_verification":"example"}});
-      await client.settings.setEffective({  });
+      const path = `/api/v1/settings`;
+      const answer = {"certificate":{"default_cert_validity_days":1,"max_cert_validity_days":1},"created_at":"2026-08-26T00:00:00Z","email":{"email_verification_grace_period_hours":1,"email_verification_required":true},"id":"11111111-1111-4111-8111-111111111111","lockout":{"lockout_backoff_multiplier":1,"lockout_duration_secs":1,"max_failed_login_attempts":1,"max_lockout_duration_secs":1},"mfa":{"mfa_challenge_lifetime_secs":1,"mfa_enforced":true},"notification":{"admin_notifications_enabled":true},"oidc":{"sensitive_scopes_enabled":true},"opaque":{"opaque_ksf":"example","opaque_mode":"example","opaque_suite":"example"},"password":{"hibp_check_enabled":true,"min_length":1,"password_history_count":1,"require_digits":true,"require_lowercase":true,"require_symbols":true,"require_uppercase":true},"privacy":{"deletion_grace_period_days":1},"scope":"Org","scope_id":"11111111-1111-4111-8111-111111111111","token":{"access_token_lifetime_secs":1,"refresh_token_lifetime_secs":1},"updated_at":"2026-08-26T00:00:00Z","webauthn":{"webauthn_user_verification":"example"}};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.settings.setEffective({  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('settings.get_tenant_override', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/settings`, 200, {});
-      await client.settings.getTenantOverride();
+      const path = `/api/v1/tenants/${TENANT_ID}/settings`;
+      const answer = {};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.settings.getTenantOverride();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('settings.set_tenant_override', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/tenants/${TENANT_ID}/settings`, 200, {});
-      await client.settings.setTenantOverride({  });
+      const path = `/api/v1/tenants/${TENANT_ID}/settings`;
+      const answer = {};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.settings.setTenantOverride({  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('settings.delete_tenant_override', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/tenants/${TENANT_ID}/settings`, 204, undefined);
-      await client.settings.deleteTenantOverride();
+      const path = `/api/v1/tenants/${TENANT_ID}/settings`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.settings.deleteTenantOverride();
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -1199,20 +1981,32 @@ describe('settings namespace', () => {
 describe('scim_tokens namespace', () => {
   it('scim_tokens.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/scim-tokens`, 200, [{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","expires_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"}]);
-      await client.scimTokens.list();
+      const path = `/api/v1/scim-tokens`;
+      const answer = [{"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","expires_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.scimTokens.list();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('scim_tokens.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/scim-tokens`, 201, {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","expires_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111","provisioning_token":"example"});
-      await client.scimTokens.create({ name: 'example', user_id: '11111111-1111-4111-8111-111111111111' });
+      const path = `/api/v1/scim-tokens`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","created_by":"11111111-1111-4111-8111-111111111111","expires_at":"2026-08-26T00:00:00Z","id":"11111111-1111-4111-8111-111111111111","name":"example","status":"active","tenant_id":"11111111-1111-4111-8111-111111111111","user_id":"11111111-1111-4111-8111-111111111111","provisioning_token":"example"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.scimTokens.create({ name: 'example', user_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ name: 'example', user_id: '11111111-1111-4111-8111-111111111111' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('scim_tokens.revoke', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/scim-tokens/${EXAMPLE_ID}`, 204, undefined);
-      await client.scimTokens.revoke(EXAMPLE_ID);
+      const path = `/api/v1/scim-tokens/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.scimTokens.revoke(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -1220,39 +2014,65 @@ describe('scim_tokens namespace', () => {
 describe('reactors namespace', () => {
   it('reactors.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/reactors`, 200, {"items":[{"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"failure_policy":"fail_closed","id":"11111111-1111-4111-8111-111111111111","mode":"intercept","name":"example","priority":1,"recent_timeout_count":1,"recent_veto_count":1,"tenant_id":"11111111-1111-4111-8111-111111111111","timeout_ms":1,"updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.reactors.list({ limit: 50 });
-      await client.reactors.listAll({ limit: 50 });
+      const path = `/api/v1/reactors`;
+      const answer = {"items":[{"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"failure_policy":"fail_closed","id":"11111111-1111-4111-8111-111111111111","mode":"intercept","name":"example","priority":1,"recent_timeout_count":1,"recent_veto_count":1,"tenant_id":"11111111-1111-4111-8111-111111111111","timeout_ms":1,"updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.reactors.list({ limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.reactors.listAll({ limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('reactors.create', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/reactors`, 201, {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"failure_policy":"fail_closed","id":"11111111-1111-4111-8111-111111111111","mode":"intercept","name":"example","priority":1,"recent_timeout_count":1,"recent_veto_count":1,"tenant_id":"11111111-1111-4111-8111-111111111111","timeout_ms":1,"updated_at":"2026-08-26T00:00:00Z"});
-      await client.reactors.create({ events: [], mode: "intercept", name: 'example' });
+      const path = `/api/v1/reactors`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"failure_policy":"fail_closed","id":"11111111-1111-4111-8111-111111111111","mode":"intercept","name":"example","priority":1,"recent_timeout_count":1,"recent_veto_count":1,"tenant_id":"11111111-1111-4111-8111-111111111111","timeout_ms":1,"updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'POST', path, 201, answer);
+      const result = await client.reactors.create({ events: [], mode: "intercept", name: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ events: [], mode: "intercept", name: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('reactors.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/reactors/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"failure_policy":"fail_closed","id":"11111111-1111-4111-8111-111111111111","mode":"intercept","name":"example","priority":1,"recent_timeout_count":1,"recent_veto_count":1,"tenant_id":"11111111-1111-4111-8111-111111111111","timeout_ms":1,"updated_at":"2026-08-26T00:00:00Z"});
-      await client.reactors.get(EXAMPLE_ID);
+      const path = `/api/v1/reactors/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"failure_policy":"fail_closed","id":"11111111-1111-4111-8111-111111111111","mode":"intercept","name":"example","priority":1,"recent_timeout_count":1,"recent_veto_count":1,"tenant_id":"11111111-1111-4111-8111-111111111111","timeout_ms":1,"updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.reactors.get(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('reactors.update', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/reactors/${EXAMPLE_ID}`, 200, {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"failure_policy":"fail_closed","id":"11111111-1111-4111-8111-111111111111","mode":"intercept","name":"example","priority":1,"recent_timeout_count":1,"recent_veto_count":1,"tenant_id":"11111111-1111-4111-8111-111111111111","timeout_ms":1,"updated_at":"2026-08-26T00:00:00Z"});
-      await client.reactors.update(EXAMPLE_ID, {  });
+      const path = `/api/v1/reactors/${EXAMPLE_ID}`;
+      const answer = {"created_at":"2026-08-26T00:00:00Z","description":"example","enabled":true,"events":[],"failure_policy":"fail_closed","id":"11111111-1111-4111-8111-111111111111","mode":"intercept","name":"example","priority":1,"recent_timeout_count":1,"recent_veto_count":1,"tenant_id":"11111111-1111-4111-8111-111111111111","timeout_ms":1,"updated_at":"2026-08-26T00:00:00Z"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.reactors.update(EXAMPLE_ID, {  });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('reactors.delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/reactors/${EXAMPLE_ID}`, 204, undefined);
-      await client.reactors.delete(EXAMPLE_ID);
+      const path = `/api/v1/reactors/${EXAMPLE_ID}`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.reactors.delete(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('reactors.list_events', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/reactors/events`, 200, [{"default_failure_policy":"fail_closed","description":"example","interceptable":true,"mutable":true,"mutable_fields":[],"name":"example"}]);
-      await client.reactors.listEvents();
+      const path = `/api/v1/reactors/events`;
+      const answer = [{"default_failure_policy":"fail_closed","description":"example","interceptable":true,"mutable":true,"mutable_fields":[],"name":"example"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.reactors.listEvents();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -1260,20 +2080,32 @@ describe('reactors namespace', () => {
 describe('webauthn_policy namespace', () => {
   it('webauthn_policy.get', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/webauthn/attestation-policy`, 200, {"block_revoked_status":true,"mode":"none","require_fido_certified":true,"effective_unknown_aaguid":"allow"});
-      await client.webauthnPolicy.get();
+      const path = `/api/v1/tenants/${TENANT_ID}/webauthn/attestation-policy`;
+      const answer = {"block_revoked_status":true,"mode":"none","require_fido_certified":true,"effective_unknown_aaguid":"allow"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.webauthnPolicy.get();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('webauthn_policy.set', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'PUT', `/api/v1/tenants/${TENANT_ID}/webauthn/attestation-policy`, 200, {"block_revoked_status":true,"mode":"none","require_fido_certified":true});
-      await client.webauthnPolicy.set({ block_revoked_status: true, mode: "none", require_fido_certified: true });
+      const path = `/api/v1/tenants/${TENANT_ID}/webauthn/attestation-policy`;
+      const answer = {"block_revoked_status":true,"mode":"none","require_fido_certified":true};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.webauthnPolicy.set({ block_revoked_status: true, mode: "none", require_fido_certified: true });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ block_revoked_status: true, mode: "none", require_fido_certified: true }) }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('webauthn_policy.compliance_report', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/tenants/${TENANT_ID}/webauthn/compliance-report`, 200, [{"compliant":true,"credential_id":"11111111-1111-4111-8111-111111111111","name":"example","user_id":"11111111-1111-4111-8111-111111111111"}]);
-      await client.webauthnPolicy.complianceReport();
+      const path = `/api/v1/tenants/${TENANT_ID}/webauthn/compliance-report`;
+      const answer = [{"compliant":true,"credential_id":"11111111-1111-4111-8111-111111111111","name":"example","user_id":"11111111-1111-4111-8111-111111111111"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.webauthnPolicy.complianceReport();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -1281,16 +2113,28 @@ describe('webauthn_policy namespace', () => {
 describe('audit namespace', () => {
   it('audit.list', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/audit-logs`, 200, {"items":[{"action":"example","actor_id":"11111111-1111-4111-8111-111111111111","actor_type":"User","id":"11111111-1111-4111-8111-111111111111","metadata":{},"outcome":"Success","tenant_id":"11111111-1111-4111-8111-111111111111","timestamp":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.audit.list({}, { limit: 50 });
-      await client.audit.listAll({}, { limit: 50 });
+      const path = `/api/v1/audit-logs`;
+      const answer = {"items":[{"action":"example","actor_id":"11111111-1111-4111-8111-111111111111","actor_type":"User","id":"11111111-1111-4111-8111-111111111111","metadata":{},"outcome":"Success","tenant_id":"11111111-1111-4111-8111-111111111111","timestamp":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.audit.list({}, { limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.audit.listAll({}, { limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
   it('audit.list_system', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/audit-logs/system`, 200, {"items":[{"action":"example","actor_id":"11111111-1111-4111-8111-111111111111","actor_type":"User","id":"11111111-1111-4111-8111-111111111111","metadata":{},"outcome":"Success","tenant_id":"11111111-1111-4111-8111-111111111111","timestamp":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50});
-      await client.audit.listSystem({}, { limit: 50 });
-      await client.audit.listSystemAll({}, { limit: 50 });
+      const path = `/api/v1/audit-logs/system`;
+      const answer = {"items":[{"action":"example","actor_id":"11111111-1111-4111-8111-111111111111","actor_type":"User","id":"11111111-1111-4111-8111-111111111111","metadata":{},"outcome":"Success","tenant_id":"11111111-1111-4111-8111-111111111111","timestamp":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.audit.listSystem({}, { limit: 50 });
+      expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+      const all = await client.audit.listSystemAll({}, { limit: 50 });
+      expect(exposed(all)).toMatchObject(answer.items);
+      expect(sent).toHaveLength(2);
     });
   });
 });
@@ -1298,44 +2142,72 @@ describe('audit namespace', () => {
 describe('privacy namespace', () => {
   it('privacy.request_export', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/account/export`, 200, undefined);
-      await client.privacy.requestExport({});
+      const path = `/api/v1/account/export`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.privacy.requestExport({});
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({}) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('privacy.download_export', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/account/export/example`, 200, undefined);
-      await client.privacy.downloadExport('example');
+      const path = `/api/v1/account/export/example`;
+      const answer = undefined;
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.privacy.downloadExport('example');
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('privacy.request_delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/account/delete`, 200, undefined);
-      await client.privacy.requestDelete({});
+      const path = `/api/v1/account/delete`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.privacy.requestDelete({});
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({}) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('privacy.cancel_delete', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/auth/account/delete/cancel`, 200, undefined);
-      await client.privacy.cancelDelete('example');
+      const path = `/api/v1/auth/account/delete/cancel`;
+      const answer = undefined;
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.privacy.cancelDelete('example');
+      expect(sent).toEqual([{ method: 'GET', path, query: {"token":"example"}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
   it('privacy.list_consents', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/account/consents`, 200, [{"accepted_at":"2026-08-26T00:00:00Z","consent_type":"example","version":"example","withdrawable":true}]);
-      await client.privacy.listConsents();
+      const path = `/api/v1/account/consents`;
+      const answer = [{"accepted_at":"2026-08-26T00:00:00Z","consent_type":"example","version":"example","withdrawable":true}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.privacy.listConsents();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('privacy.grant_scope_consent', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/account/consents/oidc-scopes`, 200, undefined);
-      await client.privacy.grantScopeConsent({ client_id: 'example', scopes: [] });
+      const path = `/api/v1/account/consents/oidc-scopes`;
+      const answer = undefined;
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.privacy.grantScopeConsent({ client_id: 'example', scopes: [] });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ client_id: 'example', scopes: [] }) }]);
+      expect(result).toBeUndefined();
     });
   });
   it('privacy.withdraw_scope_consent', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'DELETE', `/api/v1/account/consents/oidc-scopes/example`, 200, undefined);
-      await client.privacy.withdrawScopeConsent('example');
+      const path = `/api/v1/account/consents/oidc-scopes/example`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 200, answer);
+      const result = await client.privacy.withdrawScopeConsent('example');
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
     });
   });
 });
@@ -1343,26 +2215,42 @@ describe('privacy namespace', () => {
 describe('platform namespace', () => {
   it('platform.health', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/health`, 200, {"profile":"example","status":"example"});
-      await client.platform.health();
+      const path = `/health`;
+      const answer = {"profile":"example","status":"example"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.platform.health();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('platform.ready', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/ready`, 200, {"database":"example","status":"example"});
-      await client.platform.ready();
+      const path = `/ready`;
+      const answer = {"database":"example","status":"example"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.platform.ready();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('platform.mds_status', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'GET', `/api/v1/mds/status`, 200, {"entry_count":1,"stale":true});
-      await client.platform.mdsStatus();
+      const path = `/api/v1/mds/status`;
+      const answer = {"entry_count":1,"stale":true};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.platform.mdsStatus();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
   it('platform.mds_refresh', async () => {
     await withServer(async (server, client) => {
-      mountJson(server, 'POST', `/api/v1/mds/refresh`, 200, {"entry_count":1,"no":1,"outcome":"initial"});
-      await client.platform.mdsRefresh();
+      const path = `/api/v1/mds/refresh`;
+      const answer = {"entry_count":1,"no":1,"outcome":"initial"};
+      const sent = mountJson(server, 'POST', path, 200, answer);
+      const result = await client.platform.mdsRefresh();
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
     });
   });
 });
@@ -1446,6 +2334,7 @@ describe('generated surface', () => {
           "oauth2_clients.get",
           "oauth2_clients.list",
           "oauth2_clients.list_registration_tokens",
+          "oauth2_clients.revoke_registration_token",
           "oauth2_clients.update",
           "organizations.get",
           "organizations.list",

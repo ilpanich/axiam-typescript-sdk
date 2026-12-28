@@ -53,6 +53,15 @@ export interface AxiamClientOptions {
   /** PEM-encoded custom CA certificate, for self-signed/dev environments (§6). */
   customCa?: string;
   /**
+   * §6.2 rule 8 (contract 1.75): offer `SecP384r1MLKEM1024` before
+   * `X25519MLKEM768` on every TLS connection of this client (REST, the JWKS
+   * fetch, gRPC clients built from its session). **Default `false`.** It is a
+   * preference and cannot fail a handshake; it costs a larger first flight or one
+   * more round trip. Node only; no effect in a browser or below OpenSSL 3.5. It
+   * is not a FIPS mode. For AMQP, set `tls.preferStrongestKex`.
+   */
+  preferStrongestKex?: boolean;
+  /**
    * Enable the CONTRACT.md §16 bounded read-only retry policy. **Default:
    * `true`.**
    *
@@ -124,12 +133,23 @@ export interface AxiamClientOptions {
   expectedIssuer?: string;
   /**
    * Expected `aud` claim for locally-verified access tokens (CONTRACT.md
-   * §10.1 rule 6). Optional and unset by default. A resource server guarding
-   * user-facing routes SHOULD set `"axiam:user"`; a machine-to-machine one
-   * `"axiam:m2m"`. When set, the §10 middleware rejects a token whose `aud`
-   * does not contain it.
+   * §10.1 rule 6), one value or several; the token's `aud` must contain at
+   * least one. A resource server guarding user-facing routes SHOULD set
+   * `"axiam:user"`; a machine-to-machine one `"axiam:m2m"`. A client that
+   * builds a §10 guard needs it, or `acceptAnyTenantAudience`; other clients
+   * need neither.
    */
-  expectedAudience?: string;
+  expectedAudience?: string | readonly string[];
+  /**
+   * §10.1 rule 6 opt-out for a §10 guard: admit a token of this tenant issued
+   * for any audience. Cannot be combined with `expectedAudience`.
+   */
+  acceptAnyTenantAudience?: boolean;
+  /**
+   * §10.1 rule 14, for a UMA resource server: the §10 guard admits a permission
+   * token (RPT), which it refuses by default. Does not replace the audience.
+   */
+  acceptPermissionTokens?: boolean;
   /** Connection timeout in milliseconds. Defaults to DEFAULT_CONNECT_TIMEOUT_MS. */
   connectTimeoutMs?: number;
   /** Request timeout in milliseconds. Defaults to DEFAULT_REQUEST_TIMEOUT_MS. */

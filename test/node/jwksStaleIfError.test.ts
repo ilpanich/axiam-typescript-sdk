@@ -64,7 +64,7 @@ describe('§12.4 rule 2 — bounded stale-if-error (conformance)', () => {
     const strangerToken = await token(stranger.privateKey, 'kid-stranger');
     const ok = async (t: string) => {
       try {
-        return await verifier.verifyAccessToken(t, { expectedTenantId: TENANT });
+        return await verifier.verifyAccessToken(t, { expectedTenantId: TENANT, acceptAnyTenantAudience: true });
       } finally {
         await settle();
       }
@@ -153,7 +153,7 @@ describe('§12.4 rule 2 — bounded stale-if-error (conformance)', () => {
     );
     const verifier = createVerifier(BASE_URL);
     const t = await token(held.privateKey, 'kid-held');
-    const v = async () => { await verifier.verifyAccessToken(t, { expectedTenantId: TENANT }); await settle(); };
+    const v = async () => { await verifier.verifyAccessToken(t, { expectedTenantId: TENANT, acceptAnyTenantAudience: true }); await settle(); };
     await v();
     at(TTL - 1);
     await v();
@@ -181,7 +181,7 @@ describe('§12.4 rule 2 — bounded stale-if-error (conformance)', () => {
     const verifier = createVerifier(BASE_URL);
     const t = await token(held.privateKey, 'kid-held');
     for (let i = 0; i < 20; i += 1) {
-      await expect(verifier.verifyAccessToken(t, { expectedTenantId: TENANT })).rejects.toThrow();
+      await expect(verifier.verifyAccessToken(t, { expectedTenantId: TENANT, acceptAnyTenantAudience: true })).rejects.toThrow();
     }
     expect(fetches).toBe(1);
   });
@@ -198,7 +198,7 @@ describe('§12.4 rule 2 — bounded stale-if-error (conformance)', () => {
     );
     const verifier = createVerifier(BASE_URL);
     const t = await token(held.privateKey, 'kid-held');
-    const v = async () => { await verifier.verifyAccessToken(t, { expectedTenantId: TENANT }); await settle(); };
+    const v = async () => { await verifier.verifyAccessToken(t, { expectedTenantId: TENANT, acceptAnyTenantAudience: true }); await settle(); };
     await v();
     at(TTL + 1);
     await v();
@@ -218,16 +218,16 @@ describe('§12.4 rule 2 — bounded stale-if-error (conformance)', () => {
     let body: unknown = { keys: [null, {}, held.jwk, 7] };
     server.use(http.get(`${BASE_URL}${JWKS_PATH}`, () => HttpResponse.json(body as never)));
     const verifier = createVerifier(BASE_URL);
-    const ok = async (t: string) => verifier.verifyAccessToken(t, { expectedTenantId: TENANT });
+    const ok = async (t: string) => verifier.verifyAccessToken(t, { expectedTenantId: TENANT, acceptAnyTenantAudience: true });
     expect((await ok(await token(held.privateKey, 'kid-held'))).sub).toBe('user-stale');
     // a fresh verifier served only an RSA JWK: the set is adopted (success), the kid is simply unknown
     body = { keys: [{ kty: 'RSA', kid: 'rsa', n: 'AQAB', e: 'AQAB' }] };
     const v2 = createVerifier(BASE_URL);
     // adopted: the refusal is the no-matching-key one, not the generic "unavailable"
-    await expect(v2.verifyAccessToken(await token(stranger.privateKey, 'kid-stranger'), { expectedTenantId: TENANT })).rejects.toMatchObject({ code: 'ERR_JWKS_NO_MATCHING_KEY' });
+    await expect(v2.verifyAccessToken(await token(stranger.privateKey, 'kid-stranger'), { expectedTenantId: TENANT, acceptAnyTenantAudience: true })).rejects.toMatchObject({ code: 'ERR_JWKS_NO_MATCHING_KEY' });
     body = { keys: [held.jwk] };
     at(30); // inside the window: the RSA-only answer was a success, not a failure that reopens fetching
-    await expect(v2.verifyAccessToken(await token(held.privateKey, 'kid-held'), { expectedTenantId: TENANT })).rejects.toMatchObject({ code: 'ERR_JWKS_NO_MATCHING_KEY' });
+    await expect(v2.verifyAccessToken(await token(held.privateKey, 'kid-held'), { expectedTenantId: TENANT, acceptAnyTenantAudience: true })).rejects.toMatchObject({ code: 'ERR_JWKS_NO_MATCHING_KEY' });
   });
 
   it('a clock stepped back: refresh due, and held keys are not trusted while the age is negative', async () => {

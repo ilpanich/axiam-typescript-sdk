@@ -200,6 +200,7 @@ export {
   type VerifiedWebhookEvent,
   type VerifyWebhookOptions,
   type WebhookVerifyFailureReason,
+  type WebhookSignatureVersion,
 } from './webhook.js';
 // CONTRACT.md §32.7 (contract 1.56) — the SSF receiver helper. Node-only:
 // node:crypto's Ed25519 verifies the SETs.
@@ -226,5 +227,17 @@ export type {
 } from './ssf.js';
 // Re-exported here (mirroring amqp/index.ts) so `verifyWebhook`'s required
 // `Sensitive<string>` secret can be constructed from this same subpath
-// import, without a second import from the root entry.
-export { Sensitive } from '../core/index.js';
+// import, without a second import from the root entry. The errors likewise:
+// they are what a client of `createNodeClient` throws.
+export {
+  AuthError,
+  AuthzError,
+  AxiamError,
+  NetworkError,
+  OAuthProtocolError,
+  Sensitive,
+  type AuthzErrorDetails,
+  type IdTokenFailureReason,
+} from '../core/index.js';
+export { ConflictError, NotFoundError, ValidationError, type FieldError } from '../management/errors.js';
+export { OpaqueUnavailableError } from '../core/opaque.js';

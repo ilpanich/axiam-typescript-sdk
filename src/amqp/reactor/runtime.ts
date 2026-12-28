@@ -37,6 +37,7 @@ import {
   verifyEvent,
   type ReactorEvent,
 } from './protocol.js';
+import { assertSigningKey, assertSkew } from '../guards.js';
 import { REACTOR_EVENTS, eventSpec, type ReactorMode } from './registry.js';
 
 /** Telemetry operation name for one reactor dispatch (§19.1). */
@@ -223,7 +224,7 @@ export async function dispatchReactorDelivery(
   const event = verified.event;
 
   // The fourth §22.3 check: the nonce seen-set.
-  if (ctx.nonceStore.checkAndRecord(event.nonce, ctx.skewMs * 2)) {
+  if (ctx.nonceStore.checkAndRecord(event.nonce, ctx.skewMs * 2 + 1000)) {
     reject(channel, msg, ctx, 'replayed_nonce', 'reactor event nonce was already seen');
     return;
   }
@@ -566,9 +567,12 @@ export interface ReactorConfig {
  */
 export async function reactorServe(config: ReactorConfig, handler: ReactorHandler): Promise<void> {
   const queue = reactorQueueName(config.tenantId, config.reactorId);
+  const signingKey = config.signingKey?.expose();
+  assertSigningKey(signingKey, 'reactorServe() signingKey');
+  assertSkew(config.skewMs, 'reactorServe() skewMs');
   const skewMs = config.skewMs ?? REACTOR_FRESHNESS_SKEW_MS;
   const ctx: ReactorDispatchContext = {
-    signingKey: config.signingKey.expose(),
+    signingKey,
     tenantId: config.tenantId,
     mode: config.mode ?? 'intercept',
     skewMs,

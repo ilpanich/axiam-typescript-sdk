@@ -39,12 +39,6 @@ jobs:
           node-version: ${{ matrix.node }}
           registry-url: 'https://registry.npmjs.org'
 
-      # buf generate (below) needs the buf CLI.
-      - name: Install buf
-        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6  # v1.7.0
-        with:
-          setup_only: true
-
       # No dependency lifecycle scripts: esbuild resolves its binary through its
       # optional platform package, and protobufjs's postinstall is only a notice.
       - name: Install dependencies
@@ -63,7 +57,8 @@ jobs:
         run: npm ls amqplib
 
       # src/gen stays gitignored (Phase 15 D-01); buf generate runs here as the
-      # CI-time codegen step (buf.gen.yaml targets src/gen from the local
+      # CI-time codegen step, with buf and ts-proto from the lockfile and without
+      # a download (buf.gen.yaml targets src/gen from the local
       # proto/ module with outputServices=grpc-js).
       - name: Generate proto stubs (buf generate)
         run: npm run generate
@@ -100,16 +95,13 @@ jobs:
         if: matrix.node == '22'
         run: npm run bundle-grep
 
-      # T-17-27: the dynamic `import('jose')` guard (17-03) that lets the
-      # Node persona lazy-load jose must not throw ERR_REQUIRE_ESM when a
-      # CommonJS consumer requires the built entry. This failure surfaces
-      # only at first require of the CJS entry — invisible to
-      # tsc/vitest/bundle-grep — so it needs its own post-build gate.
-      - name: CJS-require smoke — grpc entry (T-17-27)
-        run: node -e "require('./dist/grpc/index.js')"
-
-      - name: CJS-require smoke — middleware entry (T-17-27)
-        run: node -e "require('./dist/middleware/index.js')"
+      # T-17-27: every entry of the packed package, as a consumer gets it:
+      # `require` and `import` give the same names, a client works through
+      # `require`, and strict TypeScript finds the types from ESM, CommonJS
+      # and bundler projects. A plain `node -e "require(...)"` is no such
+      # check: it succeeds with an empty object when the file is read as ESM.
+      - name: Package check — require, import and types of every entry (T-17-27)
+        run: npm run check-package
 
       # T-17-24: analog of the Rust SDK's `grep -r 'eyJ' target/debug/` leak
       # gate — no JWT-shaped ("eyJ"-prefixed) string may appear anywhere in
@@ -281,11 +273,6 @@ jobs:
           echo "    this repository, .github/workflows/sdk-ci-typescript.yml and the"
           echo "    'production' environment. The OIDC claim carries all three, and a"
           echo "    mismatch surfaces as an authentication error, not a config error."
-
-      - name: Install buf
-        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6  # v1.7.0
-        with:
-          setup_only: true
 
       # No dependency lifecycle scripts: esbuild resolves its binary through its
       # optional platform package, and protobufjs's postinstall is only a notice.

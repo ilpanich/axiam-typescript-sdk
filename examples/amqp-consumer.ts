@@ -20,6 +20,7 @@ import { consume, Sensitive } from 'axiam-sdk/amqp';
 // resource and action off the wire in cleartext.
 const amqpUrl = process.env.AXIAM_AMQP_URL ?? 'amqps://localhost:5671';
 const queue = 'axiam.audit.events';
+// An unset variable gives an empty key, which `consume` refuses before it connects.
 const signingKey = new Sensitive(Buffer.from(process.env.AXIAM_AMQP_SIGNING_KEY ?? '', 'hex'));
 // Optional, and the only TLS knob there is: the PEM bundle for a privately
 // issued broker certificate (§8b rule 2). Omit it for a publicly issued one.

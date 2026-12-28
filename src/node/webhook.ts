@@ -1,12 +1,12 @@
-// Webhook signature verification (CONTRACT.md §13, T-145).
+// Webhook signature verification (CONTRACT.md §13, T-145; v2 since contract 1.75).
 //
-// Verifies the server's Stripe-style signed-timestamp webhook scheme:
-//   X-Axiam-Signature: t=<unix_seconds>,v1=<hex_lowercase_hmac>
-//   v1 = HMAC-SHA256(secret_utf8_bytes, "<t>.<raw_body>")
-// Mirrors — never imports — the server's algorithm in
-// crates/axiam-api-rest/src/webhook.rs (`compute_signature_v2`), the same
-// "reproduce, don't import" discipline `amqp/hmac.ts` follows for the AMQP
-// HMAC contract (CONTRACT.md §8).
+// The server's scheme:
+//   X-Axiam-Signature: t=<unix_seconds>,v1=<hex>[,v1=<hex>],v2=<hex>[,v2=<hex>]
+//   v1 = HMAC-SHA256(secret, "<t>.<raw_body>")
+//   v2 = HMAC-SHA-512(secret,
+//          "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")
+// `v2` covers the delivery id and the event type; `v1` covers neither. A version
+// occurs twice while a rotated secret is in its grace window.
 //
 // The raw body is load-bearing: re-serializing parsed JSON before calling
 // this changes key order/whitespace and breaks the MAC. Common frameworks
@@ -17,6 +17,8 @@
 // README for the worked receiver example.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { entryClass } from '../core/entryClass.js';
+import { assertFiniteOption } from '../core/guardPolicy.js';
 import { Sensitive } from '../core/sensitive.js';
 
 /** Default freshness window, in seconds, for the `t=` timestamp (CONTRACT.md §13.2). */
@@ -33,6 +35,9 @@ export type WebhookVerifyFailureReason =
   | 'signature_mismatch'
   | 'stale_timestamp'
   | 'future_timestamp';
+
+/** The signature version a delivery was verified with. */
+export type WebhookSignatureVersion = 'v1' | 'v2';
 
 /**
  * Thrown by {@link verifyWebhook} on any verification failure.
@@ -56,17 +61,28 @@ export class WebhookVerifyError extends Error {
     Object.setPrototypeOf(this, WebhookVerifyError.prototype);
   }
 }
+entryClass(WebhookVerifyError, 'WebhookVerifyError');
 
 /** The verified event returned by {@link verifyWebhook} on success. */
 export interface VerifiedWebhookEvent {
-  /** The delivery body's `event` field (event type), when the body is a JSON object carrying one. */
+  /** Which signature was checked. Only `'v2'` covers the delivery id and the event type. */
+  signatureVersion: WebhookSignatureVersion;
+  /**
+   * The event type. After `v2` it is the signed `X-Axiam-Event` value; after
+   * `v1` it is the string member `event` of the (signed) JSON body, or
+   * `undefined`. AXIAM's user events have no such member, so expect `undefined`
+   * after `v1`; do not read the unsigned header in its place.
+   */
   event?: string;
   /**
-   * The delivery body's `id` field. Use this — or the separate
-   * `X-Axiam-Delivery` request header — as the at-least-once dedup key
-   * (CONTRACT.md §13.3 rule 7): a retried delivery replays a validly-signed
-   * request inside the freshness window, so receivers should keep a
-   * short-lived seen-set keyed on it.
+   * The signed `X-Axiam-Delivery` value, set after `v2` only. It stays the same
+   * over retries, so (webhook, `deliveryId`) is the deduplication key. After
+   * `v1` it is `undefined` and there is no safe key.
+   */
+  deliveryId?: string;
+  /**
+   * The string member `id` of the delivery body, when it has one. It is NOT the
+   * delivery id; do not deduplicate on it, use {@link deliveryId}.
    */
   id?: string;
   /** The verified `t=` timestamp, epoch seconds. */
@@ -93,6 +109,18 @@ export interface VerifyWebhookOptions {
    * Defaults to `Math.floor(Date.now() / 1000)`.
    */
   now?: number;
+  /**
+   * The `X-Axiam-Delivery` header exactly as received. With {@link eventType}
+   * it lets the `v2` signature be checked.
+   */
+  deliveryId?: string;
+  /** The `X-Axiam-Event` header exactly as received. */
+  eventType?: string;
+  /**
+   * Refuse a delivery that cannot be checked with `v2`. Off by default. Switch
+   * it on when your server is AXIAM 1.8.0 or later.
+   */
+  requireV2?: boolean;
 }
 
 function fail(reason: WebhookVerifyFailureReason, message: string): never {
@@ -100,32 +128,47 @@ function fail(reason: WebhookVerifyFailureReason, message: string): never {
 }
 
 const STRICT_HEX_PATTERN = /^[0-9a-fA-F]+$/;
-const STRICT_INTEGER_PATTERN = /^-?\d+$/;
+const DIGITS_PATTERN = /^[0-9]+$/;
+/** Visible ASCII, the only bytes a signed delivery id or event type may hold. */
+const VISIBLE_ASCII_PATTERN = /^[\x21-\x7e]+$/;
+const MAX_DELIVERY_ID_LENGTH = 128;
+const MAX_EVENT_TYPE_LENGTH = 255;
+const MAX_TIMESTAMP = 2n ** 63n - 1n;
+
+/** `value` without the spaces and tabs around it (`trim()` removes more than those). */
+function trimBlanks(value: string): string {
+  const isBlank = (i: number): boolean => value[i] === ' ' || value[i] === '\t';
+  let start = 0;
+  let end = value.length;
+  while (start < end && isBlank(start)) start += 1;
+  while (end > start && isBlank(end - 1)) end -= 1;
+  return value.slice(start, end);
+}
 
 /**
- * Parse `t=<seconds>,v1=<hex>[,v1=<hex>,...]` into the timestamp string and
- * the set of candidate `v1` hex signatures. Unknown keys/schemes are ignored
- * for forward compatibility (CONTRACT.md §13.3 rule 3); a header carrying no
- * `t` or no `v1` at all is a hard failure — "nothing to verify" is never
- * treated as success.
+ * Parse `t=<seconds>,v1=<hex>...,v2=<hex>...` into the timestamp string and the
+ * candidate signatures of both versions (CONTRACT.md §13.3 rule 3). An element
+ * without `=` is a key with an empty value; unknown keys, the empty one included,
+ * are ignored. A header without exactly one `t`, or with neither a `v1` nor a
+ * `v2`, is a hard failure.
  */
-function parseSignatureHeader(header: string): { t: string; v1: string[] } {
+function parseSignatureHeader(header: string): { t: string; v1: string[]; v2: string[] } {
   let t: string | undefined;
   let tCount = 0;
   const v1: string[] = [];
+  const v2: string[] = [];
 
   for (const rawPair of header.split(',')) {
-    const pair = rawPair.trim();
-    if (pair.length === 0) continue;
-    const eq = pair.indexOf('=');
-    if (eq === -1) continue;
-    const key = pair.slice(0, eq).trim();
-    const value = pair.slice(eq + 1).trim();
+    const eq = rawPair.indexOf('=');
+    const key = trimBlanks(eq === -1 ? rawPair : rawPair.slice(0, eq));
+    const value = eq === -1 ? '' : trimBlanks(rawPair.slice(eq + 1));
     if (key === 't') {
       t = value;
       tCount += 1;
     } else if (key === 'v1') {
       v1.push(value);
+    } else if (key === 'v2') {
+      v2.push(value);
     }
     // Any other key is an unrecognized/future scheme — ignored.
   }
@@ -133,20 +176,44 @@ function parseSignatureHeader(header: string): { t: string; v1: string[] } {
   if (tCount !== 1 || t === undefined) {
     fail('malformed_header', 'signature header must carry exactly one "t" field');
   }
-  if (v1.length === 0) {
-    fail('malformed_header', 'signature header carries no "v1" field');
+  if (v1.length === 0 && v2.length === 0) {
+    fail('malformed_header', 'signature header carries no "v1" or "v2" field');
   }
-  return { t, v1 };
+  return { t, v1, v2 };
+}
+
+/**
+ * Constant-time comparison of every candidate with `expected`, over decoded
+ * bytes. A candidate that does not decode to the right length does not match and
+ * does not stop the others.
+ */
+function matchesAny(candidates: string[], expected: Buffer): boolean {
+  let matched = false;
+  for (const candidate of candidates) {
+    if (candidate.length !== expected.length * 2 || !STRICT_HEX_PATTERN.test(candidate)) continue;
+    // `timingSafeEqual` needs equal lengths, which the check above ensures.
+    if (timingSafeEqual(Buffer.from(candidate, 'hex'), expected)) matched = true;
+  }
+  return matched;
+}
+
+function isSignable(value: string, maxLength: number): boolean {
+  return value.length <= maxLength && VISIBLE_ASCII_PATTERN.test(value);
 }
 
 /**
  * Verify an AXIAM webhook delivery's `X-Axiam-Signature` header against the
  * raw request body (CONTRACT.md §13).
  *
- * Verification order (§13.3, normative): parse the header → parse `t` →
- * recompute `HMAC-SHA256(secret, "<t>.<raw_body>")` → constant-time compare
- * against every supplied `v1` candidate → two-sided freshness check → on
- * success, return the parsed event.
+ * Verification order: parse the header → two-sided freshness check → if the
+ * header has a `v2` and both `deliveryId` and `eventType` were given, check
+ * `v2` only (a mismatch is final, whatever `v1` says) → otherwise check `v1`,
+ * unless `requireV2` is set.
+ *
+ * Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your server
+ * is AXIAM 1.8.0 or later, switch on `requireV2`: without it, somebody who
+ * captured a delivery can strip the new signature and replay the body for up to
+ * five minutes under another delivery id.
  *
  * @param secret The webhook's plaintext signing secret, wrapped per
  *   CONTRACT.md §7.
@@ -159,8 +226,8 @@ function parseSignatureHeader(header: string): { t: string; v1: string[] } {
  *   `Uint8Array`, or the identical raw string) — never a re-serialized
  *   `JSON.stringify` of the parsed body, which changes key order/whitespace
  *   and breaks the MAC.
- * @param options Freshness tolerance (default 300s) and a `now` injection
- *   seam for tests.
+ * @param options The received delivery id and event type, `requireV2`, the
+ *   freshness tolerance (default 300s) and a `now` injection seam for tests.
  * @returns The verified event on success.
  * @throws {WebhookVerifyError} On any verification failure. Never throws a
  *   generic `Error` whose message could leak the expected signature.
@@ -171,43 +238,20 @@ export function verifyWebhook(
   body: Buffer | Uint8Array | string,
   options: VerifyWebhookOptions = {},
 ): VerifiedWebhookEvent {
-  const { t, v1 } = parseSignatureHeader(signatureHeader);
+  assertFiniteOption('verifyWebhook', 'tolerance', options.tolerance);
+  // HMAC accepts an empty key, so a secret that was never configured would
+  // verify whatever anybody signed with `""`.
+  if (!secret?.expose()) {
+    fail('signature_mismatch', 'the webhook secret is empty');
+  }
+  const { t, v1, v2 } = parseSignatureHeader(signatureHeader);
 
-  if (!STRICT_INTEGER_PATTERN.test(t)) {
+  if (!DIGITS_PATTERN.test(t)) {
     fail('invalid_timestamp', 'signature header "t" is not an integer');
   }
   const timestamp = Number(t);
-  if (!Number.isFinite(timestamp)) {
+  if (BigInt(t) > MAX_TIMESTAMP) {
     fail('invalid_timestamp', 'signature header "t" is out of range');
-  }
-
-  const rawBody: Buffer = typeof body === 'string' ? Buffer.from(body, 'utf8') : Buffer.from(body);
-  const secretBytes = Buffer.from(secret.expose(), 'utf8');
-  const signedPayload = Buffer.concat([Buffer.from(`${t}.`, 'utf8'), rawBody]);
-  const expected = createHmac('sha256', secretBytes).update(signedPayload).digest();
-
-  // Constant-time compare over DECODED bytes, never the hex strings
-  // themselves, and never an early-return byte-by-byte loop. A length
-  // mismatch is not itself secret information (it depends only on the
-  // attacker-supplied candidate's own length), so short-circuiting past it
-  // is safe and required — `timingSafeEqual` throws on unequal-length
-  // buffers, so this guard is load-bearing, not just an optimization.
-  let matched = false;
-  for (const candidate of v1) {
-    if (!STRICT_HEX_PATTERN.test(candidate) || candidate.length % 2 !== 0) {
-      // Malformed hex fails closed: never decoded, never compared, never
-      // treated as a match.
-      continue;
-    }
-    const candidateBytes = Buffer.from(candidate, 'hex');
-    if (candidateBytes.length !== expected.length) continue;
-    if (timingSafeEqual(candidateBytes, expected)) {
-      matched = true;
-      break;
-    }
-  }
-  if (!matched) {
-    fail('signature_mismatch', 'no v1 signature in the header matched the computed HMAC');
   }
 
   // Freshness — two-sided (§13.3 rule 5): a future-dated timestamp is
@@ -215,11 +259,41 @@ export function verifyWebhook(
   const nowSec = options.now ?? Math.floor(Date.now() / 1000);
   const tolerance = options.tolerance ?? DEFAULT_WEBHOOK_TOLERANCE_SEC;
   const age = nowSec - timestamp;
-  if (age > tolerance) {
+  // Negated so that a `now` that is NaN is refused too.
+  if (!(age <= tolerance)) {
     fail('stale_timestamp', `timestamp is ${age}s old, outside the ${tolerance}s tolerance`);
   }
-  if (-age > tolerance) {
+  if (!(-age <= tolerance)) {
     fail('future_timestamp', `timestamp is ${-age}s in the future, outside the ${tolerance}s tolerance`);
+  }
+
+  const rawBody: Buffer = typeof body === 'string' ? Buffer.from(body, 'utf8') : Buffer.from(body);
+  const secretBytes = Buffer.from(secret.expose(), 'utf8');
+  const { deliveryId, eventType } = options;
+  let signed: { deliveryId: string; eventType: string } | undefined;
+
+  if (v2.length > 0 && typeof deliveryId === 'string' && typeof eventType === 'string') {
+    if (!isSignable(deliveryId, MAX_DELIVERY_ID_LENGTH) || !isSignable(eventType, MAX_EVENT_TYPE_LENGTH)) {
+      fail('malformed_header', 'the delivery id or event type is not 1 to 128/255 visible ASCII characters');
+    }
+    const expected = createHmac('sha512', secretBytes)
+      .update(`axiam-webhook-v2\n${t}\n${deliveryId}\n${eventType}\n`, 'utf8')
+      .update(rawBody)
+      .digest();
+    // A wrong `v2` is final: falling back to `v1` would let a good old `v1`
+    // carry a changed delivery id or event type.
+    if (!matchesAny(v2, expected)) {
+      fail('signature_mismatch', 'no v2 signature in the header matched the computed HMAC');
+    }
+    signed = { deliveryId, eventType };
+  } else {
+    if (options.requireV2) {
+      fail('signature_mismatch', 'a v2 signature is required and could not be checked');
+    }
+    const expected = createHmac('sha256', secretBytes).update(`${t}.`, 'utf8').update(rawBody).digest();
+    if (!matchesAny(v1, expected)) {
+      fail('signature_mismatch', 'no v1 signature in the header matched the computed HMAC');
+    }
   }
 
   let parsedBody: unknown;
@@ -239,5 +313,13 @@ export function verifyWebhook(
     parsedBody = undefined;
   }
 
-  return { event, id, timestamp, body: parsedBody, rawBody };
+  return {
+    signatureVersion: signed ? 'v2' : 'v1',
+    event: signed ? signed.eventType : event,
+    deliveryId: signed?.deliveryId,
+    id,
+    timestamp,
+    body: parsedBody,
+    rawBody,
+  };
 }

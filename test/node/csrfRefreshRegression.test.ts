@@ -76,7 +76,10 @@ const server = setupServer(
         session_id: 'session-1',
         expires_in: 900,
       },
-      { status: 200 },
+      { status: 200, headers: [
+        ['set-cookie', `${ACCESS_COOKIE}=access-token-login; Path=/`],
+        ['set-cookie', `${CSRF_COOKIE}=${serverCsrf}; Path=/`],
+      ] },
     );
   }),
   // Mirrors the server rotating axiam_csrf on every successful refresh AND

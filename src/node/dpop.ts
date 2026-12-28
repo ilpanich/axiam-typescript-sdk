@@ -34,6 +34,7 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { importJWK, jwtVerify, type JWK } from 'jose';
+import { assertFiniteOption, hasValidTimeClaims } from '../core/guardPolicy.js';
 import { AuthError } from '../core/index.js';
 
 /**
@@ -256,6 +257,7 @@ export async function verifyDpopProof(
     nowMs,
   } = options;
 
+  assertFiniteOption('verifyDpopProof', 'leewaySeconds', leewaySeconds);
   if (typeof proof !== 'string' || proof === '') {
     throw new AuthError('DPoP proof is missing or empty');
   }
@@ -314,6 +316,11 @@ export async function verifyDpopProof(
     throw new AuthError(`DPoP proof signature or claims are invalid: ${String(err)}`);
   }
 
+  // §10.1 "Time claims", before anything compares a time.
+  if (!hasValidTimeClaims(claims)) {
+    throw new AuthError('DPoP proof carries an exp, nbf or iat that is not a valid time');
+  }
+
   // Check 5 — htm.
   const htm = claims['htm'];
   if (typeof htm !== 'string' || htm !== httpMethod) {
@@ -338,7 +345,7 @@ export async function verifyDpopProof(
     throw new AuthError('DPoP proof iat must be a number');
   }
   const nowSec = (nowMs ?? Date.now()) / 1000;
-  if (Math.abs(nowSec - iat) > leewaySeconds) {
+  if (!(Math.abs(nowSec - iat) <= leewaySeconds)) {
     throw new AuthError(`DPoP proof iat is outside the ${leewaySeconds}s freshness window`);
   }
 
@@ -364,7 +371,8 @@ export async function verifyDpopProof(
   if (typeof jti !== 'string' || jti === '') {
     throw new AuthError('DPoP proof is missing a non-empty jti');
   }
-  if (!(await jtiStore.claim(jti, (iat + leewaySeconds) * 1000))) {
+  // One second past the window, which includes its far end.
+  if (!(await jtiStore.claim(jti, (iat + leewaySeconds + 1) * 1000))) {
     throw new AuthError('DPoP proof jti has already been used (replay)');
   }
 

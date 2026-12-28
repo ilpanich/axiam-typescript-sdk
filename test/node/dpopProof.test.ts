@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthError } from '../../src/core/index.js';
 import {
   accessTokenHash,
@@ -77,6 +77,24 @@ function spliceHeader(proof: string, header: Record<string, unknown>): string {
 const base = () => ({ httpMethod: METHOD, httpUri: URI, accessToken: TOKEN, jtiStore: store });
 
 describe('§21.7.2 DPoP proof verification', () => {
+  // §10.1 "Time claims" (contract 1.75) covers a proof too.
+  it.each([
+    ['nbf', -1],
+    ['exp', 253_402_300_800],
+    ['exp', 1e300],
+  ])('refuses a proof whose %s is %s', async (claim, value) => {
+    const { priv, jwk } = await ed25519();
+    await expect(verifyDpopProof(await makeProof(priv, jwk, { claims: { [claim]: value } }), base())).rejects.toBeInstanceOf(
+      AuthError,
+    );
+  });
+
+  it('accepts a fractional iat', async () => {
+    const { priv, jwk } = await ed25519();
+    const proof = await makeProof(priv, jwk, { claims: { iat: Math.floor(Date.now() / 1000) - 0.5 } });
+    await expect(verifyDpopProof(proof, base())).resolves.toBeTypeOf('string');
+  });
+
   // -------------------------------------------------------------------------
   // The happy path
   // -------------------------------------------------------------------------
@@ -348,6 +366,23 @@ describe('§21.7.2 DPoP proof verification', () => {
   it('refuses malformed proofs without throwing something other than AuthError', async () => {
     for (const junk of ['', 'not-a-jwt', 'a.b', 'a.b.c.d', '!!!.###.$$$']) {
       await expect(verifyDpopProof(junk, base())).rejects.toThrow(AuthError);
+    }
+  });
+});
+
+describe('§21.7.2 DPoP jti retention', () => {
+  it('still refuses a proof presented again at the last accepted instant', async () => {
+    const { priv, jwk } = await ed25519();
+    const iat = 1_800_000_000;
+    const proof = await makeProof(priv, jwk, { claims: { iat } });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(iat * 1000);
+      await verifyDpopProof(proof, base());
+      vi.setSystemTime((iat + DPOP_IAT_LEEWAY_SEC) * 1000);
+      await expect(verifyDpopProof(proof, base())).rejects.toBeInstanceOf(AuthError);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

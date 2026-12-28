@@ -103,6 +103,8 @@ export class AxiamClient {
    */
   readonly #actingTenantId: string | undefined;
 
+  #pinnedEpoch: number | undefined;
+
   /**
    * @param options client configuration (§5/§6).
    * @param session optional pre-built session to adopt instead of the default
@@ -177,9 +179,11 @@ export class AxiamClient {
   /**
    * CONTRACT.md §6.2 rule 5 — the TLS key-exchange group (`NamedGroup` name,
    * e.g. `"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`) the most recent REST
-   * connection of this client negotiated, for diagnostics; `undefined` before
-   * the first HTTPS connection, in a browser, or when the session's agent is
-   * not one this SDK built. Not a secret.
+   * connection of this client negotiated, for diagnostics. `"unknown"` when
+   * Node does not name the group of that connection (Node 22 does not name the
+   * hybrid ones, Node 26 does); `undefined` before the first HTTPS connection,
+   * in a browser, or when the session's agent is not one this SDK built. Not a
+   * secret.
    */
   negotiatedKeyExchangeGroup(): string | undefined {
     return negotiatedGroupFor(this.session.axios);
@@ -294,6 +298,22 @@ export class AxiamClient {
    * very first `AxiamClient` built over this session) stops the constructor
    * from re-installing the CSRF/refresh interceptors a second time.
    */
+  /**
+   * A handle for one operation of several requests: each of them refuses to go out once the
+   * session differs from the one held now (§9 rule 10).
+   * @internal
+   */
+  pinned(): AxiamClient {
+    const handle = this.#cloneWithActingTenant(this.#actingTenantId);
+    handle.#pinnedEpoch = this.#pinnedEpoch ?? this.session.credentialEpoch;
+    return handle;
+  }
+
+  /** Raise if this is a {@link pinned} handle and the session has changed. @internal */
+  requirePinned(): void {
+    if (this.#pinnedEpoch !== undefined) this.session.requireCurrent(this.#pinnedEpoch);
+  }
+
   #cloneWithActingTenant(actingTenantId: string | undefined): AxiamClient {
     const options: AxiamClientOptions = {
       baseUrl: this.session.baseUrl,
@@ -347,6 +367,8 @@ export class AxiamClient {
     // `clearActingTenant()` clone of it — closes together, exactly as the
     // Rust reference's `Arc<AxiamClientInner>` closes every handle over it.
     this.session.closed = true;
+    // §9 rule 8, §18.1 rule 3: a late refresh is discarded and no credential stays.
+    this.session.discardSession();
     this.decisionMemo.clear();
   }
 
@@ -377,7 +399,7 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/login` (§1, D-18). */
   login(email: string, password: string): Promise<LoginResult> {
-    return authMethods.login(this, email, password);
+    return this.session.changeCredentials((signIn) => authMethods.login(this, email, password, signIn));
   }
 
   /**
@@ -399,7 +421,7 @@ export class AxiamClient {
    * `AuthError` without a refresh attempt.
    */
   authenticateDevice(): Promise<DeviceToken> {
-    return authMethods.authenticateDevice(this);
+    return this.session.changeCredentials((signIn) => authMethods.authenticateDevice(this, signIn));
   }
 
   /**
@@ -415,7 +437,9 @@ export class AxiamClient {
    * that just failed to prove it holds the record.
    */
   loginOpaque(usernameOrEmail: string, password: string): Promise<LoginResult> {
-    return opaqueMethods.loginOpaque(this, usernameOrEmail, password);
+    return this.session.changeCredentials((signIn) =>
+      opaqueMethods.loginOpaque(this, usernameOrEmail, password, signIn),
+    );
   }
 
   /**
@@ -466,7 +490,7 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/mfa/verify` (§1, D-18). Completes the two-phase flow started by login(). */
   verifyMfa(mfaToken: string, code: string): Promise<LoginResult> {
-    return authMethods.verifyMfa(this, mfaToken, code);
+    return this.session.changeCredentials((signIn) => authMethods.verifyMfa(this, mfaToken, code, signIn));
   }
 
   /** `POST /api/v1/auth/refresh` (§1). Usually driven reactively by the response interceptor (D-07). */
@@ -474,7 +498,12 @@ export class AxiamClient {
     return authMethods.refresh(this);
   }
 
-  /** `POST /api/v1/auth/logout` (§1). Clears session csrf/auth state. */
+  /**
+   * `POST /api/v1/auth/logout` (§1, §9 rule 9). This client forgets the session first, whatever
+   * follows; the call succeeds only when the server answers `204`. After a failure the session may
+   * still be live: do not tell the person that they are signed out. In a browser, where the cookies
+   * can still be valid, they may still be signed in.
+   */
   logout(): Promise<void> {
     return authMethods.logout(this);
   }
@@ -503,13 +532,13 @@ export class AxiamClient {
   // `axiam-sdk/browser` (§24.6).
   // -------------------------------------------------------------------------
 
-  /** `POST /api/v1/auth/webauthn/register/start` (§24.1). Requires a session. */
+  /** `POST /api/v1/auth/webauthn/register/start` (§24.1). Requires a session: a console sign-in's (§34.11 (a)). */
   webauthnRegisterStart(): Promise<webauthnMethods.WebauthnRegistrationChallenge> {
     return webauthnMethods.webauthnRegisterStart(this);
   }
 
   /**
-   * `POST /api/v1/auth/webauthn/register/finish` (§24.1). Requires a session.
+   * `POST /api/v1/auth/webauthn/register/finish` (§24.1). Requires a session: a console sign-in's (§34.11 (a)).
    *
    * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
    * the account already has a confirmed factor (`400` without it, `401` when
@@ -537,7 +566,9 @@ export class AxiamClient {
     stateToken: Sensitive<string> | string,
     response: WebauthnAuthenticationResponse | string,
   ): Promise<webauthnMethods.WebauthnLoginResult> {
-    return webauthnMethods.webauthnAuthenticateFinish(this, stateToken, response);
+    return this.session.changeCredentials((signIn) =>
+      webauthnMethods.webauthnAuthenticateFinish(this, stateToken, response, signIn),
+    );
   }
 
   /** `POST .../authenticate/discoverable/start` (§24.1) — usernameless sign-in. */
@@ -552,7 +583,9 @@ export class AxiamClient {
     stateToken: Sensitive<string> | string,
     response: WebauthnAuthenticationResponse | string,
   ): Promise<webauthnMethods.WebauthnLoginResult> {
-    return webauthnMethods.webauthnDiscoverableFinish(this, stateToken, response);
+    return this.session.changeCredentials((signIn) =>
+      webauthnMethods.webauthnDiscoverableFinish(this, stateToken, response, signIn),
+    );
   }
 
   /**
@@ -578,13 +611,14 @@ export class AxiamClient {
     credentialName: string,
     response: WebauthnRegistrationResponse | string,
   ): Promise<LoginResult> {
-    return webauthnMethods.webauthnSetupRegisterFinish(
+    return this.session.changeCredentials((signIn) => webauthnMethods.webauthnSetupRegisterFinish(
       this,
       setupToken,
       stateToken,
       credentialName,
       response,
-    );
+      signIn,
+    ));
   }
 
   // -------------------------------------------------------------------------
@@ -680,13 +714,14 @@ export class AxiamClient {
   // §25 Account lifecycle and MFA enrolment
   // -------------------------------------------------------------------------
 
-  /** `POST /api/v1/auth/mfa/enroll` (§25.1) — voluntary TOTP enrolment, by a signed-in user. */
+  /** `POST /api/v1/auth/mfa/enroll` (§25.1) — voluntary TOTP enrolment, by a user with a console sign-in (§34.11 (a)). */
   mfaEnroll(): Promise<accountMethods.MfaEnrollment> {
     return accountMethods.mfaEnroll(this);
   }
 
   /**
    * `POST /api/v1/auth/mfa/confirm` (§25.1) — activate the factor `mfaEnroll` offered.
+   * Takes a console sign-in only (§34.11 (a)).
    *
    * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
    * the account already has a confirmed factor (`400` without it, `401` when
@@ -704,7 +739,9 @@ export class AxiamClient {
 
   /** `POST /api/v1/auth/mfa/setup/confirm` (§25.1) — finish it, completing the interrupted login. */
   mfaSetupConfirm(setupToken: Sensitive<string> | string, totpCode: string): Promise<LoginResult> {
-    return accountMethods.mfaSetupConfirm(this, setupToken, totpCode);
+    return this.session.changeCredentials((signIn) =>
+      accountMethods.mfaSetupConfirm(this, setupToken, totpCode, signIn),
+    );
   }
 
   /** `POST /api/v1/auth/verify-email` (§25.1). */
@@ -774,7 +811,8 @@ export class AxiamClient {
    * the providers of the tenant they could link.
    *
    * `protocol` and `providerKind` are open sets: a value this SDK does not list
-   * reaches you as itself. A provider with `linkableInBrowser: false` (SAML,
+   * reaches you as itself. With `managed: true` a provider manages the account
+   * and refuses its changes (§38.1 rule 19). A provider with `linkableInBrowser: false` (SAML,
    * Sign in with Apple) cannot go through {@link startProviderLink}; one with
    * `linkableWithNativeToken: true` can go through {@link linkProviderIdToken}.
    */
@@ -869,6 +907,133 @@ export class AxiamClient {
     currentPassword: Sensitive<string> | string,
   ): Promise<linkMethods.ProviderLinkResult> {
     return linkMethods.linkProviderIdToken(this, provider, idToken, nonce, currentPassword);
+  }
+
+  // §38.1 rules 14-18 (contract 1.75). Every one is sent once: a `401` starts
+  // no refresh and no replay, and the SDK never starts a step-up, signs in,
+  // accepts or declines by itself. Start and complete on this same client: the
+  // browser-binding cookie of the start is needed at the end (rule 10).
+
+  /**
+   * `POST /api/v1/users/me/federation-links/step-up/start` (§38.1 rule 14):
+   * for an account without a password, begin a new sign-in at a provider it is
+   * already linked to. Use it when `listMyProviderLinks` says `stepUp:
+   * 'provider'`, with a link whose `canStepUp` is `true`.
+   *
+   * Send the browser to `authorizeUrl`; at `redirectUri` compare `state`, then
+   * pass it and `code` to {@link completeProviderLinkStepUp}. The provider may
+   * return `error` instead of `code`, an open set (`another_identity`,
+   * `sign_in_time_missing`, `sign_in_too_old`, `provider_error`, its own codes).
+   *
+   * `403` `step_up_unavailable`: this provider cannot prove a new sign-in, which
+   * can happen for a link whose `canStepUp` is `true` too. `400`: the account has
+   * a password; send that.
+   */
+  startProviderLinkStepUp(linkId: string, redirectUri: string): Promise<linkMethods.ProviderLinkStart> {
+    return linkMethods.startProviderLinkStepUp(this, linkId, redirectUri);
+  }
+
+  /**
+   * `POST /api/v1/users/me/federation-links/step-up/complete` (§38.1 rule 14).
+   * The token goes into {@link linkMethods.LinkProof.stepUpToken} for one start,
+   * native link, unlink or accept.
+   *
+   * `403` `step_up_unavailable` with `reasonCode` `sign_in_time_missing` or
+   * `sign_in_too_old`: for the second, sign out at the provider and try again;
+   * for the first, use another linked provider or a password. `401` when the
+   * person signed in with another identity, or on another client.
+   */
+  completeProviderLinkStepUp(state: string, code: Sensitive<string> | string): Promise<linkMethods.ProviderLinkStepUp> {
+    return linkMethods.completeProviderLinkStepUp(this, state, code);
+  }
+
+  /**
+   * {@link startProviderLink} with a proof of either kind (§38.1 rule 15).
+   *
+   * `403` `step_up_required`: sign in again at a linked provider. `403`
+   * `step_up_unavailable`: that is not possible; with `reasonCode`
+   * `managed_by_provider` only an administrator can change the links, or invite
+   * the person (`invitationToken`). Whether an account without a password can set
+   * one by "forgot password" depends on its providers. Show the server's message
+   * (`serverMessage`), or use `firstPassword` of {@link listMyProviderLinks}; do
+   * not add advice of your own.
+   */
+  startProviderLinkWithProof(
+    federationConfigId: string,
+    redirectUri: string,
+    proof: linkMethods.LinkProof,
+    invitationToken?: Sensitive<string> | string,
+  ): Promise<linkMethods.ProviderLinkStart> {
+    return linkMethods.startProviderLinkWithProof(this, federationConfigId, redirectUri, proof, invitationToken);
+  }
+
+  /** {@link unlinkProvider} with a proof of either kind (§38.1 rule 15); `403` as in {@link startProviderLinkWithProof}. */
+  unlinkProviderWithProof(linkId: string, proof: linkMethods.LinkProof): Promise<void> {
+    return linkMethods.unlinkProviderWithProof(this, linkId, proof);
+  }
+
+  /**
+   * `POST /api/v1/users/me/federation-links/native/start` (§38.1 rule 16):
+   * begin a native link at the server. Give `nonceSha256` to the provider's SDK,
+   * ask it for a **new** sign-in, and pass `nonce` and `state` with the ID token
+   * to {@link linkProviderIdTokenWithProof}.
+   */
+  startNativeProviderLink(provider: string): Promise<linkMethods.NativeProviderLinkStart> {
+    return linkMethods.startNativeProviderLink(this, provider);
+  }
+
+  /**
+   * {@link linkProviderIdToken} with a proof of either kind (§38.1 rule 15) and
+   * the `state` of {@link startNativeProviderLink}, which new code should pass:
+   * with it, an ID token issued before the start is refused (`401`), and so is a
+   * sign-in the provider dates before it. A refused attempt is spent.
+   */
+  linkProviderIdTokenWithProof(
+    provider: string,
+    idToken: Sensitive<string> | string,
+    nonce: linkMethods.RawProviderNonce,
+    proof: linkMethods.LinkProof,
+    state?: string,
+  ): Promise<linkMethods.ProviderLinkResult> {
+    return linkMethods.linkProviderIdTokenWithProof(this, provider, idToken, nonce, proof, state);
+  }
+
+  /**
+   * `POST /api/v1/auth/federation/link-offer` (§38.1 rule 17): describe the
+   * offer a provider sign-in's `409` carried (`AuthzError.linkOffer`). Needs no
+   * session. Show the provider with **both** `externalName` and
+   * `externalAccount` before asking for a password; the offer does not say
+   * whether the account has one.
+   *
+   * `401` with `reasonCode` `link_offer_invalid`: expired, used, declined, or
+   * made with another client.
+   */
+  getProviderLinkOffer(offer: Sensitive<string> | string): Promise<linkMethods.ProviderLinkOffer> {
+    return linkMethods.getProviderLinkOffer(this, offer);
+  }
+
+  /** `POST /api/v1/auth/federation/link-offer/decline` (§38.1 rule 17). Also resolves when the offer is already gone. */
+  declineProviderLinkOffer(offer: Sensitive<string> | string): Promise<void> {
+    return linkMethods.declineProviderLinkOffer(this, offer);
+  }
+
+  /**
+   * `POST /api/v1/users/me/federation-links/offer/complete` (§38.1 rule 17):
+   * link the offer's provider to the account that is signed in now. Call it
+   * after an ordinary, complete sign-in (second factor included) through this
+   * same client, made after the offer. Then no `proof` is needed.
+   *
+   * The offer stays valid after `403` (`step_up_required` with `reasonCode`
+   * `current_password`: send the password; without one: a step-up token), after
+   * `409` with `reasonCode` `signed_in_to_another_account`, and after a `401`
+   * without a `reasonCode` (wrong proof). After `401` `link_offer_invalid` it
+   * does not. Never repeated by the SDK.
+   */
+  acceptProviderLinkOffer(
+    offer: Sensitive<string> | string,
+    proof?: linkMethods.LinkProof,
+  ): Promise<linkMethods.ProviderLinkResult> {
+    return linkMethods.acceptProviderLinkOffer(this, offer, proof);
   }
 }
 

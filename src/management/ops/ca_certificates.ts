@@ -66,7 +66,7 @@ export class CaCertificatesApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.CaCertificate[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /**
@@ -179,7 +179,12 @@ export class CaCertificatesApi {
     return wire;
   }
 
-  /** `GET /api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas` */
+  /**
+   * `GET /api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas`
+   *
+   * For a tenant other than your own it takes an organization-level principal:
+   * a tenant-level caller is `403` (§34.11 (b)).
+   */
   async listSigningCas(tenantId: string, page: PageRequest = {}): Promise<Page<models.CaCertificate>> {
     const orgId = resolveOrg(this.#client, this.#scope, "ca_certificates.list_signing_cas");
     const wire = await sendManagement<Page<models.CaCertificate>>(this.#client, {
@@ -201,7 +206,7 @@ export class CaCertificatesApi {
    * rather than an unbounded loop.
    */
   listSigningCasAll(tenantId: string, start: PageRequest = {}): Promise<models.CaCertificate[]> {
-    return collectPages(start, (p) => this.listSigningCas(tenantId, p));
+    return collectPages(start, (p) => this.listSigningCas(tenantId, p), this.#client.session);
   }
 
   /**

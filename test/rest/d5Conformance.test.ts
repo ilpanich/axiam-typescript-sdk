@@ -262,9 +262,10 @@ describe('§17 decision memo', () => {
     expect(calls()).toBe(1);
 
     await c.logout().catch(() => {});
-    await c.checkAccess({ action: 'read', resourceId: RESOURCE });
+    // Neither the memo nor the server answers: nobody is signed in (§9 rule 8).
+    await expect(c.checkAccess({ action: 'read', resourceId: RESOURCE })).rejects.toThrow('logged out');
 
-    expect(calls()).toBe(2);
+    expect(calls()).toBe(1);
   });
 });
 

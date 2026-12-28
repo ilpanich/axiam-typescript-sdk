@@ -4,6 +4,7 @@
 // capped at TLS 1.2 is refused, and a TLS 1.3 server is reached. The §6.2
 // "no global state" test (test/node/pqKex.test.ts) covers rule 2.
 
+import { Sensitive } from '../../src/core/index.js';
 import https from 'node:https';
 import tls from 'node:tls';
 import { CookieJar } from 'tough-cookie';
@@ -62,6 +63,8 @@ async function grpcRoundTrip(server: PqServer): Promise<boolean> {
     createVerifier(baseUrl),
     jar,
   );
+  // A gRPC call without an access token is refused before it is sent.
+  session.deviceAccessToken = new Sensitive('test-token');
   const client = new AuthzGrpcClient(session, { baseUrl, customCa: pki.caCert });
   try {
     await client.checkAccess({ tenantId: 't', subjectId: 's', action: 'read', resourceId: 'r' }).catch(() => undefined);
@@ -89,7 +92,7 @@ async function jwksFetch(server: PqServer): Promise<boolean> {
   const verifier = createVerifier(baseUrlOf(server), { ca: pki.caCert });
   // A JWS-shaped token with an unknown kid makes the verifier fetch the key set.
   const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', kid: 'k' })).toString('base64url');
-  await verifier.verifyAccessToken(`${header}.e30.c2ln`, { expectedTenantId: 't' }).catch(() => undefined);
+  await verifier.verifyAccessToken(`${header}.e30.c2ln`, { expectedTenantId: 't', acceptAnyTenantAudience: true }).catch(() => undefined);
   return eventually(() => server.requests() > requestsBefore, 1000);
 }
 

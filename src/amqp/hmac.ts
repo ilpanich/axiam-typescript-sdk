@@ -15,6 +15,7 @@
 //   e. Constant-time compare against the received signature.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { assertSigningKey } from './guards.js';
 
 /**
  * Compute the hex-encoded HMAC-SHA256 of `payloadJson` using `key`.
@@ -25,6 +26,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  * impossible (matches the server's `sign_payload` doc comment).
  */
 export function signPayload(key: Buffer, payloadJson: Buffer): string {
+  assertSigningKey(key, 'signPayload() key');
   return createHmac('sha256', key).update(payloadJson).digest('hex');
 }
 
@@ -32,10 +34,12 @@ export function signPayload(key: Buffer, payloadJson: Buffer): string {
  * Verify a hex-encoded HMAC-SHA256 signature over `payloadJson` using `key`.
  *
  * Returns `true` only if the signature matches, comparing in constant time
- * via `timingSafeEqual`. Never throws: malformed hex or a length mismatch
- * both return `false`.
+ * via `timingSafeEqual`. Malformed hex or a length mismatch return `false`.
+ *
+ * @throws TypeError on an empty `key`.
  */
 export function verifyPayload(key: Buffer, payloadJson: Buffer, signatureHex: string): boolean {
+  assertSigningKey(key, 'verifyPayload() key');
   const expected = createHmac('sha256', key).update(payloadJson).digest();
   let received: Buffer;
   try {

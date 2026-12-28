@@ -22,7 +22,10 @@
 
 import { createPublicKey, verify as verifySignature, type KeyObject } from 'node:crypto';
 import type { AxiosResponse } from 'axios';
+import { entryClass } from '../core/entryClass.js';
+import { hasValidTimeClaims } from '../core/guardPolicy.js';
 import { AuthError, AxiamError, mapHttpStatusToError, NetworkError } from '../core/index.js';
+import { trimTrailingSlashes } from '../core/url.js';
 import type { SsfUnjudgedCategory } from '../core/telemetry.js';
 import type { Sensitive } from '../core/index.js';
 import { ConflictError, NotFoundError, ValidationError, parseFieldErrors } from '../management/errors.js';
@@ -36,6 +39,12 @@ import { withRetry } from '../rest/retry.js';
  * transmitter can still re-send.
  */
 export const MIN_REPLAY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** How far in the future a SET's `iat` may be (§32.7 step 8, contract 1.75). Not an option. */
+const SET_MAX_FUTURE_MS = 300_000;
+
+/** A `jti` is kept this much longer than a SET is accepted (step 9), so none outlives its record. */
+const JTI_RETENTION_MARGIN_MS = 2 * SET_MAX_FUTURE_MS;
 
 /**
  * Forced JWKS refetches (on an unknown `kid`) happen at most this often, and
@@ -144,6 +153,7 @@ export class SetRefusedError extends AuthError {
     Object.setPrototypeOf(this, SetRefusedError.prototype);
   }
 }
+entryClass(SetRefusedError, 'SetRefusedError');
 
 /**
  * Remembers the `jti`s already accepted, for step 9.
@@ -215,7 +225,13 @@ export interface SsfReceiverConfig {
   discoveryUrl?: string;
   /** The bearer for {@link SsfReceiver.poll}; omit for a push-only receiver. */
   accessTokenProvider?: AccessTokenProvider;
-  /** How long a `jti` is remembered, in ms. Default **and floor**: {@link MIN_REPLAY_WINDOW_MS}. */
+  /**
+   * How old a SET may be, in ms; its `jti` is remembered 600 s longer. Default
+   * **and floor**: {@link MIN_REPLAY_WINDOW_MS}. The default store is in memory:
+   * after a restart, or on another instance, a SET captured inside the window is
+   * accepted once more, so a receiver that acts on `session-revoked` or
+   * `credential-change` should use a persistent, shared store.
+   */
   replayWindowMs?: number;
   /** Where accepted `jti`s are kept; defaults to a {@link MemoryReplayStore}. */
   replayStore?: ReplayStore;
@@ -385,14 +401,14 @@ export class SsfReceiver {
   /**
    * @param client the client whose TLS policy and base URL the helper uses.
    * @param config issuer, audience, key source, poll credential, replay window and store.
-   * @param now the clock for the forced-refetch interval; injectable for tests.
+   * @param now the wall clock (ms since the Unix epoch) for a SET's age and the forced-refetch interval; injectable for tests.
    * @throws ValidationError (local, no I/O) when the replay window is below
    * seven days, `issuer` or `audience` is empty, or not exactly one of
    * `jwksUri` / `discoveryUrl` is given.
    */
   constructor(client: AxiamClient, config: SsfReceiverConfig, now: () => number = Date.now) {
     const window = config.replayWindowMs ?? MIN_REPLAY_WINDOW_MS;
-    if (!(window >= MIN_REPLAY_WINDOW_MS)) {
+    if (!(window >= MIN_REPLAY_WINDOW_MS) || !Number.isFinite(window)) {
       refuseConfig('replayWindowMs', "must be at least seven days, the transmitter's buffer retention");
     }
     if (!config.issuer) refuseConfig('issuer', 'is required');
@@ -424,8 +440,9 @@ export class SsfReceiver {
    * 5. the Ed25519 signature [`invalid_key`];
    * 6. `iss` equal to the configured issuer [`invalid_issuer`];
    * 7. `aud` equal to, or an array containing, the audience [`invalid_audience`];
-   * 8. no `exp`, no `sub`; a non-empty `jti`, a numeric `iat`, an object `sub_id`; exactly one `events` member [`invalid_request`];
-   * 9. a `jti` not seen within the replay window [`replayed`] — recorded only once 1–8 passed.
+   * 8. no `exp`, no `sub`; a non-empty `jti`, an `iat` no older than the replay window and no more than
+   *    300 s ahead, an object `sub_id`; exactly one `events` member [`invalid_request`];
+   * 9. a `jti` not seen before [`replayed`] — recorded, for the replay window plus 600 s, only once 1–8 passed.
    *
    * **A SET that verifies has been recorded**: verifying it again is
    * `replayed`. Acknowledge a polled SET once you have processed it.
@@ -485,11 +502,7 @@ export class SsfReceiver {
       );
     }
     const base = new URL(this.#client.session.baseUrl);
-    // Trailing slashes trimmed with a loop rather than /\/+$/, which is
-    // polynomial on a path of many '/' (CodeQL js/polynomial-redos).
-    let prefix = base.pathname;
-    while (prefix.endsWith('/')) prefix = prefix.slice(0, -1);
-    base.pathname = `${prefix}/ssf/v1/poll/${encodeURIComponent(streamId)}`;
+    base.pathname = `${trimTrailingSlashes(base.pathname)}/ssf/v1/poll/${encodeURIComponent(streamId)}`;
     base.search = '';
     base.hash = '';
     const body: Record<string, unknown> = {};
@@ -600,6 +613,12 @@ export class SsfReceiver {
     if (!jwk) {
       throw new SetRefusedError('invalid_key', 'no key for the kid in the JWKS');
     }
+    // §12.4 rule 1 c (contract 1.75): the key decides the algorithm. Only an
+    // Ed25519 key with `alg` `EdDSA`, or no `alg` member, is usable; `""` and
+    // `null` are present and are not "no member".
+    if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || (jwk.alg !== undefined && jwk.alg !== 'EdDSA')) {
+      throw new SetRefusedError('invalid_key', 'the JWKS key is not an EdDSA key');
+    }
     // 5.
     let key: KeyObject;
     try {
@@ -610,7 +629,6 @@ export class SsfReceiver {
     let valid = false;
     try {
       valid =
-        key.asymmetricKeyType === 'ed25519' &&
         verifySignature(null, Buffer.from(`${parts[0]}.${parts[1]}`, 'ascii'), key, Buffer.from(parts[2]!, 'base64url'));
     } catch {
       valid = false;
@@ -638,8 +656,19 @@ export class SsfReceiver {
     if (typeof jti !== 'string' || jti === '') {
       throw new SetRefusedError('invalid_request', 'no jti');
     }
-    if (typeof claims.iat !== 'number' || !Number.isFinite(claims.iat)) {
-      throw new SetRefusedError('invalid_request', 'no numeric iat');
+    // §10.1 "Time claims": also an `nbf`, though a SET has none of its own.
+    if (typeof claims.iat !== 'number' || !hasValidTimeClaims(claims)) {
+      throw new SetRefusedError('invalid_request', 'no numeric iat, or a time claim out of range');
+    }
+    // H-116: a SET has no `exp`, so without this a captured one is accepted
+    // again once its `jti` is forgotten.
+    const ageMs = this.#now() - claims.iat * 1000;
+    if (!(ageMs <= this.#replayWindowMs && ageMs >= -SET_MAX_FUTURE_MS)) {
+      throw new SetRefusedError('invalid_request', 'iat is outside the accepted range');
+    }
+    const nbfMs = typeof claims.nbf === 'number' ? claims.nbf * 1000 : undefined;
+    if (nbfMs !== undefined && nbfMs - this.#now() > SET_MAX_FUTURE_MS) {
+      throw new SetRefusedError('invalid_request', 'nbf is in the future');
     }
     if (!isPlainObject(claims.sub_id)) {
       throw new SetRefusedError('invalid_request', 'no sub_id object');
@@ -690,7 +719,7 @@ export class SsfReceiver {
   async #recordJti(jti: string): Promise<boolean> {
     let answer: unknown;
     try {
-      answer = await this.#replayStore.checkAndRecord(jti, this.#replayWindowMs);
+      answer = await this.#replayStore.checkAndRecord(jti, this.#replayWindowMs + JTI_RETENTION_MARGIN_MS);
     } catch (cause) {
       // An error of the §2 taxonomy is already the failure's type; anything
       // else (a driver's own error) is wrapped, so `verifySet` raises the §2

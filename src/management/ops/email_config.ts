@@ -54,7 +54,13 @@ export class EmailConfigApi {
     return new EmailConfigApi(this.#client, { ...this.#scope, tenantId });
   }
 
-  /** `GET /api/v1/organizations/{org_id}/email-config` */
+  /**
+   * `GET /api/v1/organizations/{org_id}/email-config`
+   *
+   * For organization-level principals only: a tenant-level caller is `403`
+   * whatever its roles grant (§34.11 (b)). So is one whose role assignments
+   * are restricted to particular tenants.
+   */
   async getOrg(): Promise<models.EmailConfig> {
     const orgId = resolveOrg(this.#client, this.#scope, "email_config.get_org");
     const wire = await sendManagement<models.EmailConfig>(this.#client, {

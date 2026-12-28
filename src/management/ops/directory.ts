@@ -71,7 +71,9 @@ export class DirectoryApi {
    * default** — start from `setDirectoryConfigFrom(await directory.get())`. An
    * enabled directory and an effective `opaque_mode = required` never coexist
    * (`409`); without the deployment's directory key a write carrying a secret
-   * is `503`.
+   * is `503`. Map `external_id` only to a directory attribute that users
+   * cannot write themselves: it decides which account an entry is (§30.3 rule
+   * 11). The server answers `400` for the commonly writable ones.
    *
    * **This is a replacement, not a patch** (§27.4 rule 5). Only the required
    * members must be set, but what you do not carry over from a prior read is
@@ -103,7 +105,10 @@ export class DirectoryApi {
    * no copy of the secret to re-send. A member left `undefined` is not sent
    * and stays as stored; `group_base_dn` / `group_filter` set to `null` are
    * sent as `null` and clear the value. An enabled directory and an effective
-   * `opaque_mode = required` never coexist (`409`).
+   * `opaque_mode = required` never coexist (`409`). Map `external_id` only to
+   * a directory attribute that users cannot write themselves: it decides which
+   * account an entry is (§30.3 rule 11). The server answers `400` for the
+   * commonly writable ones.
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.

@@ -55,7 +55,7 @@ export class ReactorsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.ReactorResponse[]> {
-    return collectPages(start, (p) => this.list(p));
+    return collectPages(start, (p) => this.list(p), this.#client.session);
   }
 
   /**
