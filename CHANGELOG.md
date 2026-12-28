@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
 ### Fixed: gRPC calls speak protobuf
 
 - **Every gRPC call to a real server failed**, in 1.7.1 and before, with `13 INTERNAL: failed to decode
@@ -325,6 +327,54 @@ Additive; the released operations send the same requests.
 - §6.2 rule 8: `preferStrongestKex` (client options and AMQP `tls`), off by default, puts
   `SecP384r1MLKEM1024` first. A browser has no such setting, because the platform owns TLS.
 
+- Report the display name of the acting tenant
+
+- Vendor contract 1.75 and its management surface
+
+- Expose managed, and refuse an unreadable answer
+
+- Link a provider without a password, and link offers at sign-in
+
+- Verify the v2 signature (H-131, CA-08)
+
+- Bind one role to one subject on several scopes (RS-1)
+
+- Offer the NIST-curve hybrid groups and add preferStrongestKex (PQ-1)
+
+### Changed
+
+- Use fixed cookie values in the loopback server
+
+- Check request and result in the generated tests
+
+- Name the sort order of a plan
+
+- Expect the hybrid group's name where Node reports it
+
+- The server refuses userinfo of a service account (#207)
+
+- re-vendor CONTRACT.md (1.75, §5.2.3 rule 1 clarified)
+
+- State conformance to contract 1.75
+
+- Name the AXIAM version instead of the contract version
+
+- Say how a CIBA or device grant is ended
+
+- Say what a change of inherit risks between its two calls
+
+- The session test matrix, rows 1 to 18
+
+- Pin that an unusable sid, sub or nbf refuses a logout token
+
+- Sign in the README's decision client
+
+- Sign in the client that asks for decisions
+
+- Keep the new argument checks out of the public surface (H-046)
+
+- Show preferStrongestKex and note the empty AMQP key refusal (PQ-1)
+
 ### Fixed
 
 - **A throw inside an async handler of the Express adapter** (`axiamMiddleware`,
@@ -350,6 +400,96 @@ Additive; the released operations send the same requests.
 - `verifyLogoutToken` clamps `clockSkewSec` to 0 to 60 seconds, as the ID-token path does. A
   larger value switched the issued-at and maximum-age checks off. When the option is unset, the
   skew on this path is now 60 seconds (it was 0).
+
+- Report "unknown" for a group Node does not name
+
+- Trim the slashes of a base URL in linear time
+
+- Accept an adopted bearer token for userinfo and token calls (#207)
+
+- Load the wasm module in Node (#206)
+
+- Send protobuf, not JSON, on every gRPC call (#205)
+
+- Refuse an empty tenant scope the caller passed (CONTRACT §5.2.3)
+
+- The start of an OPAQUE login sends no old session either
+
+- The login routes know their tenant, or refuse before the redirect
+
+- A sign-in sends nothing of the previous session
+
+- Mark the last two error classes, and tighten the package check
+
+- Read the signature header as the shared vectors do
+
+- Report every logout the server did not confirm
+
+- Make instanceof hold between the entries of the package
+
+- Make require work and give ES module projects the types
+
+- Count only AXIAM's own 404 on unassign as removed
+
+- Treat a 404 on unassign as removed (S2-R6)
+
+- Let a public client revoke with its client_id alone
+
+- Send a password or single-use proof once, follow no redirect for a write
+
+- Discard a device or client-credentials token at logout and send nothing
+
+- Adopt a bearer as a login, order sign-ins, send no token-less gRPC call
+
+- Refuse a code exchange answered without an id_token
+
+- Refuse two manifest entries for one resource
+
+- Refuse a manifest resource that two server resources answer to
+
+- Abandon a device or CIBA poll when the session changes
+
+- Stop multi-request operations when the session changes
+
+- Take responses into the session only they belong to
+
+- Keep the session's tenant and organization for refresh
+
+- Keep replay entries through the whole acceptance window
+
+- Do not retry a request under another session
+
+- Refuse require_access for a user with no id without a call
+
+- Refuse a security event token with a future nbf
+
+- Refuse a metadata URL with several audiences
+
+- Discard a refresh that a login, logout or close overtakes
+
+- Drop a JWK with a non-string alg before jose sees it
+
+- Pass a throw in an async Express handler to next
+
+- Give each AMQP channel its own default nonce store
+
+- Refuse two manifest specs with one natural name (RS-1)
+
+- Require a non-empty string subject in ID and logout tokens
+
+- range-check signed time claims on every path
+
+- Refuse empty keys, a missing sub and non-finite tolerances (H-046)
+
+- Bound a SET's age so a captured one cannot be replayed (H-116)
+
+- Let the JWK decide the signature algorithm (CA-07)
+
+- Require a stated audience and refuse RPTs in the guards (H-059)
+
+- Clamp the logout-token clock skew (H-049)
+
+- Share one default nonce store in verifyAndDispatch (H-117)
 
 ### Security
 
