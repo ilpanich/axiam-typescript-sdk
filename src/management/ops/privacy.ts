@@ -61,7 +61,8 @@ export class PrivacyApi {
    *
    * Returns the export as the bytes received: personal data. **The link works
    * once** and the call is never retried: store the bytes, and request a new
-   * export if the answer was lost.
+   * export if the answer was lost. The client's `requestTimeoutMs` applies to
+   * the transfer: a large export can need a longer one.
    */
   async downloadExport(token: string): Promise<Uint8Array> {
     const wire = await sendManagement<Uint8Array>(this.#client, {

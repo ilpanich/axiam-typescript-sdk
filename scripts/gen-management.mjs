@@ -1200,10 +1200,12 @@ const NEVER_RETRIED = new Set(['privacy.download_export']);
 const RAW_BODY_NOTES = {
   'privacy.download_export':
     'Returns the export as the bytes received: personal data. **The link works once** and the call is\n' +
-    'never retried: store the bytes, and request a new export if the answer was lost.',
+    'never retried: store the bytes, and request a new export if the answer was lost.\n' +
+    'The client\'s `requestTimeoutMs` applies to the transfer: a large export can need a longer one.',
   'tenants.export_audit':
     'Returns the audit trail (NDJSON) as the bytes received: personal data. The whole trail is held\n' +
-    'in memory; for a very large one, request the route directly and stream it.',
+    'in memory; for a very large one, request the route directly and stream it.\n' +
+    'The client\'s `requestTimeoutMs` applies to the transfer: a large export can need a longer one.',
 };
 
 function responseType(op, secrets) {

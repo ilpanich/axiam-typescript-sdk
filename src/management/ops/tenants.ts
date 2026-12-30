@@ -154,7 +154,8 @@ export class TenantsApi {
    *
    * Returns the audit trail (NDJSON) as the bytes received: personal data. The
    * whole trail is held in memory; for a very large one, request the route
-   * directly and stream it.
+   * directly and stream it. The client's `requestTimeoutMs` applies to the
+   * transfer: a large export can need a longer one.
    */
   async exportAudit(tenantId: string): Promise<Uint8Array> {
     const orgId = resolveOrg(this.#client, this.#scope, "tenants.export_audit");

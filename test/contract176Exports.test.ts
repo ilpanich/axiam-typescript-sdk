@@ -122,3 +122,61 @@ it('§8b: a refused broker URL is named by its scheme at most', () => {
   expect(text).not.toContain('broker.example.test');
   expect(text).toContain('amqps://');
 });
+
+describe('§27.8: no error of download_export holds the token', () => {
+  const rendered = (error: unknown): string =>
+    `${inspect(error, { depth: 20, showHidden: true })}${String(error)}${JSON.stringify(error)}`;
+
+  async function failure(baseUrl: string, token: string, extra: Record<string, unknown> = {}): Promise<unknown> {
+    server.use(http.all(`${baseUrl}/*`, () => undefined));
+    const client = new AxiamClient({
+      baseUrl,
+      tenantId: TENANT_ID,
+      orgId: ORG_ID,
+      allowInsecure: true,
+      ...extra,
+    } as ConstructorParameters<typeof AxiamClient>[0]);
+    client.session.authenticated = true;
+    return client.privacy.downloadExport(token).then(() => undefined, (e: unknown) => e);
+  }
+
+  async function against(
+    handle: Parameters<typeof createServer>[1],
+    extra: Record<string, unknown> = {},
+  ): Promise<void> {
+    const token = `t${randomBytes(16).toString('hex')}`;
+    const broken = createServer(handle);
+    await new Promise<void>((done) => broken.listen(0, '127.0.0.1', done));
+    const { port } = broken.address() as AddressInfo;
+    try {
+      const error = await failure(`http://127.0.0.1:${port}`, token, extra);
+      expect(error).toBeInstanceOf(NetworkError);
+      expect(rendered(error)).not.toContain(token);
+    } finally {
+      broken.closeAllConnections();
+      broken.close();
+    }
+  }
+
+  it('a broken transfer', async () => {
+    await against((_req, res) => {
+      res.writeHead(200, { 'content-length': '4096' });
+      res.write('part', () => res.destroy());
+    });
+  });
+
+  it('a timeout', async () => {
+    await against(() => undefined, { requestTimeoutMs: 100 });
+  });
+
+  it('a refused connection', async () => {
+    const token = `t${randomBytes(16).toString('hex')}`;
+    const closed = createServer();
+    await new Promise<void>((done) => closed.listen(0, '127.0.0.1', done));
+    const { port } = closed.address() as AddressInfo;
+    await new Promise((done) => closed.close(done));
+    const error = await failure(`http://127.0.0.1:${port}`, token);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect(rendered(error)).not.toContain(token);
+  });
+});

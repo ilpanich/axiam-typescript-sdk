@@ -39,7 +39,8 @@ an older server.
 - **Exports return their content.** `privacy.downloadExport` and `tenants.exportAudit` resolve to
   a `Uint8Array`, the body as received. Both hold personal data. The personal download link works
   once and the call is never retried: store the bytes, and request a new export if the answer was
-  lost. The audit trail is held in memory.
+  lost. The audit trail is held in memory. The client's `requestTimeoutMs` applies to the
+  transfer: a large export can need a longer one.
 
   ```ts
   const exported = await client.privacy.downloadExport(token);
