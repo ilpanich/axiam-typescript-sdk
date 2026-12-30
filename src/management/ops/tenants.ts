@@ -151,15 +151,21 @@ export class TenantsApi {
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
+   *
+   * Returns the audit trail (NDJSON) as the bytes received: personal data. The
+   * whole trail is held in memory; for a very large one, request the route
+   * directly and stream it.
    */
-  async exportAudit(tenantId: string): Promise<void> {
+  async exportAudit(tenantId: string): Promise<Uint8Array> {
     const orgId = resolveOrg(this.#client, this.#scope, "tenants.export_audit");
-    await sendManagement<void>(this.#client, {
+    const wire = await sendManagement<Uint8Array>(this.#client, {
       operation: 'tenants.export_audit',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export',
       path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.export_audit')}/tenants/${pathSegment(tenantId, 'tenant_id', 'tenants.export_audit')}/audit-export`,
+      raw: true,
     });
+    return wire;
   }
 
 }

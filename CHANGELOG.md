@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed (contract 1.76)
 
+- **Upgrade note:** `privacy.downloadExport` and `tenants.exportAudit` resolve to the body as a
+  `Uint8Array` instead of `void`. Before, the export was fetched and thrown away, and the personal
+  download link was spent. `downloadExport` is no longer retried (CONTRACT.md §27.8).
+- A broker URL that is not `amqps://` was quoted whole in the `NetworkError`, password included.
+
 - `manifest.plan` and `manifest.apply` of one client wait for each other. Before, two runs at once
   could read between another's unassign and assign and lose the binding's `tenant_scope`
   (CONTRACT.md §27.6.1).

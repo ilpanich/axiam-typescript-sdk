@@ -1193,9 +1193,24 @@ function implicitParams(namespace, op) {
   return out;
 }
 
+/** `GET`s that §16 never retries (CONTRACT.md §27.8: the link is spent once answered). */
+const NEVER_RETRIED = new Set(['privacy.download_export']);
+
+/** What the doc comment of a raw-body operation says beyond the server's own text. */
+const RAW_BODY_NOTES = {
+  'privacy.download_export':
+    'Returns the export as the bytes received: personal data. **The link works once** and the call is\n' +
+    'never retried: store the bytes, and request a new export if the answer was lost.',
+  'tenants.export_audit':
+    'Returns the audit trail (NDJSON) as the bytes received: personal data. The whole trail is held\n' +
+    'in memory; for a very large one, request the route directly and stream it.',
+};
+
 function responseType(op, secrets) {
   const { kind, schema } = op.response;
   if (kind === 'none') return { public: 'void', wire: 'void', kind };
+  if (kind === 'bytes') return { public: 'Uint8Array', wire: 'Uint8Array', kind };
+  if (!['object', 'array', 'page'].includes(kind)) throw new Error(`unknown response kind: ${kind}`);
   const pub = `models.${pascal(schema)}`;
   const wire = secrets.has(schema) ? `models.${pascal(schema)}Wire` : pub;
   if (kind === 'array') return { public: `${pub}[]`, wire: `${wire}[]`, kind };
@@ -1487,13 +1502,15 @@ function emitOperation(namespace, opname, op, secrets) {
   if (queryEntries.length) lines.push(`      query: { ${queryEntries.join(', ')} },`);
   if (bodyExpr !== 'undefined') lines.push(`      body: ${bodyExpr},`);
   if (stepUpExpr) lines.push(`      stepUp: ${stepUpExpr},`);
+  if (resp.kind === 'bytes') lines.push('      raw: true,');
+  if (NEVER_RETRIED.has(canonical)) lines.push('      noRetry: true,');
   lines.push('    });');
 
-  const itemSchema = resp.kind === 'none' ? null : op.response.schema.replace(/^\[\]/, '');
+  const itemSchema = resp.kind === 'none' || resp.kind === 'bytes' ? null : op.response.schema.replace(/^\[\]/, '');
   const defaulted = itemSchema && RESPONSE_DEFAULTS[itemSchema]
     ? `models.with${pascal(itemSchema)}Defaults`
     : null;
-  const scrub = resp.kind !== 'none' && SCRUBBABLE.has(op.response.schema)
+  const scrub = itemSchema && SCRUBBABLE.has(op.response.schema)
     ? `models.scrub${pascal(op.response.schema)}`
     : defaulted;
   if (scrub && resp.wire !== resp.public) {
@@ -1573,6 +1590,7 @@ function buildOperationDoc(op, canonical) {
     text +=
       '\n\nNot retried on failure (§27.4 rule 8): every write on this surface is issued exactly once, including the ones that look idempotent.';
   }
+  if (Object.hasOwn(RAW_BODY_NOTES, canonical)) text += `\n\n${RAW_BODY_NOTES[canonical]}`;
   return text;
 }
 
@@ -1676,6 +1694,7 @@ function exampleJson(schema, depth = 0) {
 function exampleResponse(op) {
   const { kind, schema } = op.response;
   if (kind === 'none') return 'undefined';
+  if (kind === 'bytes') return "{ exported: true }";
   const one = exampleJson(SCHEMAS[schema]);
   if (kind === 'array') return JSON.stringify([one]);
   if (kind === 'page') {
@@ -1817,7 +1836,9 @@ function emitTest() {
       lines.push(
         exampleResponse(op) === 'undefined'
           ? '      expect(result).toBeUndefined();'
-          : '      expect(exposed(result)).toMatchObject(answer);',
+          : op.response.kind === 'bytes'
+            ? '      expect(new TextDecoder().decode(result as Uint8Array)).toBe(JSON.stringify(answer));'
+            : '      expect(exposed(result)).toMatchObject(answer);',
       );
       if (op.paginated) {
         const lead = args.filter((a) => a !== '{ limit: 50 }');

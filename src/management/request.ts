@@ -48,6 +48,13 @@ export interface ManagementCall {
    * just refused. A `401` surfaces as `AuthError` at once.
    */
   stepUp?: boolean;
+  /**
+   * The answer is data for the caller (§27.8 "Raw bodies"): the body is
+   * returned as the bytes received, unparsed, as a `Uint8Array`.
+   */
+  raw?: boolean;
+  /** Never retried by §16 although it is a `GET` (§27.8: `download_export`). */
+  noRetry?: boolean;
 }
 
 /**
@@ -106,13 +113,14 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
           ? { ...client.actingTenantHeaders(), 'Content-Type': false }
           : client.actingTenantHeaders(),
         ...(call.stepUp ? noRefreshReplay() : {}),
+        ...(call.raw ? { responseType: 'arraybuffer' as const, transformResponse: [readRaw] } : {}),
       });
       done(response.status, 'success');
       if (call.operation === 'service_accounts.rotate_secret') {
         // `/api/v1/service-accounts/{sa_id}/rotate-secret`
         client.session.dropBearerOf(decodeURIComponent(call.path.split('/').at(-2) ?? ''));
       }
-      return response.data;
+      return call.raw ? (bytesOf(response.data) as T) : response.data;
     } catch (err) {
       done(statusOf(err), 'failure');
       throw mapManagementError(call.operation, err);
@@ -126,8 +134,26 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
   // and rotating a secret twice invalidates the one the caller already stored.
   return withRetry(attempt, {
     ...client.retryOptions(call.operation),
-    idempotent: call.method === 'GET',
+    idempotent: call.method === 'GET' && !call.noRetry,
   });
+}
+
+/** A raw answer stays bytes; the body of a failed call is read as everywhere else. */
+function readRaw(data: unknown, _headers: unknown, status?: number): unknown {
+  if (status !== undefined && status >= 200 && status < 300) return data;
+  const text = new TextDecoder().decode(bytesOf(data));
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/** The received bytes as a plain `Uint8Array` (Node hands over a `Buffer`, a browser an `ArrayBuffer`). */
+function bytesOf(data: unknown): Uint8Array {
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
+  return new TextEncoder().encode(typeof data === 'string' ? data : '');
 }
 
 function statusOf(err: unknown): number | undefined {

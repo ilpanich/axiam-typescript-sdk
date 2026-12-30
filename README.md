@@ -36,6 +36,18 @@ an older server.
 
 - **Email templates.** `client.emailTemplates`: `list`, `get`, `set` and `delete`, each `…Org` and
   `…Tenant`. `set…` replaces all three texts. An unknown `kind` or `source` is kept as sent.
+- **Exports return their content.** `privacy.downloadExport` and `tenants.exportAudit` resolve to
+  a `Uint8Array`, the body as received. Both hold personal data. The personal download link works
+  once and the call is never retried: store the bytes, and request a new export if the answer was
+  lost. The audit trail is held in memory.
+
+  ```ts
+  const exported = await client.privacy.downloadExport(token);
+  await writeFile('my-data.json', exported);
+  const trail = await client.tenants.exportAudit(tenantId); // NDJSON
+  await writeFile('audit.ndjson', trail);
+  ```
+
 - **Consent screen.** `privacy.getOidcConsentClient(clientId, redirectUri?)`.
 - **Optional members.** `ServiceAccountResponse.tokens_valid_after`,
   `AccountLockReport.address_history` (empty when absent; `console.log` and `util.inspect` show no

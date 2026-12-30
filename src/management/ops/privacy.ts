@@ -58,14 +58,21 @@ export class PrivacyApi {
    *
    * Takes a console sign-in only: a token minted for an OAuth2 client is `403`
    * (§34.11 (a)). A relying party sends its user to the AXIAM console.
+   *
+   * Returns the export as the bytes received: personal data. **The link works
+   * once** and the call is never retried: store the bytes, and request a new
+   * export if the answer was lost.
    */
-  async downloadExport(token: string): Promise<void> {
-    await sendManagement<void>(this.#client, {
+  async downloadExport(token: string): Promise<Uint8Array> {
+    const wire = await sendManagement<Uint8Array>(this.#client, {
       operation: 'privacy.download_export',
       method: 'GET',
       pathTemplate: '/api/v1/account/export/{token}',
       path: `/api/v1/account/export/${pathSegment(token, 'token', 'privacy.download_export')}`,
+      raw: true,
+      noRetry: true,
     });
+    return wire;
   }
 
   /**

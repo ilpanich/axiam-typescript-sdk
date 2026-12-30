@@ -110,11 +110,11 @@ describe('tenants namespace', () => {
   it('tenants.export_audit', async () => {
     await withServer(async (server, client) => {
       const path = `/api/v1/organizations/${ORG_ID}/tenants/${EXAMPLE_ID}/audit-export`;
-      const answer = undefined;
+      const answer = { exported: true };
       const sent = mountJson(server, 'POST', path, 200, answer);
       const result = await client.tenants.exportAudit(EXAMPLE_ID);
       expect(sent).toEqual([{ method: 'POST', path, query: {}, json: undefined }]);
-      expect(result).toBeUndefined();
+      expect(new TextDecoder().decode(result as Uint8Array)).toBe(JSON.stringify(answer));
     });
   });
 });
@@ -2236,11 +2236,11 @@ describe('privacy namespace', () => {
   it('privacy.download_export', async () => {
     await withServer(async (server, client) => {
       const path = `/api/v1/account/export/example`;
-      const answer = undefined;
+      const answer = { exported: true };
       const sent = mountJson(server, 'GET', path, 200, answer);
       const result = await client.privacy.downloadExport('example');
       expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
-      expect(result).toBeUndefined();
+      expect(new TextDecoder().decode(result as Uint8Array)).toBe(JSON.stringify(answer));
     });
   });
   it('privacy.request_delete', async () => {
