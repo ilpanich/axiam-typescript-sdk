@@ -1506,6 +1506,7 @@ function emitOperation(namespace, opname, op, secrets) {
   if (stepUpExpr) lines.push(`      stepUp: ${stepUpExpr},`);
   if (resp.kind === 'bytes') lines.push('      raw: true,');
   if (NEVER_RETRIED.has(canonical)) lines.push('      noRetry: true,');
+  if (op.authenticated === false) lines.push('      anonymous: true,');
   lines.push('    });');
 
   const itemSchema = resp.kind === 'none' || resp.kind === 'bytes' ? null : op.response.schema.replace(/^\[\]/, '');
@@ -1593,6 +1594,7 @@ function buildOperationDoc(op, canonical) {
       '\n\nNot retried on failure (§27.4 rule 8): every write on this surface is issued exactly once, including the ones that look idempotent.';
   }
   if (Object.hasOwn(RAW_BODY_NOTES, canonical)) text += `\n\n${RAW_BODY_NOTES[canonical]}`;
+  if (op.authenticated === false) text += '\n\nThis call needs no session.';
   return text;
 }
 

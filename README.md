@@ -36,6 +36,8 @@ an older server.
 
 - **Email templates.** `client.emailTemplates`: `list`, `get`, `set` and `delete`, each `…Org` and
   `…Tenant`. `set…` replaces all three texts. An unknown `kind` or `source` is kept as sent.
+- **No session needed.** `platform.health`, `platform.ready` and `privacy.cancelDelete` work on a
+  client that never signed in: someone whose account is marked for deletion cannot sign in.
 - **Exports return their content.** `privacy.downloadExport` and `tenants.exportAudit` resolve to
   a `Uint8Array`, the body as received. Both hold personal data. The personal download link works
   once and the call is never retried: store the bytes, and request a new export if the answer was

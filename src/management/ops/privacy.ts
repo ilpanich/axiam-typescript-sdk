@@ -95,7 +95,11 @@ export class PrivacyApi {
     });
   }
 
-  /** `GET /api/v1/auth/account/delete/cancel` */
+  /**
+   * `GET /api/v1/auth/account/delete/cancel`
+   *
+   * This call needs no session.
+   */
   async cancelDelete(token: string): Promise<void> {
     await sendManagement<void>(this.#client, {
       operation: 'privacy.cancel_delete',
@@ -104,6 +108,7 @@ export class PrivacyApi {
       path: '/api/v1/auth/account/delete/cancel',
       query: { "token": token },
       noRetry: true,
+      anonymous: true,
     });
   }
 

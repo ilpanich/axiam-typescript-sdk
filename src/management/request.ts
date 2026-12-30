@@ -55,6 +55,8 @@ export interface ManagementCall {
   raw?: boolean;
   /** Never retried by §16 although it is a `GET` (§27.8: `download_export`). */
   noRetry?: boolean;
+  /** Needs no session (§27.4 rule 1; the registry's `authenticated: false`). */
+  anonymous?: boolean;
 }
 
 /**
@@ -81,7 +83,9 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
   // §27.4 rule 1: no session, no wire call. Letting the request go out trades
   // a clear local error for a 401 that then enters the §9 refresh guard and
   // fails there, two indirections from the actual mistake.
-  if (!client.session.authenticated) {
+  // Without one, such a call is sent with no session credential and starts no refresh.
+  const anonymous = !client.session.authenticated && call.anonymous === true;
+  if (!client.session.authenticated && !anonymous) {
     throw new AuthError(
       `${call.operation}: no active session — call login() before using the management API`,
     );
@@ -113,6 +117,7 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
           ? { ...client.actingTenantHeaders(), 'Content-Type': false }
           : client.actingTenantHeaders(),
         ...(call.stepUp ? noRefreshReplay() : {}),
+        ...(anonymous ? { ...client.session.oauth2RequestConfig(), ...noRefreshReplay(), axiamDetached: true } : {}),
         ...(call.raw ? { responseType: 'arraybuffer' as const, transformResponse: [readRaw] } : {}),
       });
       done(response.status, 'success');

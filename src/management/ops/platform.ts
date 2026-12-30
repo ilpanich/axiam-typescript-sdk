@@ -33,24 +33,34 @@ export class PlatformApi {
     this.#scope = scope;
   }
 
-  /** `GET /health` */
+  /**
+   * `GET /health`
+   *
+   * This call needs no session.
+   */
   async health(): Promise<models.HealthResponse> {
     const wire = await sendManagement<models.HealthResponse>(this.#client, {
       operation: 'platform.health',
       method: 'GET',
       pathTemplate: '/health',
       path: '/health',
+      anonymous: true,
     });
     return wire;
   }
 
-  /** `GET /ready` */
+  /**
+   * `GET /ready`
+   *
+   * This call needs no session.
+   */
   async ready(): Promise<models.ReadyResponse> {
     const wire = await sendManagement<models.ReadyResponse>(this.#client, {
       operation: 'platform.ready',
       method: 'GET',
       pathTemplate: '/ready',
       path: '/ready',
+      anonymous: true,
     });
     return wire;
   }

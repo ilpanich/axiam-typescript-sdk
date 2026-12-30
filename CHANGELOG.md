@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Uint8Array` instead of `void`. Before, the export was fetched and thrown away, and the personal
   download link was spent. `downloadExport` is no longer retried (CONTRACT.md §27.8).
 - `privacy.cancelDelete` is no longer retried either: its token is single-use.
+- `platform.health`, `platform.ready` and `privacy.cancelDelete` no longer raise `AuthError`
+  without a session, so an account marked for deletion can be kept (CONTRACT.md §27.4 rule 1).
 - A broker URL that is not `amqps://` was quoted whole in the `NetworkError`, password included.
 - **Upgrade note:** a `GET` or `HEAD` follows a redirect only within its origin, or from `http` on
   port 80 to `https` on port 443 of the same host (CONTRACT.md §12.1 rule 3; Node, and the
