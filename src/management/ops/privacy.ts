@@ -103,6 +103,7 @@ export class PrivacyApi {
       pathTemplate: '/api/v1/auth/account/delete/cancel',
       path: '/api/v1/auth/account/delete/cancel',
       query: { "token": token },
+      noRetry: true,
     });
   }
 

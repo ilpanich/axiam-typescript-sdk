@@ -180,3 +180,58 @@ describe('§27.8: no error of download_export holds the token', () => {
     expect(rendered(error)).not.toContain(token);
   });
 });
+
+describe('§12.1 rule 3: a secret in a URL', () => {
+  const calls: [string, (client: AxiamClient, token: string) => Promise<unknown>][] = [
+    ['passwordResetContext', (c, t) => c.passwordResetContext(t)],
+    ['cancelDelete', (c, t) => c.privacy.cancelDelete(t)],
+  ];
+  const faults: [string, Parameters<typeof createServer>[1] | null][] = [
+    ['a refused connection', null],
+    ['a dropped connection', (req) => void req.socket.destroy()],
+    ['a timeout', () => undefined],
+  ];
+
+  describe.each(calls)('%s', (_name, call) => {
+    it.each(faults)('keeps the token out of the error after %s', async (_what, handle) => {
+      const token = `t${randomBytes(16).toString('hex')}`;
+      const broken = createServer(handle ?? undefined);
+      await new Promise<void>((done) => broken.listen(0, '127.0.0.1', done));
+      const { port } = broken.address() as AddressInfo;
+      if (handle === null) await new Promise((done) => broken.close(done));
+      server.use(http.all(`http://127.0.0.1:${port}/*`, () => undefined));
+      try {
+        const client = new AxiamClient({
+          baseUrl: `http://127.0.0.1:${port}`,
+          tenantId: TENANT_ID,
+          orgId: ORG_ID,
+          allowInsecure: true,
+          requestTimeoutMs: 100,
+          retry: { enabled: false },
+        } as ConstructorParameters<typeof AxiamClient>[0]);
+        client.session.authenticated = true;
+        const error = await call(client, token).then(() => undefined, (e: unknown) => e);
+        expect(error).toBeInstanceOf(NetworkError);
+        expect(`${inspect(error, { depth: 20, showHidden: true })}${String(error)}${JSON.stringify(error)}`).not.toContain(token);
+      } finally {
+        if (broken.listening) {
+          broken.closeAllConnections();
+          broken.close();
+        }
+      }
+    });
+  });
+
+  it('cancelDelete is one request on a 503', async () => {
+    let requests = 0;
+    server.use(
+      http.get(`${BASE_URL}/api/v1/auth/account/delete/cancel`, () => {
+        requests += 1;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const client = retryingManagementClient();
+    await expect(client.privacy.cancelDelete(randomBytes(16).toString('hex'))).rejects.toBeInstanceOf(NetworkError);
+    expect(requests).toBe(1);
+  });
+});

@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Upgrade note:** `privacy.downloadExport` and `tenants.exportAudit` resolve to the body as a
   `Uint8Array` instead of `void`. Before, the export was fetched and thrown away, and the personal
   download link was spent. `downloadExport` is no longer retried (CONTRACT.md §27.8).
+- `privacy.cancelDelete` is no longer retried either: its token is single-use.
 - A broker URL that is not `amqps://` was quoted whole in the `NetworkError`, password included.
 - **Upgrade note:** a `GET` or `HEAD` follows a redirect only within its origin, or from `http` on
   port 80 to `https` on port 443 of the same host (CONTRACT.md §12.1 rule 3; Node, and the

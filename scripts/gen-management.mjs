@@ -1193,8 +1193,8 @@ function implicitParams(namespace, op) {
   return out;
 }
 
-/** `GET`s that §16 never retries (CONTRACT.md §27.8: the link is spent once answered). */
-const NEVER_RETRIED = new Set(['privacy.download_export']);
+/** `GET`s that §16 never retries (CONTRACT.md §16.2: the link is spent once answered). */
+const NEVER_RETRIED = new Set(['privacy.download_export', 'privacy.cancel_delete']);
 
 /** What the doc comment of a raw-body operation says beyond the server's own text. */
 const RAW_BODY_NOTES = {
