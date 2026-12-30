@@ -40,6 +40,22 @@ describe('oidcDiscover (§12.1, §12.3 rule 6)', () => {
     expect(configuration.id_token_signing_alg_values_supported).toEqual(['EdDSA']);
   });
 
+  it('reads a document without the signing-algorithm lists a server may leave out (§21.5)', async () => {
+    const absent = {
+      token_endpoint_auth_signing_alg_values_supported: undefined,
+      revocation_endpoint_auth_signing_alg_values_supported: undefined,
+      introspection_endpoint_auth_signing_alg_values_supported: undefined,
+      backchannel_authentication_request_signing_alg_values_supported: undefined,
+    };
+    server.use(discoveryHandler(createMockState(), discoveryDocument(absent)));
+    const { oidc } = createClient();
+
+    const configuration = await oidc.oidcDiscover();
+
+    expect(configuration.issuer).toBe(ISSUER);
+    for (const member of Object.keys(absent)) expect(configuration).not.toHaveProperty(member);
+  });
+
   it('serves the second call from cache (no second HTTP request)', async () => {
     const state = createMockState();
     server.use(discoveryHandler(state));

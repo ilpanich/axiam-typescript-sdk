@@ -28,6 +28,7 @@
  */
 import { Sensitive } from '../core/sensitive.js';
 import { NetworkError } from '../core/errors.js';
+import { hideFromInspect } from '../core/redact.js';
 
 /**
  * Drops a `tenant_scope` that names no tenants.
@@ -151,6 +152,21 @@ export interface AccountLockReport {
   tenant_id: string;
   /** The locked account. */
   user_id: string;
+}
+
+/**
+ * Fill the members of a decoded `AccountLockReport` that an older server
+ * omits: `address_history` absent reads as `[]` (§27.15, §27.17 (p)). A
+ * member the server sent is kept as sent. Never mutates its input.
+ *
+ * @internal — every operation answering this type runs it.
+ */
+export function withAccountLockReportDefaults(value: AccountLockReport): AccountLockReport {
+  const read = value as Partial<AccountLockReport>;
+  return hideFromInspect<AccountLockReport>({
+    ...value,
+    address_history: (read.address_history ?? []).map((entry) => hideFromInspect(entry, ['new_email', 'old_email'])),
+  }, ['address_history', 'current_email', 'new_email', 'old_email']);
 }
 
 /**

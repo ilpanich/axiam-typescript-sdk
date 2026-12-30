@@ -117,6 +117,17 @@ const RESPONSE_DEFAULTS = {
     token_exchange: { defaultsOf: 'TokenExchangeTrustResponse' },
   },
   TokenExchangeTrustResponse: { allowed_client_ids: '[]', single_use: 'false' },
+  // Contract 1.76 §27.18 (c): a server before 1.9.0 sends no history.
+  AccountLockReport: { address_history: '[]' },
+};
+
+// Types whose debug rendering hides personal data (contract 1.76 §27.18 (c)):
+// every address of an account-lock report, those of its history included.
+const PERSONAL_DATA = {
+  AccountLockReport: {
+    members: ['address_history', 'current_email', 'new_email', 'old_email'],
+    entries: { address_history: ['new_email', 'old_email'] },
+  },
 };
 
 // Namespaces whose responses keep **only the members their type declares**
@@ -663,6 +674,7 @@ function emitModels() {
  */
 import { Sensitive } from '../core/sensitive.js';
 import { NetworkError } from '../core/errors.js';
+import { hideFromInspect } from '../core/redact.js';
 
 /**
  * Drops a \`tenant_scope\` that names no tenants.
@@ -776,16 +788,21 @@ function emitResponseDefaults(rname, defaults) {
   );
   lines.push(`export function with${rname}Defaults(value: ${rname}): ${rname} {`);
   lines.push('  const read = value as Partial<' + rname + '>;');
-  lines.push('  return {');
+  const personal = PERSONAL_DATA[rname];
+  const list = (names) => `[${names.map((n) => `'${n}'`).join(', ')}]`;
+  lines.push(personal ? `  return hideFromInspect<${rname}>({` : '  return {');
   lines.push('    ...value,');
   for (const [m, v] of members) {
+    const hidden = personal?.entries[m];
     lines.push(
       v.defaultsOf
         ? `    ${m}: value.${m} && with${pascal(v.defaultsOf)}Defaults(value.${m}),`
-        : `    ${m}: read.${m} ?? ${v},`,
+        : hidden
+          ? `    ${m}: (read.${m} ?? ${v}).map((entry) => hideFromInspect(entry, ${list(hidden)})),`
+          : `    ${m}: read.${m} ?? ${v},`,
     );
   }
-  lines.push('  };');
+  lines.push(personal ? `  }, ${list(personal.members)});` : '  };');
   lines.push('}');
   lines.push('');
   return lines.join('\n');

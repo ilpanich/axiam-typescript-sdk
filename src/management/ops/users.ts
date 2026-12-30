@@ -251,7 +251,7 @@ export class UsersApi {
       path: '/api/v1/account-lock-reports',
       query: { ...pageQuery(page), 'status': status },
     });
-    return wire;
+    return { ...wire, items: wire.items.map(models.withAccountLockReportDefaults) };
   }
 
   /**
@@ -273,7 +273,7 @@ export class UsersApi {
       pathTemplate: '/api/v1/account-lock-reports/{report_id}',
       path: `/api/v1/account-lock-reports/${encodeURIComponent(reportId)}`,
     });
-    return wire;
+    return models.withAccountLockReportDefaults(wire);
   }
 
   /**

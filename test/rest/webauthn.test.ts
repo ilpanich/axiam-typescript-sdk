@@ -285,6 +285,16 @@ describe('§24.3 adoption', () => {
     expect(credential.lastUsedAt).toBeUndefined();
   });
 
+  it('reads the signature algorithm the server recorded (contract 1.76)', async () => {
+    server.use(
+      http.post(`${BASE_URL}/api/v1/auth/webauthn/register/finish`, () =>
+        HttpResponse.json({ ...CREDENTIAL_WIRE, algorithm: 'ES256' }),
+      ),
+    );
+    const credential = await signedInClient().webauthnRegisterFinish(STATE_TOKEN, 'key', REGISTRATION_RESPONSE);
+    expect(credential.algorithm).toBe('ES256');
+  });
+
   // CONTRACT 1.52 N4.4 (C-12): "Any later session-establishing call
   // replaces it [the device credential], and that session is then used: ...
   // a WebAuthn authentication ..." Before this fix, neither WebAuthn

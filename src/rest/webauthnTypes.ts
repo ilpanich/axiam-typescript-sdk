@@ -201,6 +201,11 @@ export interface WebauthnCredential {
   name: string;
   /** `"passkey"` or `"security_key"`, as the server classified it. */
   credentialType: string;
+  /**
+   * The signature algorithm, by name (`ES256`, `EdDSA`, `RS256`, …; an open
+   * set). Absent while unrecorded and from a server before 1.9.0.
+   */
+  algorithm?: string;
   /** RFC 3339 timestamp of enrolment. */
   createdAt: string;
   /** RFC 3339 timestamp of the last successful assertion, if there has been one. */
