@@ -108,6 +108,10 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
         ...(call.stepUp ? noRefreshReplay() : {}),
       });
       done(response.status, 'success');
+      if (call.operation === 'service_accounts.rotate_secret') {
+        // `/api/v1/service-accounts/{sa_id}/rotate-secret`
+        client.session.dropBearerOf(decodeURIComponent(call.path.split('/').at(-2) ?? ''));
+      }
       return response.data;
     } catch (err) {
       done(statusOf(err), 'failure');

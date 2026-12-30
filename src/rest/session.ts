@@ -76,6 +76,17 @@ function isUnauthorized(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 401;
 }
 
+/** The `sub` of a token this client was given, lower-cased. Not a verification. */
+function subjectOf(token: string): string | undefined {
+  try {
+    const part = (token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(part)) as { sub?: unknown };
+    return typeof claims.sub === 'string' ? claims.sub.toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The single session object every AXIAM transport (REST here, gRPC/AMQP in
  * 17-03/17-04, middleware in 17-05) attaches to. Constructed once per
@@ -666,6 +677,21 @@ export class SharedSession {
     this.deviceAccessToken = undefined;
     this.clientAccessToken = undefined;
     this.resolvedPrincipalTenantId = undefined;
+  }
+
+  /**
+   * A rotation of a service account's secret ends that account's tokens (contract 1.76
+   * §27.18 (b)): the adopted bearer credential is dropped, as a change of session, if its
+   * unverified `sub` is `accountId`. A token of anyone else is kept.
+   * @internal
+   */
+  dropBearerOf(accountId: string): void {
+    const token = this.bearerToken;
+    if (token === undefined || subjectOf(token.expose()) !== accountId.toLowerCase()) return;
+    this.sessionChanged();
+    this.forgetCredentials();
+    this.principalScope = undefined;
+    this.authenticated = false;
   }
 
   /** `close()`: discard a refresh in flight and drop the credentials. @internal */
