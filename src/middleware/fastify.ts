@@ -5,6 +5,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { AuthzError } from '../core/index.js';
 import { assertAudiencePolicy } from '../core/guardPolicy.js';
+import { misconfiguredBody, recordMisconfiguration } from './misconfigured.js';
 import { ValidationError } from '../management/errors.js';
 import {
   assertAuthzClient,
@@ -140,7 +141,11 @@ function buildAuthHook(session: VerifiableSession, operation: string): PreHandle
       (request as AxiamFastifyRequest).axiamUser = identity;
     } catch (err) {
       // A guard reconfigured after it was built: a server error, never a 401.
-      if (err instanceof ValidationError) throw err;
+      if (err instanceof ValidationError) {
+        recordMisconfiguration(session, err.message);
+        await reply.code(500).send(misconfiguredBody());
+        return;
+      }
       if (err instanceof AuthzError) {
         // §28.5 rule 5: this 403 is not a `no_grant` scope denial, so it gains
         // no header.
@@ -268,7 +273,11 @@ export function requireAccessHook(
       return;
     }
     if (outcome.kind === 'unavailable') {
-      opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', { action, resourceId });
+      opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', {
+        action,
+        resourceId,
+        reason: outcome.reason,
+      });
       await reply.code(503).send(authzUnavailableBody(outcome.message));
       return;
     }

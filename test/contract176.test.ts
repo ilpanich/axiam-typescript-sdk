@@ -8,7 +8,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Sensitive } from '../src/core/sensitive.js';
 import { NetworkError } from '../src/core/errors.js';
-import { axiamMiddleware } from '../src/middleware/express.js';
+import { axiamMiddleware, requireAccess } from '../src/middleware/express.js';
 import { axiamPlugin } from '../src/middleware/fastify.js';
 import { authenticateRequest, type VerifiableSession } from '../src/middleware/verifyCore.js';
 import { setDirectoryConfigFrom } from '../src/management/checks.js';
@@ -219,24 +219,41 @@ describe('§12.4 rule 2 and §10: guards', () => {
     expect(fetches).toBe(1);
   });
 
-  async function refusedBoth(token: string, debug: (...args: unknown[]) => void): Promise<unknown[]> {
-    const app = express().use(axiamMiddleware(session(debug)));
+  /** Status and body from the Express guard and the Fastify one, each changed by `later` once built. */
+  async function answers(
+    token: string,
+    debug: (...args: unknown[]) => void,
+    later: (built: VerifiableSession) => void = () => undefined,
+  ): Promise<unknown[]> {
+    const one = session(debug);
+    const two = session(debug);
+    const app = express().use(axiamMiddleware(one));
     const listening = app.listen(0, '127.0.0.1');
     await new Promise((resolve) => listening.once('listening', resolve));
     const fastify = Fastify();
-    await fastify.register(axiamPlugin(session(debug)));
+    await fastify.register(axiamPlugin(two));
     fastify.get('/', async () => 'no');
+    later(one);
+    later(two);
     try {
       const headers = { authorization: `Bearer ${token}` };
       const { port } = listening.address() as { port: number };
-      const one = await fetch(`http://127.0.0.1:${port}/`, { headers });
-      const two = await fastify.inject({ url: '/', headers });
-      expect([one.status, two.statusCode]).toEqual([401, 401]);
-      return [await one.json(), two.json()];
+      const first = await fetch(`http://127.0.0.1:${port}/`, { headers });
+      const second = await fastify.inject({ url: '/', headers });
+      return [
+        [first.status, await first.json()],
+        [second.statusCode, second.json()],
+      ];
     } finally {
       listening.close();
       await fastify.close();
     }
+  }
+
+  async function refusedBoth(token: string, debug: (...args: unknown[]) => void): Promise<unknown[]> {
+    const both = (await answers(token, debug)) as [number, unknown][];
+    expect(both.map(([status]) => status)).toEqual([401, 401]);
+    return both.map(([, body]) => body);
   }
 
   const GENERIC = { error: 'authentication_failed', message: 'invalid or expired token' };
@@ -250,6 +267,43 @@ describe('§12.4 rule 2 and §10: guards', () => {
     expect(await refusedBoth(forged, debug)).toEqual([GENERIC, GENERIC]);
     expect(debug).toHaveBeenCalledWith('axiam_sdk.guard', 'token refused', { reason: expect.any(String) });
     expect(JSON.stringify(debug.mock.calls)).not.toContain(payload);
+  });
+
+  it('answers 500 with a fixed text when it finds itself misconfigured at a request', async () => {
+    jwks();
+    server.use(http.all('http://127.0.0.1:*/*', () => undefined));
+    const debug = vi.fn<(...args: unknown[]) => void>();
+    const internal = { error: 'internal_error', message: 'the server is misconfigured' };
+    expect(await answers(tokens[0]!, debug, (built) => delete built.expectedAudience)).toEqual([
+      [500, internal],
+      [500, internal],
+    ]);
+    expect(debug).toHaveBeenCalledWith('axiam_sdk.guard', 'guard misconfigured', {
+      reason: expect.stringContaining('expectedAudience'),
+    });
+  });
+
+  it('keeps the transport error of an authorization check out of the 503', async () => {
+    jwks();
+    server.use(http.all('http://127.0.0.1:*/*', () => undefined));
+    const debug = vi.fn<(...args: unknown[]) => void>();
+    const failing = {
+      checkAccess: () => Promise.reject(new NetworkError('connect ECONNREFUSED 10.0.0.7:8443')),
+    };
+    const app = express()
+      .use(axiamMiddleware(session()))
+      .get('/', requireAccess({ ...session(), authzClient: failing }, 'read', EXAMPLE_ID, { logger: { debug } }));
+    const listening = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => listening.once('listening', resolve));
+    try {
+      const { port } = listening.address() as { port: number };
+      const res = await fetch(`http://127.0.0.1:${port}/`, { headers: { authorization: `Bearer ${tokens[0]}` } });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'authz_unavailable', message: 'authorization service unavailable' });
+      expect(JSON.stringify(debug.mock.calls)).toContain('10.0.0.7');
+    } finally {
+      listening.close();
+    }
   });
 
   it('says no more when the keys cannot be fetched, and records that', async () => {

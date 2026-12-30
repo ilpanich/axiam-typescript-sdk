@@ -32,6 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   token is now `{"error":"authentication_failed","message":"invalid or expired token"}`, whatever
   the reason (an expired token, a wrong audience, keys that could not be fetched). An application
   that read the reason from the body reads it from `VerifiableSession.logger`.
+- **Upgrade note:** the `503` `authz_unavailable` body of the §11 helpers (Express, Fastify, NestJS)
+  says `authorization service unavailable`, never the transport's error; that goes to the helper's
+  `logger`.
+- A guard that finds itself misconfigured while handling a request answers `500`
+  `{"error":"internal_error","message":"the server is misconfigured"}` and logs the detail; before,
+  it threw a `ValidationError` (status 400) into the framework. It still throws when it is built.
+- **Upgrade note:** the OIDC login callback's `401` says the RFC 6749 `error` code, or
+  `the sign-in failed`; no `error_description` and no exchange error. Both go to the glue's `logger`.
 
 ### Fixed (contract 1.76)
 

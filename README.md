@@ -49,6 +49,10 @@ an older server.
 - **Guards.** The `401` of a refused token from the Express middleware and the Fastify plugin says
   `invalid or expired token` and nothing about why. The reason goes to the optional
   `VerifiableSession.logger`; a failed JWKS fetch is a `console.warn`. Neither carries the token.
+  A `503` `authz_unavailable` says `authorization service unavailable` (the transport's error goes to
+  the helper's `logger`); a guard that finds itself misconfigured at a request answers `500`
+  `internal_error`; the login callback's `401` says an RFC 6749 `error` code or
+  `the sign-in failed` (the rest goes to its `logger`).
 - **Manifest.** `apply` cannot be cancelled. Still, `close()`, a sign-out or another sign-in while it
   runs ends a role rebind between its two calls: await `apply` first.
 - **Organizations.** A deployment operator's `organizations.list` now returns every organization:

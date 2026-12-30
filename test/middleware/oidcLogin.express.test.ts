@@ -309,11 +309,16 @@ describe('oidcLoginHandlers callback route (§12)', () => {
       vi.fn(),
     );
     expect(withDescription.statusCode).toBe(401);
-    expect(withDescription.body).toMatchObject({ message: 'access_denied: user cancelled' });
+    expect(withDescription.body).toMatchObject({ message: 'access_denied' });
 
     const bare = fakeRes();
     await handlers.callback(fakeReq({ error: 'server_error' }), bare, vi.fn());
     expect(bare.body).toMatchObject({ message: 'server_error' });
+
+    // A code outside RFC 6749, and any description, are text of whoever wrote the link.
+    const invented = fakeRes();
+    await handlers.callback(fakeReq({ error: 'call_0800', error_description: 'now' }), invented, vi.fn());
+    expect(invented.body).toMatchObject({ message: 'the sign-in failed' });
   });
 
   it('replies 401 when the token endpoint returns an OAuth2 protocol error', async () => {
@@ -339,7 +344,7 @@ describe('oidcLoginHandlers callback route (§12)', () => {
     expect(res.statusCode).toBe(401);
     expect(res.body).toMatchObject({
       error: 'authentication_failed',
-      message: 'invalid_grant: code expired',
+      message: 'invalid_grant',
     });
   });
 
@@ -347,7 +352,8 @@ describe('oidcLoginHandlers callback route (§12)', () => {
     const key = await generateSigningKey('express-bad-kid');
     const { oidc } = createClient({ clientSecret: CLIENT_SECRET });
     const { store, saved } = capturingStore();
-    const handlers = oidcLoginHandlers({ client: oidc, store, redirectUri: REDIRECT_URI });
+    const debug = vi.fn<(...args: unknown[]) => void>();
+    const handlers = oidcLoginHandlers({ client: oidc, store, redirectUri: REDIRECT_URI, logger: { debug } });
 
     server.use(discoveryHandler(createMockState()));
     const loginRes = fakeRes();
@@ -364,7 +370,8 @@ describe('oidcLoginHandlers callback route (§12)', () => {
 
     expect(res.statusCode).toBe(401);
     expect(res.body).toMatchObject({ error: 'authentication_failed' });
-    expect(JSON.stringify(res.body)).toContain('nonce_mismatch');
+    expect(res.body).toMatchObject({ message: 'the sign-in failed' });
+    expect(JSON.stringify(debug.mock.calls)).toContain('nonce_mismatch');
   });
 
   it('replies 503 (never a silent success) when the token endpoint is unreachable', async () => {

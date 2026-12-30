@@ -167,6 +167,7 @@ export class AxiamGuard implements CanActivate {
         requireAccessMeta.opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', {
           action: requireAccessMeta.action,
           resourceId,
+          reason: outcome.reason,
         });
         throw new ServiceUnavailableException({ error: 'authz_unavailable', message: outcome.message });
       }

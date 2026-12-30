@@ -186,7 +186,7 @@ describe('oidcLoginPlugin (Fastify, §12)', () => {
       url: '/auth/callback?error=access_denied&error_description=nope',
     });
     expect(idpError.statusCode).toBe(401);
-    expect(idpError.json()).toMatchObject({ message: 'access_denied: nope' });
+    expect(idpError.json()).toMatchObject({ message: 'access_denied' });
 
     await app.close();
   });

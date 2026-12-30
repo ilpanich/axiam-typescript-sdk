@@ -5,6 +5,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { AuthzError } from '../core/index.js';
 import { assertAudiencePolicy } from '../core/guardPolicy.js';
+import { misconfiguredBody, recordMisconfiguration } from './misconfigured.js';
 import { ValidationError } from '../management/errors.js';
 import {
   assertAuthzClient,
@@ -154,7 +155,11 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       next();
     } catch (err) {
       // A guard reconfigured after it was built: a server error, never a 401.
-      if (err instanceof ValidationError) throw err;
+      if (err instanceof ValidationError) {
+        recordMisconfiguration(session, err.message);
+        res.status(500).json(misconfiguredBody());
+        return;
+      }
       if (err instanceof AuthzError) {
         // §28.5 rule 5: this 403 is not a `no_grant` scope denial, so it gains
         // no header.
@@ -267,7 +272,11 @@ export function requireAccess(
       return;
     }
     if (outcome.kind === 'unavailable') {
-      opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', { action, resourceId });
+      opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', {
+        action,
+        resourceId,
+        reason: outcome.reason,
+      });
       res.status(503).json(authzUnavailableBody(outcome.message));
       return;
     }

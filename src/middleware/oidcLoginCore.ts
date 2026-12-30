@@ -22,7 +22,7 @@
 // (§12.3 rule 1 — the SDK itself stores nothing).
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { AuthError, NetworkError } from '../core/index.js';
+import { AuthError, OAuthProtocolError, NetworkError } from '../core/index.js';
 import type { OidcClient } from '../node/oidc.js';
 import { OIDC_STATE_TTL_MS, type OidcStateEntry, type OidcStateStore } from '../node/oidcState.js';
 import type { OidcTokenSet } from '../node/oidcTypes.js';
@@ -175,6 +175,25 @@ export interface OidcCallbackQuery {
 
 function authenticationFailedBody(message: string): ErrorBody {
   return { error: 'authentication_failed', message };
+}
+
+/** The error codes of RFC 6749 §4.1.2.1 and §5.2, the only words of a failure a browser is told. */
+const OAUTH_ERROR_CODES: ReadonlySet<string> = new Set([
+  'access_denied',
+  'invalid_client',
+  'invalid_grant',
+  'invalid_request',
+  'invalid_scope',
+  'server_error',
+  'temporarily_unavailable',
+  'unauthorized_client',
+  'unsupported_grant_type',
+  'unsupported_response_type',
+]);
+
+/** `code` if it is one of {@link OAUTH_ERROR_CODES}, else a fixed text. */
+function publicFailure(code: unknown): string {
+  return typeof code === 'string' && OAUTH_ERROR_CODES.has(code) ? code : 'the sign-in failed';
 }
 
 function invalidRequestBody(message: string): ErrorBody {
@@ -467,13 +486,15 @@ export async function completeOidcLogin<TRequest = unknown>(
   const setCookie = oidcBindingClearCookie(options.redirectUri);
 
   if (query.error) {
-    options.logger?.debug('axiam_sdk.oidc', 'idp returned an authorization error', { error: query.error });
+    // Both are query parameters anyone can write into a link: logged, not echoed.
+    options.logger?.debug('axiam_sdk.oidc', 'idp returned an authorization error', {
+      error: query.error,
+      ...(query.error_description ? { errorDescription: query.error_description } : {}),
+    });
     return {
       kind: 'error',
       status: 401,
-      body: authenticationFailedBody(
-        query.error_description ? `${query.error}: ${query.error_description}` : query.error,
-      ),
+      body: authenticationFailedBody(publicFailure(query.error)),
       setCookie,
     };
   }
@@ -530,7 +551,8 @@ export async function completeOidcLogin<TRequest = unknown>(
     // anything unexpected: a login that cannot be proven is a failed login.
     const reason = err instanceof AuthError ? err.message : 'token exchange failed';
     options.logger?.debug('axiam_sdk.oidc', 'token exchange failed', { reason });
-    return { kind: 'error', status: 401, body: authenticationFailedBody(reason), setCookie };
+    const code = err instanceof OAuthProtocolError ? err.error : undefined;
+    return { kind: 'error', status: 401, body: authenticationFailedBody(publicFailure(code)), setCookie };
   }
 
   await options.onSuccess?.(tokens, entry, context.request as TRequest);

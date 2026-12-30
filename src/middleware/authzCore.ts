@@ -253,8 +253,10 @@ export type CheckOutcome =
   | {
       /** The authz transport failed — fail-closed → HTTP 503, never an allow. */
       kind: 'unavailable';
-      /** Failure message surfaced in the 503 body. */
+      /** Failure message surfaced in the 503 body: a fixed text. */
       message: string;
+      /** Why the check could not be made, for the application's log; never for the response. */
+      reason?: string;
     };
 
 /**
@@ -305,12 +307,14 @@ export async function evaluateAccess(
     if (err instanceof AuthzError) {
       return deny(err.message, action, resourceId, challenger);
     }
-    if (err instanceof NetworkError) {
-      return { kind: 'unavailable', message: err.message };
-    }
-    // Fail closed (§11.2.5): any unexpected failure is treated as
-    // "couldn't decide", never a silent allow.
-    return { kind: 'unavailable', message: 'authorization service unavailable' };
+    // Fail closed (§11.2.5): a transport failure and any unexpected one are
+    // "couldn't decide", never a silent allow. `message` is what the caller of
+    // the guarded route is told; `reason` is for the application's log.
+    return {
+      kind: 'unavailable',
+      message: 'authorization service unavailable',
+      reason: err instanceof NetworkError ? err.message : 'unexpected failure',
+    };
   }
 }
 

@@ -98,12 +98,13 @@ async function guardCases(clients, { middleware, nestjs }, main) {
     nestjs: (session) => nestRequest(nestjs, session),
   };
   const denied = (message) => `403 authorization_denied: ${message}`;
-  const unavailable = (message) => `503 authz_unavailable: ${message}`;
+  // Contract 1.76: the body says a fixed text; the reason goes to the helper's logger.
+  const unavailable = (reason) => `503 authz_unavailable: authorization service unavailable, logged: ${reason}`;
   const situations = [
     ['allowed', 200, { allowed: true }, () => 'handler reached'],
     ['a denial', 200, { allowed: false, reason: 'no grant' }, () => denied('no grant')],
     ['a 403 (AuthzError)', 403, { error: 'forbidden', message: 'not you' }, (e) => denied(e.message)],
-    ['a 401 (AuthError)', 401, { error: 'authentication_failed', message: 'no' }, () => unavailable('authorization service unavailable')],
+    ['a 401 (AuthError)', 401, { error: 'authentication_failed', message: 'no' }, () => unavailable('unexpected failure')],
     ['a 400 (NetworkError)', 400, { error: 'validation_error', message: 'bad' }, (e) => unavailable(e.message)],
     ['a 500 (NetworkError)', 500, { error: 'internal', message: 'down' }, (e) => unavailable(e.message)],
     ['a dropped connection (NetworkError)', 0, {}, (e) => unavailable(e.message)],
@@ -121,7 +122,7 @@ async function guardCases(clients, { middleware, nestjs }, main) {
     for (const [error, want] of [
       [new main.ValidationError('check', 400, 'bad check', []), unavailable('bad check')],
       [new main.NotFoundError('check', 'no such resource'), denied('no such resource')],
-      [new Error('internal detail'), unavailable('authorization service unavailable')],
+      [new Error('internal detail'), unavailable('unexpected failure')],
     ]) {
       const got = await run({ authzClient: { checkAccess: () => Promise.reject(error) } });
       cases.push({ name: `${framework}, a checker that throws ${error.name}`, got, want });
@@ -139,8 +140,8 @@ function describeAnswer(status, body) {
 }
 
 async function expressRequest(middleware, session) {
-  const guard = middleware.requireAccess(guardSession(session), 'read', NIL);
-  return expressAnswer(guard, { axiamUser: { userId: NIL, tenantId: TENANT } });
+  const guard = middleware.requireAccess(guardSession(session), 'read', NIL, { logger: reasonLogger });
+  return withReason(await expressAnswer(guard, { axiamUser: { userId: NIL, tenantId: TENANT } }));
 }
 
 async function expressAnswer(handler, request) {
@@ -168,15 +169,22 @@ async function fastifyRequest(middleware, session) {
   app.addHook('preHandler', async (request) => {
     request.axiamUser = { userId: NIL, tenantId: TENANT };
   });
-  const hook = middleware.requireAccessHook(guardSession(session), 'read', NIL);
+  const hook = middleware.requireAccessHook(guardSession(session), 'read', NIL, { logger: reasonLogger });
   app.get('/', { preHandler: hook }, async () => ({ handler: true }));
   try {
     const answer = await app.inject('/');
-    return answer.statusCode === 200 ? 'handler reached' : describeAnswer(answer.statusCode, answer.json());
+    return answer.statusCode === 200 ? 'handler reached' : withReason(describeAnswer(answer.statusCode, answer.json()));
   } finally {
     await app.close();
   }
 }
+
+/** What the helper under test last logged as its reason. */
+let loggedReason;
+const reasonLogger = { debug: (_event, _message, context) => (loggedReason = context?.reason) };
+
+/** `answer`, with the logged reason appended to a 503. */
+const withReason = (answer) => (answer.startsWith('503 ') ? `${answer}, logged: ${loggedReason}` : answer);
 
 async function nestRequest(nestjs, session) {
   // One key of the decorator's metadata, read back the way Nest's Reflector does.
@@ -184,7 +192,7 @@ async function nestRequest(nestjs, session) {
   const define = Reflect.defineMetadata;
   Reflect.defineMetadata = (key, value) => found.set(key, value);
   try {
-    nestjs.RequireAccess('read', NIL)(class {}, 'route', { value() {} });
+    nestjs.RequireAccess('read', NIL, { logger: reasonLogger })(class {}, 'route', { value() {} });
   } finally {
     Reflect.defineMetadata = define;
   }
@@ -199,7 +207,7 @@ async function nestRequest(nestjs, session) {
   try {
     return (await guard.canActivate(context)) ? 'handler reached' : 'refused without an answer';
   } catch (error) {
-    return describeAnswer(error.getStatus(), error.getResponse());
+    return withReason(describeAnswer(error.getStatus(), error.getResponse()));
   }
 }
 
@@ -253,8 +261,8 @@ async function userCases(clients, main) {
 async function oidcCases(clients, node, middleware, main, api) {
   const redirectUri = 'https://app.example/callback';
   const situations = [
-    ['400 invalid_grant', 400, { error: 'invalid_grant', error_description: 'gone' }, 'OAuthProtocolError', /^401 .*invalid_grant: gone$/],
-    ['401 invalid_client', 401, { error: 'invalid_client', error_description: 'who' }, 'OAuthProtocolError', /^401 .*invalid_client: who$/],
+    ['400 invalid_grant', 400, { error: 'invalid_grant', error_description: 'gone' }, 'OAuthProtocolError', /^401 authentication_failed: invalid_grant$/],
+    ['401 invalid_client', 401, { error: 'invalid_client', error_description: 'who' }, 'OAuthProtocolError', /^401 authentication_failed: invalid_client$/],
     ['500', 500, { error: 'server_error' }, 'NetworkError', /^503 /],
   ];
   const cases = [];
