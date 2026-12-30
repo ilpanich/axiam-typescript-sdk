@@ -160,6 +160,7 @@ export class AxiamGuard implements CanActivate {
         requireAccessMeta.opts?.logger?.debug('axiam_sdk.authz', 'access denied', {
           action: requireAccessMeta.action,
           resourceId,
+          reason: outcome.reason,
         });
         throw new ForbiddenException({ error: 'authorization_denied', message: outcome.message });
       }

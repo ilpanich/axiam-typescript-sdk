@@ -11,6 +11,7 @@
 // that identity is absent, the caller (express.ts/fastify.ts) responds 401
 // without ever reaching this module.
 
+import { logText } from '../core/logText.js';
 import { AuthzError, NetworkError, type Sensitive } from '../core/index.js';
 import { entryClass } from '../core/entryClass.js';
 import { permissionsCover, type AxiamPermission } from '../core/guardPolicy.js';
@@ -222,6 +223,9 @@ export function authzUnavailableBody(message: string): ErrorBody {
   return { error: 'authz_unavailable', message };
 }
 
+/** The message of every 403 a `requireAccess` guard answers. */
+export const ACCESS_DENIED_MESSAGE = 'access denied';
+
 /** The outcome of an `evaluateAccess` call — one arm per §11.2.5's error-mapping table (the 401/400 arms are handled by callers before this is ever invoked). */
 export type CheckOutcome =
   | {
@@ -231,8 +235,13 @@ export type CheckOutcome =
   | {
       /** The check was evaluated and denied (`allowed: false` or a server 403) → HTTP 403. */
       kind: 'denied';
-      /** Denial message surfaced in the 403 body. */
+      /**
+       * The message of the 403 body: one fixed text for every refusal
+       * (§11.2 rule 9: the guard answers them identically).
+       */
       message: string;
+      /** Why the request was refused, for the application's log; never for the response. */
+      reason?: string;
       /**
        * The complete `WWW-Authenticate` value, when a {@link UmaChallenger} was
        * configured *and* minting succeeded (§20.3). Absent otherwise, including
@@ -286,7 +295,7 @@ export async function evaluateAccess(
   // §11.2 rule 13: with nobody to ask about, refuse without a call (no ticket either): an
   // empty `subjectId` must never reach the server.
   if (!subjectId) {
-    return { kind: 'denied', message: 'no authenticated user to check' };
+    return { kind: 'denied', message: ACCESS_DENIED_MESSAGE, reason: 'no authenticated user to check' };
   }
   if (permissions !== undefined && !permissionsCover(permissions, action, resourceId)) {
     return deny('the permission token does not cover this action', action, resourceId, challenger);
@@ -295,7 +304,7 @@ export async function evaluateAccess(
     const decision = await checker.checkAccess({ action, resourceId, scope, subjectId });
     if (!decision.allowed) {
       return deny(
-        decision.reason ?? 'access denied',
+        decision.reason === undefined ? undefined : logText(decision.reason),
         action,
         resourceId,
         challenger,
@@ -305,7 +314,7 @@ export async function evaluateAccess(
     return { kind: 'allowed' };
   } catch (err) {
     if (err instanceof AuthzError) {
-      return deny(err.message, action, resourceId, challenger);
+      return deny(logText(err.message), action, resourceId, challenger);
     }
     // Fail closed (§11.2.5): a transport failure and any unexpected one are
     // "couldn't decide", never a silent allow. `message` is what the caller of
@@ -313,7 +322,7 @@ export async function evaluateAccess(
     return {
       kind: 'unavailable',
       message: 'authorization service unavailable',
-      reason: err instanceof NetworkError ? err.message : 'unexpected failure',
+      reason: err instanceof NetworkError ? logText(err.message) : 'unexpected failure',
     };
   }
 }
@@ -326,13 +335,14 @@ export async function evaluateAccess(
  * 403 they would have got anyway.
  */
 async function deny(
-  message: string,
+  reason: string | undefined,
   action: string,
   resourceId: string,
   challenger?: UmaChallenger,
   reasonCode?: string,
 ): Promise<CheckOutcome> {
-  if (!challenger) return { kind: 'denied', message, reasonCode };
+  const message = ACCESS_DENIED_MESSAGE;
+  if (!challenger) return { kind: 'denied', message, reason, reasonCode };
   try {
     // §20.2: the UMA scope is the AXIAM *action*, which is what makes the ticket
     // ask for exactly the authority this check just refused — and what keeps a
@@ -341,6 +351,7 @@ async function deny(
     return {
       kind: 'denied',
       message,
+      reason,
       reasonCode,
       challenge: umaChallengeHeaderValue(challenger.realm, challenger.asUri, ticket.expose()),
     };
@@ -348,7 +359,7 @@ async function deny(
     // Deliberately swallowed; see UmaChallenger's "failure is not escalation".
     // Not logged either: the §11.2.8 logger never receives credentials, and the
     // failure reason from a Protection API call can contain a token echo.
-    return { kind: 'denied', message, reasonCode };
+    return { kind: 'denied', message, reason, reasonCode };
   }
 }
 

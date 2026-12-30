@@ -2,6 +2,7 @@
 // promise of an async handler, so a rejection there would hang the request:
 // every async handler below goes through `forwardErrors`.
 
+import { logText } from '../core/logText.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { AuthzError } from '../core/index.js';
 import { assertAudiencePolicy } from '../core/guardPolicy.js';
@@ -12,6 +13,7 @@ import {
   authzDeniedBody as authzDeniedBodyShared,
   authzUnavailableBody,
   evaluateAccess,
+  ACCESS_DENIED_MESSAGE,
   hasAnyRole,
   hasAnyScope,
   invalidRequestBody,
@@ -163,7 +165,8 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       if (err instanceof AuthzError) {
         // §28.5 rule 5: this 403 is not a `no_grant` scope denial, so it gains
         // no header.
-        res.status(403).json(authzDeniedBody(err.message));
+        session.logger?.debug('axiam_sdk.guard', 'access denied', { reason: logText(err.message) });
+        res.status(403).json(authzDeniedBody(ACCESS_DENIED_MESSAGE));
         return;
       }
       // §28.4: a credential was presented and rejected. Expired, not yet
@@ -174,7 +177,7 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       if (challenges) res.setHeader('WWW-Authenticate', challenges.invalidToken);
       // The reason is for the application's log, not for whoever sent the token.
       session.logger?.debug('axiam_sdk.guard', 'token refused', {
-        reason: err instanceof Error ? err.message : 'unknown',
+        reason: logText(err instanceof Error ? err.message : 'unknown'),
       });
       res.status(401).json(invalidTokenBody('invalid or expired token'));
     }
@@ -254,7 +257,11 @@ export function requireAccess(
       axiamUser.permissions,
     );
     if (outcome.kind === 'denied') {
-      opts?.logger?.debug('axiam_sdk.authz', 'access denied', { action, resourceId });
+      opts?.logger?.debug('axiam_sdk.authz', 'access denied', {
+        action,
+        resourceId,
+        reason: outcome.reason,
+      });
       // §20.3's UMA challenge wins where both apply: it is per-route opt-in and
       // carries a live ticket for the exact authority just refused, where
       // §28.5 rule 5's is the generic "ask for this scope" hint. Only one

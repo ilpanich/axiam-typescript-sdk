@@ -2,6 +2,7 @@
 // `preHandler` hook via a FastifyPluginAsync, mirroring express.ts's
 // verification flow through the same shared verifyCore.
 
+import { logText } from '../core/logText.js';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { AuthzError } from '../core/index.js';
 import { assertAudiencePolicy } from '../core/guardPolicy.js';
@@ -12,6 +13,7 @@ import {
   authzDeniedBody as authzDeniedBodyShared,
   authzUnavailableBody,
   evaluateAccess,
+  ACCESS_DENIED_MESSAGE,
   hasAnyRole,
   hasAnyScope,
   invalidRequestBody,
@@ -149,7 +151,8 @@ function buildAuthHook(session: VerifiableSession, operation: string): PreHandle
       if (err instanceof AuthzError) {
         // §28.5 rule 5: this 403 is not a `no_grant` scope denial, so it gains
         // no header.
-        await reply.code(403).send(authzDeniedBody(err.message));
+        session.logger?.debug('axiam_sdk.guard', 'access denied', { reason: logText(err.message) });
+        await reply.code(403).send(authzDeniedBody(ACCESS_DENIED_MESSAGE));
         return;
       }
       // §28.4: a credential was presented and rejected. Expired, not yet
@@ -160,7 +163,7 @@ function buildAuthHook(session: VerifiableSession, operation: string): PreHandle
       if (challenges) void reply.header('WWW-Authenticate', challenges.invalidToken);
       // The reason is for the application's log, not for whoever sent the token.
       session.logger?.debug('axiam_sdk.guard', 'token refused', {
-        reason: err instanceof Error ? err.message : 'unknown',
+        reason: logText(err instanceof Error ? err.message : 'unknown'),
       });
       await reply.code(401).send(invalidTokenBody('invalid or expired token'));
     }
@@ -259,7 +262,11 @@ export function requireAccessHook(
       axiamUser.permissions,
     );
     if (outcome.kind === 'denied') {
-      opts?.logger?.debug('axiam_sdk.authz', 'access denied', { action, resourceId });
+      opts?.logger?.debug('axiam_sdk.authz', 'access denied', {
+        action,
+        resourceId,
+        reason: outcome.reason,
+      });
       // §20.3's UMA challenge wins where both apply — see `requireAccess` for
       // why. Only one `WWW-Authenticate` value is emitted either way.
       const challenge = outcome.challenge ?? challengeFor403(challenges, outcome.reasonCode);

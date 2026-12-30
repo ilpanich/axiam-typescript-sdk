@@ -52,7 +52,9 @@ an older server.
   A `503` `authz_unavailable` says `authorization service unavailable` (the transport's error goes to
   the helper's `logger`); a guard that finds itself misconfigured at a request answers `500`
   `internal_error`; the login callback's `401` says an RFC 6749 `error` code or
-  `the sign-in failed` (the rest goes to its `logger`).
+  `the sign-in failed` (the rest goes to its `logger`). Every `403` of `requireAccess` says
+  `access denied`, for a denial and for a server `403` alike; the decision's reason goes to the
+  helper's `logger`, control characters escaped.
 - **Manifest.** `apply` cannot be cancelled. Still, `close()`, a sign-out or another sign-in while it
   runs ends a role rebind between its two calls: await `apply` first.
 - **Organizations.** A deployment operator's `organizations.list` now returns every organization:
@@ -3465,6 +3467,8 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
   - A changed `inherit` on one scope is `unassign` then `assign`; a failed re-assign restores the
     previous binding and reports both outcomes as a `'rebind-failed'` step.
     If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role that carries a `deny` grant widens access meanwhile.
+    The same holds when the unassign succeeds and both the assign and the restore fail. After such a
+    failure, run `plan` and look before running `apply` again.
   - A new assignment carries the `tenant_scope` the subject's other assignments of that role share.
     When they differ, `plan` throws `ValidationError`: make that one with `roles.assignTo*`. A role
     the subject does not hold yet is assigned without one, which in an organization's scope reaches

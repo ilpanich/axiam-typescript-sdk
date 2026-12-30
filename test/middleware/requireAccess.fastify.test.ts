@@ -179,7 +179,7 @@ describe('requireAccessHook (Fastify)', () => {
     const response = await app.inject({ method: 'GET', url: '/protected' });
 
     expect(response.statusCode).toBe(403);
-    expect(response.json()).toEqual(expect.objectContaining({ error: 'authorization_denied', message: 'nope' }));
+    expect(response.json()).toEqual({ error: 'authorization_denied', message: 'access denied' });
     await app.close();
   });
 
@@ -194,6 +194,7 @@ describe('requireAccessHook (Fastify)', () => {
     const response = await app.inject({ method: 'GET', url: '/protected' });
 
     expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'authorization_denied', message: 'access denied' });
     await app.close();
   });
 
@@ -248,7 +249,7 @@ describe('requireAccessHook (Fastify)', () => {
     expect(logger.debug).toHaveBeenCalledWith(
       'axiam_sdk.authz',
       'access denied',
-      expect.objectContaining({ action: 'delete', resourceId: 'doc-1' }),
+      expect.objectContaining({ action: 'delete', resourceId: 'doc-1', reason: 'nope' }),
     );
     await app.close();
   });

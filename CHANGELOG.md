@@ -41,6 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Upgrade note:** the OIDC login callback's `401` says the RFC 6749 `error` code, or
   `the sign-in failed`; no `error_description` and no exchange error. Both go to the glue's `logger`.
 
+- **Upgrade note:** the `403` `authorization_denied` body of `requireAccess`, `requireAccessHook`
+  and the NestJS `@RequireAccess` guard says `access denied`, never the decision's `reason` or the
+  server's error message; an AuthzError `403` of the middleware itself says the same. Read the
+  reason from the helper's `logger` (`context.reason`). `CheckOutcome.message` is that fixed text
+  and the new `CheckOutcome.reason` carries the reason.
+- Text from outside (callback `error` and `error_description`, decision reasons, error messages)
+  reaches the guards' and the login glue's `logger` with control characters escaped.
+
 ### Fixed (contract 1.76)
 
 - `setDirectoryConfigFrom` did not carry `link_deletion_grace_days`, so writing back what was read

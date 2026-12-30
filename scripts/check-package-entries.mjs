@@ -97,8 +97,8 @@ async function guardCases(clients, { middleware, nestjs }, main) {
     fastify: (session) => fastifyRequest(middleware, session),
     nestjs: (session) => nestRequest(nestjs, session),
   };
-  const denied = (message) => `403 authorization_denied: ${message}`;
   // Contract 1.76: the body says a fixed text; the reason goes to the helper's logger.
+  const denied = (reason) => `403 authorization_denied: access denied, logged: ${reason}`;
   const unavailable = (reason) => `503 authz_unavailable: authorization service unavailable, logged: ${reason}`;
   const situations = [
     ['allowed', 200, { allowed: true }, () => 'handler reached'],
@@ -183,8 +183,8 @@ async function fastifyRequest(middleware, session) {
 let loggedReason;
 const reasonLogger = { debug: (_event, _message, context) => (loggedReason = context?.reason) };
 
-/** `answer`, with the logged reason appended to a 503. */
-const withReason = (answer) => (answer.startsWith('503 ') ? `${answer}, logged: ${loggedReason}` : answer);
+/** `answer`, with the logged reason appended to a 403 or a 503. */
+const withReason = (answer) => (/^(403|503) /.test(answer) ? `${answer}, logged: ${loggedReason}` : answer);
 
 async function nestRequest(nestjs, session) {
   // One key of the decorator's metadata, read back the way Nest's Reflector does.

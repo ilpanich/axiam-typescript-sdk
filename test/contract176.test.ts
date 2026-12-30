@@ -11,6 +11,7 @@ import { NetworkError } from '../src/core/errors.js';
 import { axiamMiddleware, requireAccess } from '../src/middleware/express.js';
 import { axiamPlugin } from '../src/middleware/fastify.js';
 import { authenticateRequest, type VerifiableSession } from '../src/middleware/verifyCore.js';
+import { completeOidcLogin } from '../src/middleware/oidcLoginCore.js';
 import { setDirectoryConfigFrom } from '../src/management/checks.js';
 import type { DirectoryConfig } from '../src/management/models.js';
 import { createVerifier, JWKS_PATH } from '../src/node/jwks.js';
@@ -315,5 +316,50 @@ describe('§12.4 rule 2 and §10: guards', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('JSON Web Key Set could not be fetched'));
     expect(JSON.stringify(warn.mock.calls)).not.toContain(tokens[0]);
     expect(debug).toHaveBeenCalled();
+  });
+});
+
+describe('§12.8 rule 6: what a failed callback says', () => {
+  // eslint-disable-next-line no-control-regex
+  const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+
+  it('repeats neither an unknown error nor its description, and logs both escaped', async () => {
+    const text = `call ${Date.now()}\r\nforged line`;
+    const logged: string[] = [];
+    const outcome = await completeOidcLogin(
+      {
+        redirectUri: 'https://app.example.test/cb',
+        logger: { debug: (_e: string, _m: string, context?: object) => logged.push(...Object.values(context ?? {}).map(String)) },
+      } as unknown as Parameters<typeof completeOidcLogin>[0],
+      { error: 'x\nforged', error_description: text },
+    );
+
+    expect(outcome).toMatchObject({ kind: 'error', status: 401, body: { error: 'authentication_failed' } });
+    const body = JSON.stringify((outcome as { body: object }).body);
+    expect(body).toContain('the sign-in failed');
+    expect(body).not.toContain('forged');
+    expect(logged).toHaveLength(2);
+    for (const value of logged) expect(value).not.toMatch(CONTROL);
+    expect(logged.join(' ')).toContain('forged line');
+  });
+
+  it('logs a server refusal of a guard without its control characters', async () => {
+    const debug = vi.fn();
+    const handler = requireAccess(
+      {
+        authzClient: { checkAccess: () => Promise.resolve({ allowed: false, reason: 'no\r\nforged' }) },
+      } as unknown as Parameters<typeof requireAccess>[0],
+      'read',
+      'doc-1',
+      { logger: { debug } },
+    );
+    const res = { status: () => res, json: vi.fn(), setHeader: () => undefined };
+
+    await handler({ axiamUser: { userId: 'u', roles: [], scopes: [] }, params: {}, headers: {} } as never, res as never, vi.fn());
+
+    expect(res.json).toHaveBeenCalledWith({ error: 'authorization_denied', message: 'access denied' });
+    const context = debug.mock.calls.at(-1)?.[2] as { reason: string };
+    expect(context.reason).not.toMatch(CONTROL);
+    expect(context.reason).toContain('forged');
   });
 });

@@ -170,7 +170,7 @@ describe('requireAccess (Express)', () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(403);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ error: 'authorization_denied', message: 'not enough privilege' }),
+      { error: 'authorization_denied', message: 'access denied' },
     );
   });
 
@@ -186,7 +186,8 @@ describe('requireAccess (Express)', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'authorization_denied' }));
+    // §11.2 rule 9: both refusals are answered identically; the server's words stay out.
+    expect(res.json).toHaveBeenCalledWith({ error: 'authorization_denied', message: 'access denied' });
   });
 
   it('unresolvable resource (missing route param) -> 400 invalid_request, never a silent allow', async () => {
@@ -279,7 +280,7 @@ describe('requireAccess (Express)', () => {
     expect(logger.debug).toHaveBeenCalledWith(
       'axiam_sdk.authz',
       'access denied',
-      expect.objectContaining({ action: 'delete', resourceId: 'doc-1' }),
+      expect.objectContaining({ action: 'delete', resourceId: 'doc-1', reason: 'nope' }),
     );
   });
 });
