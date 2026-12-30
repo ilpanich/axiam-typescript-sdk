@@ -264,7 +264,7 @@ export function requireAccessHook(
     if (outcome.kind === 'denied') {
       opts?.logger?.debug('axiam_sdk.authz', 'access denied', {
         action,
-        resourceId,
+        resourceId: logText(resourceId),
         reason: outcome.reason,
       });
       // §20.3's UMA challenge wins where both apply — see `requireAccess` for
@@ -282,7 +282,7 @@ export function requireAccessHook(
     if (outcome.kind === 'unavailable') {
       opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', {
         action,
-        resourceId,
+        resourceId: logText(resourceId),
         reason: outcome.reason,
       });
       await reply.code(503).send(authzUnavailableBody(outcome.message));

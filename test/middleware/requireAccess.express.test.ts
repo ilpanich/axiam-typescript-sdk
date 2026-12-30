@@ -343,4 +343,24 @@ describe('requireRole (Express)', () => {
     expect(next).toHaveBeenCalledOnce();
     expect(res.status).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['denied', { status: 200, body: { allowed: false, reason: 'no' } }],
+    ['unavailable', { status: 500, body: {} }],
+  ])('writes a %s resource id to the log as one line', async (_what, answer) => {
+    mockCheck(() => answer);
+    const debug = vi.fn();
+    const session = sessionWith(client());
+    const handler = requireAccess(session, 'read', () => 'a\nforged line', {
+      logger: { debug } as never,
+    });
+
+    await handler(fakeReq({ axiamUser: AXIAM_USER }), fakeRes(), vi.fn());
+
+    expect(debug).toHaveBeenCalledWith(
+      'axiam_sdk.authz',
+      expect.any(String),
+      expect.objectContaining({ resourceId: 'a\\u000aforged line' }),
+    );
+  });
 });

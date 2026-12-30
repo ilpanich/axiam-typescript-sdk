@@ -312,3 +312,31 @@ describe('requireRoleHook (Fastify)', () => {
     await app.close();
   });
 });
+
+describe('requireAccessHook (Fastify) logging', () => {
+  it.each([
+    ['denied', { status: 200, body: { allowed: false, reason: 'no' } }],
+    ['unavailable', { status: 500, body: {} }],
+  ])('writes a %s resource id to the log as one line', async (_what, answer) => {
+    mockCheck(() => answer);
+    const debug = vi.fn();
+    const app = Fastify();
+    withAxiamUser(app);
+    const session = sessionWith(client());
+    app.get(
+      '/protected',
+      { preHandler: requireAccessHook(session, 'read', () => 'a\nforged line', { logger: { debug } as never }) },
+      async () => ({ ok: true }),
+    );
+    await app.ready();
+
+    await app.inject({ method: 'GET', url: '/protected' });
+
+    expect(debug).toHaveBeenCalledWith(
+      'axiam_sdk.authz',
+      expect.any(String),
+      expect.objectContaining({ resourceId: 'a\\u000aforged line' }),
+    );
+    await app.close();
+  });
+});

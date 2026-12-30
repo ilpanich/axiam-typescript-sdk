@@ -144,6 +144,7 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       }
     }
 
+    let identity: Awaited<ReturnType<typeof authenticateRequest>>;
     try {
       // §10.1 rule 9: the one piece of transport evidence this middleware can
       // gather on its own — the peer certificate the TLS layer verified for
@@ -152,9 +153,7 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       // carries no certificate, which is exactly "no evidence" and refuses a
       // cnf-bound token rather than accepting one (see verifyCore.ts).
       const proofs = await certificateProofFromSocket(req.socket);
-      const identity = await authenticateRequest(session, credential.token, proofs);
-      (req as AxiamRequest).axiamUser = identity;
-      next();
+      identity = await authenticateRequest(session, credential.token, proofs);
     } catch (err) {
       // A guard reconfigured after it was built: a server error, never a 401.
       if (err instanceof ValidationError) {
@@ -180,7 +179,11 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
         reason: logText(err instanceof Error ? err.message : 'unknown'),
       });
       res.status(401).json(invalidTokenBody('invalid or expired token'));
+      return;
     }
+    // Outside the `try`: what the application throws is its own error, not a refused token.
+    (req as AxiamRequest).axiamUser = identity;
+    next();
   });
 }
 
@@ -259,7 +262,7 @@ export function requireAccess(
     if (outcome.kind === 'denied') {
       opts?.logger?.debug('axiam_sdk.authz', 'access denied', {
         action,
-        resourceId,
+        resourceId: logText(resourceId),
         reason: outcome.reason,
       });
       // §20.3's UMA challenge wins where both apply: it is per-route opt-in and
@@ -281,7 +284,7 @@ export function requireAccess(
     if (outcome.kind === 'unavailable') {
       opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', {
         action,
-        resourceId,
+        resourceId: logText(resourceId),
         reason: outcome.reason,
       });
       res.status(503).json(authzUnavailableBody(outcome.message));
