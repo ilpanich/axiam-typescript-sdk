@@ -1034,6 +1034,9 @@ await consume(
 // `routingKey`, `tenantId` and `reason` (`malformed` | `unsigned` | `signature` | `key_version` |
 // `stale` | `replay`) — never a signature, a nonce, a key or the body. To consume both event types,
 // run two consumers, each typed.
+// A correctly signed message whose `tenant_id` is not `tenantId`, compared as UUIDs, is discarded as
+// `malformed`: every holder of the tenant's subkey can sign, so the signature alone does not show which
+// tenant a message is for. A `tenantId` that is not a UUID is refused when the consumer starts.
 ```
 
 #### Authorization over AMQP — `AuthzRequester` (contract 1.68, §8)

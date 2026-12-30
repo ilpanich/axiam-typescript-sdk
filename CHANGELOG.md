@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
   The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+### Fixed: the AMQP event consumer refuses a body of another tenant (contract 1.76)
+
+- A correctly signed message whose `tenant_id` is not the consumer's `tenantId`, compared as UUIDs,
+  is nacked without requeue as `malformed`; the handler does not run and the nonce is not recorded
+  (CONTRACT.md §8).
+- **Upgrade note:** `consume()` and `verifyAndDispatch()` now throw a `TypeError` for a `tenantId`
+  that is not a UUID (a tenant slug, for example), before any delivery is read.
+
 ### Fixed: gRPC clients use the client's CA and client certificate
 
 - `AuthzGrpcClient`, `UserInfoGrpcClient` and `TokenGrpcClient` did not take `customCa`, `clientCert`

@@ -65,7 +65,7 @@ async function run(content: Buffer) {
   const channel = new Channel();
   const handler = vi.fn(async (_event: Record<string, unknown>) => {});
   await verifyAndDispatch(channel, message(content), KEY, handler, {
-    tenantId: '99999999-9999-9999-9999-999999999999',
+    tenantId: '11111111-1111-1111-1111-111111111111',
     eventType: 'AuditEventMessage',
     nonceStore: new InMemoryNonceStore(),
   });

@@ -24,7 +24,7 @@ const { signPayload } = await import('../../src/amqp/hmac.js');
 const { Sensitive } = await import('../../src/core/index.js');
 
 const SIGNING_KEY = Buffer.from('consume-test-key', 'utf8');
-const OPTS = { tenantId: '99999999-9999-9999-9999-999999999999', eventType: 'AuthzRequest' } as const;
+const OPTS = { tenantId: '11111111-1111-1111-1111-111111111111', eventType: 'AuthzRequest' } as const;
 
 // Shape-only PEM fixtures for the §8b tests below. Nothing here is parsed by a
 // TLS stack — amqplib is mocked — so these only need to satisfy the SDK's own

@@ -25,7 +25,10 @@ const vectors = JSON.parse(readFileSync(new URL('../../testdata/v2_reference_vec
   audit_event: Vector;
 };
 const SUBKEY = Buffer.from(vectors.hkdf.derived_subkey_hex, 'hex');
-const CONFIGURED_TENANT = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+// The tenant the signed bodies name: a consumer accepts no other (contract 1.76).
+const CONFIGURED_TENANT = vectors.tenant_id;
+// A consumer of another tenant, for the refusals that come before the body's tenant is read.
+const OTHER_TENANT = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -131,13 +134,13 @@ describe('D-8 the discard event', () => {
       ['signature', flipLastHexDigit(vectors.authz_request.wire_json), 'signature'],
     ];
     for (const [, body, reason] of cases) {
-      const { events, run } = setup('AuthzRequest');
+      const { events, run } = setup('AuthzRequest', { tenantId: OTHER_TENANT });
       await run(body);
       expect(events).toHaveLength(1);
       expect(events[0].event).toBe('axiam_sdk.security');
       const ctx = events[0].context;
       expect(Object.keys(ctx).sort()).toEqual(['exchange', 'reason', 'routingKey', 'tenantId', 'timestamp']);
-      expect(ctx).toMatchObject({ exchange: 'axiam.events', routingKey: 'axiam.audit.events', tenantId: CONFIGURED_TENANT, reason });
+      expect(ctx).toMatchObject({ exchange: 'axiam.events', routingKey: 'axiam.audit.events', tenantId: OTHER_TENANT, reason });
       expect(ctx.timestamp).toBe('2026-07-10T12:00:30.000Z');
       const dump = JSON.stringify(events);
       expect(dump).not.toContain(vectors.authz_request.hmac_signature_hex);
