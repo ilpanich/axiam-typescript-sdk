@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed (contract 1.76)
 
+- `manifest.plan` and `manifest.apply` of one client wait for each other. Before, two runs at once
+  could read between another's unassign and assign and lose the binding's `tenant_scope`
+  (CONTRACT.md §27.6.1).
+
 - `setDirectoryConfigFrom` did not carry `link_deletion_grace_days`, so writing back what was read
   would have reset the grace period.
 ### Fixed: the AMQP event consumer refuses a body of another tenant (contract 1.76)

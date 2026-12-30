@@ -3469,6 +3469,8 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
     If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role that carries a `deny` grant widens access meanwhile.
     The same holds when the unassign succeeds and both the assign and the restore fail. After such a
     failure, run `plan` and look before running `apply` again.
+  - `plan` and `apply` of one client wait for each other, so a run never reads between another's
+    unassign and assign. Another client or process is not waited for.
   - A new assignment carries the `tenant_scope` the subject's other assignments of that role share.
     When they differ, `plan` throws `ValidationError`: make that one with `roles.assignTo*`. A role
     the subject does not hold yet is assigned without one, which in an organization's scope reaches

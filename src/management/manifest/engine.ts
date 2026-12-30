@@ -183,6 +183,21 @@ interface Snapshot {
   };
 }
 
+/** The last `plan` or `apply` of each session: every handle of one client shares its session. */
+const lastRun = new WeakMap<object, Promise<unknown>>();
+
+/**
+ * `run`, after every earlier run of `session` has ended, however it ended
+ * (CONTRACT.md §27.6.1, "Two runs on one client"): a run that reads between
+ * another's unassign and assign plans a `Create` that loses the binding's
+ * `tenant_scope`.
+ */
+function inTurn<T>(session: object, run: () => Promise<T>): Promise<T> {
+  const turn = (lastRun.get(session) ?? Promise.resolve()).then(run, run);
+  lastRun.set(session, turn);
+  return turn;
+}
+
 /** The declarative-management handle, reached as `client.manifest`. */
 export class ManifestApi {
   readonly #client: AxiamClient;
@@ -192,9 +207,14 @@ export class ManifestApi {
     this.#client = client;
   }
 
-  /** What reconciling `manifest` would do. **Issues no writes.** */
+  /**
+   * What reconciling `manifest` would do. **Issues no writes.** Waits for a
+   * running `plan` or `apply` of the same client first.
+   */
   async plan(manifest: ManagementManifest): Promise<ManagementPlan> {
-    return new ManifestApi(this.#client.pinned()).#plan(manifest);
+    // Pinned now, not after the wait: a sign-in in between refuses this run.
+    const handle = new ManifestApi(this.#client.pinned());
+    return inTurn(this.#client.session, () => handle.#plan(manifest));
   }
 
   async #plan(manifest: ManagementManifest): Promise<ManagementPlan> {
@@ -207,10 +227,12 @@ export class ManifestApi {
    * Reconcile `manifest`, stopping at the first failure.
    *
    * Re-running after fixing the cause is the recovery path, and is safe:
-   * applying twice converges (§27.6 rule 6).
+   * applying twice converges (§27.6 rule 6). Waits for a running `plan` or
+   * `apply` of the same client first; another client or process is not waited for.
    */
   async apply(manifest: ManagementManifest): Promise<ApplyReport> {
-    return new ManifestApi(this.#client.pinned()).#apply(manifest);
+    const handle = new ManifestApi(this.#client.pinned());
+    return inTurn(this.#client.session, () => handle.#apply(manifest));
   }
 
   async #apply(manifest: ManagementManifest): Promise<ApplyReport> {
