@@ -20,12 +20,39 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-This SDK conforms to **contract 1.75**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
+This SDK conforms to **contract 1.76** ([what it adds](#contract-176--axiam-190)): CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
 §20, §21, §22, §23, §24, §25, §26, §27 (with §27.6.2), §28, §28.12, §29, §30, §31, §32, §33, §36, §37 and §38
 (rows 1, 2 and 3), with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
+
+### Contract 1.76 — AXIAM 1.9.0
+
+§34.20's normative clauses that name this SDK are implemented. §27 is now 216 operations in 30
+namespaces, 13 of them `replace` writes. **The `emailTemplates` namespace and
+`privacy.getOidcConsentClient` need AXIAM 1.9.0 or later**; everything else keeps working against
+an older server.
+
+- **Email templates.** `client.emailTemplates`: `list`, `get`, `set` and `delete`, each `…Org` and
+  `…Tenant`. `set…` replaces all three texts. An unknown `kind` or `source` is kept as sent.
+- **Consent screen.** `privacy.getOidcConsentClient(clientId, redirectUri?)`.
+- **Optional members.** `ServiceAccountResponse.tokens_valid_after`,
+  `AccountLockReport.address_history` (empty when absent; `console.log` and `util.inspect` show no
+  address of a report), `link_deletion_grace_days` on the directory models
+  (`setDirectoryConfigFrom` carries it), and `algorithm` on `MfaMethodResponse`,
+  `ComplianceReportEntry` and `WebauthnCredential`.
+- **Rotating your own secret.** `serviceAccounts.rotateSecret` of the account whose token the
+  client holds (adopted client credentials or a device token) drops that token: sign in again.
+- **Path parameters** are one percent-encoded segment each; `''`, `'.'` and `'..'` are refused
+  with a `NetworkError` before anything is sent.
+- **Guards.** The `401` of a refused token from the Express middleware and the Fastify plugin says
+  `invalid or expired token` and nothing about why. The reason goes to the optional
+  `VerifiableSession.logger`; a failed JWKS fetch is a `console.warn`. Neither carries the token.
+- **Manifest.** `apply` cannot be cancelled. Still, `close()`, a sign-out or another sign-in while it
+  runs ends a role rebind between its two calls: await `apply` first.
+- **Organizations.** A deployment operator's `organizations.list` now returns every organization:
+  match on id or slug, never take the first item.
 
 ### Contract 1.75 — second round of the audit (§34.19, §27.17)
 
@@ -473,7 +500,7 @@ browser bundle pulls in no Node-only code. §12.2 forbids splitting them across 
 the four operations contract 1.38 adds are on `OidcClient` too, with the nine that preceded
 them, even though three of them need no Node-only code at all.
 
-§27 is implemented **in full**, both halves: the 207-operation imperative surface *and*
+§27 is implemented **in full**, both halves: the 216-operation imperative surface *and*
 the §27.6 declarative manifest with its §27.7 `defineManifest` and decorator forms. The
 contract asks an SDK that ships only one half to say which; this one ships both.
 

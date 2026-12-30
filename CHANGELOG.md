@@ -11,7 +11,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
-  The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+
+### Added: contract 1.76 (AXIAM 1.9.0)
+
+- Re-vendored `CONTRACT.md` (1.76), `openapi.json`, `management-registry.json` and
+  `proto/axiam/v1/reactor.proto`; the §27 layer is regenerated (216 operations in 30 namespaces).
+- The `emailTemplates` namespace (eight operations) and `privacy.getOidcConsentClient`. They need
+  AXIAM 1.9.0 or later.
+- Optional members `tokens_valid_after`, `address_history` (read as `[]` when absent),
+  `link_deletion_grace_days` and `algorithm`, the last also on `WebauthnCredential`.
+- `VerifiableSession.logger`, optional: why a guard refused a token.
+
+### Changed (contract 1.76)
+
+- A string path parameter is exactly one path segment: `''`, `'.'` and `'..'` are a `NetworkError`
+  and nothing is sent. This covers the UMA resource-set, federation-link and SSF poll routes too.
+- `serviceAccounts.rotateSecret` of the account whose token the client holds drops that token.
+- `console.log` / `util.inspect` of an `AccountLockReport` show no email address.
+- **Upgrade note:** the `401` body of the Express middleware and the Fastify plugin for a refused
+  token is now `{"error":"authentication_failed","message":"invalid or expired token"}`, whatever
+  the reason (an expired token, a wrong audience, keys that could not be fetched). An application
+  that read the reason from the body reads it from `VerifiableSession.logger`.
+
+### Fixed (contract 1.76)
+
+- `setDirectoryConfigFrom` did not carry `link_deletion_grace_days`, so writing back what was read
+  would have reset the grace period.
 ### Fixed: the AMQP event consumer refuses a body of another tenant (contract 1.76)
 
 - A correctly signed message whose `tenant_id` is not the consumer's `tenantId`, compared as UUIDs,
