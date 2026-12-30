@@ -1274,6 +1274,9 @@ function emitNamespace(namespace, nsdef, secrets) {
   imports.push(`import { ${requestValues.join(', ')} } from '../request.js';`);
   imports.push("import type { NamespaceScope } from '../scope.js';");
   if (/\bchecks\./.test(rendered)) imports.push("import * as checks from '../checks.js';");
+  if (/pathSegment\(/.test(rendered)) {
+    imports.push("import { pathSegment } from '../../core/url.js';");
+  }
   if (/resolveOrg|resolveTenant/.test(rendered)) {
     imports.push("import { resolveOrg, resolveTenant } from '../scope.js';");
   }
@@ -1369,6 +1372,11 @@ function emitFilters(namespace, nsdef) {
   return out.join('\n');
 }
 
+/** A path parameter in the route template: exactly one segment (see `pathSegment`). */
+function pathArgument(local, name, canonical) {
+  return `\${pathSegment(${local}, '${name}', '${canonical}')}`;
+}
+
 function emitOperation(namespace, opname, op, secrets) {
   const canonical = `${namespace}.${opname}`;
   const implicit = implicitParams(namespace, op);
@@ -1384,10 +1392,10 @@ function emitOperation(namespace, opname, op, secrets) {
       prelude.push(
         `    const ${local} = ${fn}(this.#client, this.#scope, ${JSON.stringify(canonical)});`,
       );
-      route = route.replace(`{${p.name}}`, `\${${local}}`);
+      route = route.replace(`{${p.name}}`, pathArgument(local, p.name, canonical));
     } else {
       args.push(`${camel(p.name)}: string`);
-      route = route.replace(`{${p.name}}`, `\${encodeURIComponent(${camel(p.name)})}`);
+      route = route.replace(`{${p.name}}`, pathArgument(camel(p.name), p.name, canonical));
     }
   }
 

@@ -15,6 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -77,7 +78,7 @@ export class OrganizationsApi {
       operation: 'organizations.get',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}',
-      path: `/api/v1/organizations/${orgId}`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'organizations.get')}`,
     });
     return wire;
   }
@@ -94,7 +95,7 @@ export class OrganizationsApi {
       operation: 'organizations.update',
       method: 'PUT',
       pathTemplate: '/api/v1/organizations/{org_id}',
-      path: `/api/v1/organizations/${orgId}`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'organizations.update')}`,
       body: body,
     });
     return wire;

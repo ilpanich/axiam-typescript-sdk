@@ -13,6 +13,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 
 /**
  * The `privacy` namespace handle.
@@ -63,7 +64,7 @@ export class PrivacyApi {
       operation: 'privacy.download_export',
       method: 'GET',
       pathTemplate: '/api/v1/account/export/{token}',
-      path: `/api/v1/account/export/${encodeURIComponent(token)}`,
+      path: `/api/v1/account/export/${pathSegment(token, 'token', 'privacy.download_export')}`,
     });
   }
 
@@ -153,7 +154,7 @@ export class PrivacyApi {
       operation: 'privacy.withdraw_scope_consent',
       method: 'DELETE',
       pathTemplate: '/api/v1/account/consents/oidc-scopes/{client_id}',
-      path: `/api/v1/account/consents/oidc-scopes/${encodeURIComponent(clientId)}`,
+      path: `/api/v1/account/consents/oidc-scopes/${pathSegment(clientId, 'client_id', 'privacy.withdraw_scope_consent')}`,
     });
   }
 

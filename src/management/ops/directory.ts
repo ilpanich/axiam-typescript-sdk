@@ -15,6 +15,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -54,7 +55,7 @@ export class DirectoryApi {
       operation: 'directory.get',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory',
-      path: `/api/v1/tenants/${tenantId}/directory`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.get')}/directory`,
     });
     return models.scrubDirectoryConfig(wire);
   }
@@ -90,7 +91,7 @@ export class DirectoryApi {
       operation: 'directory.set',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory',
-      path: `/api/v1/tenants/${tenantId}/directory`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.set')}/directory`,
       body: models.setDirectoryConfigToWire(body),
     });
     return models.scrubDirectoryConfig(wire);
@@ -119,7 +120,7 @@ export class DirectoryApi {
       operation: 'directory.update',
       method: 'PATCH',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory',
-      path: `/api/v1/tenants/${tenantId}/directory`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.update')}/directory`,
       body: models.updateDirectoryConfigToWire(body),
     });
     return models.scrubDirectoryConfig(wire);
@@ -144,7 +145,7 @@ export class DirectoryApi {
       operation: 'directory.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory',
-      path: `/api/v1/tenants/${tenantId}/directory`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.delete')}/directory`,
     });
   }
 
@@ -167,7 +168,7 @@ export class DirectoryApi {
       operation: 'directory.link_account',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory/links',
-      path: `/api/v1/tenants/${tenantId}/directory/links`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.link_account')}/directory/links`,
       body: body,
     });
     return models.scrubDirectoryLinkResult(wire);
@@ -180,7 +181,7 @@ export class DirectoryApi {
       operation: 'directory.get_sync_status',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory/sync-status',
-      path: `/api/v1/tenants/${tenantId}/directory/sync-status`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.get_sync_status')}/directory/sync-status`,
     });
     return models.scrubDirectorySyncStatus(wire);
   }

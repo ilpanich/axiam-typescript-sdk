@@ -13,6 +13,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -50,7 +51,7 @@ export class WebauthnPolicyApi {
       operation: 'webauthn_policy.get',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/webauthn/attestation-policy',
-      path: `/api/v1/tenants/${tenantId}/webauthn/attestation-policy`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'webauthn_policy.get')}/webauthn/attestation-policy`,
     });
     return wire;
   }
@@ -73,7 +74,7 @@ export class WebauthnPolicyApi {
       operation: 'webauthn_policy.set',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/webauthn/attestation-policy',
-      path: `/api/v1/tenants/${tenantId}/webauthn/attestation-policy`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'webauthn_policy.set')}/webauthn/attestation-policy`,
       body: body,
     });
     return wire;
@@ -86,7 +87,7 @@ export class WebauthnPolicyApi {
       operation: 'webauthn_policy.compliance_report',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/webauthn/compliance-report',
-      path: `/api/v1/tenants/${tenantId}/webauthn/compliance-report`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'webauthn_policy.compliance_report')}/webauthn/compliance-report`,
     });
     return wire;
   }

@@ -25,7 +25,7 @@ import type { AxiosResponse } from 'axios';
 import { entryClass } from '../core/entryClass.js';
 import { hasValidTimeClaims } from '../core/guardPolicy.js';
 import { AuthError, AxiamError, mapHttpStatusToError, NetworkError } from '../core/index.js';
-import { trimTrailingSlashes } from '../core/url.js';
+import { pathSegment, trimTrailingSlashes } from '../core/url.js';
 import type { SsfUnjudgedCategory } from '../core/telemetry.js';
 import type { Sensitive } from '../core/index.js';
 import { ConflictError, NotFoundError, ValidationError, parseFieldErrors } from '../management/errors.js';
@@ -502,7 +502,7 @@ export class SsfReceiver {
       );
     }
     const base = new URL(this.#client.session.baseUrl);
-    base.pathname = `${trimTrailingSlashes(base.pathname)}/ssf/v1/poll/${encodeURIComponent(streamId)}`;
+    base.pathname = `${trimTrailingSlashes(base.pathname)}/ssf/v1/poll/${pathSegment(streamId, 'streamId', operation)}`;
     base.search = '';
     base.hash = '';
     const body: Record<string, unknown> = {};
