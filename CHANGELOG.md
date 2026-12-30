@@ -63,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Upgrade note:** a gRPC client built without these options on a session that has them now presents
   the session's certificate to its `baseUrl`, and also trusts the session's `customCa`.
 
+### Documentation
+
+- README and examples: AXIAM (1.9.0) asks the person before it signs them out without a valid `id_token_hint` for the current session.
+
 ## [1.8.0] - 2026-12-28
 
 ### Fixed: gRPC calls speak protobuf

@@ -47,7 +47,12 @@ console.log(`Redirect the user agent to:\n  ${url}`);
 // registered `post_logout_redirect_uris` — a separate list from
 // `redirect_uris`. The SDK does not pre-check it against a local copy (§12.7.2
 // rule 3): that copy would drift and would reject a URI an operator had just
-// registered. If it does not match, AXIAM still logs the user out.
+// registered. If it does not match, then with a valid hint AXIAM still logs the
+// user out.
+//
+// Without a valid id_token_hint for the browser's current session, AXIAM (1.9.0) asks
+// the person 'Do you want to sign out?'. They may stay signed in, so your
+// post_logout_redirect_uri is not certain to be called.
 
 // ---------------------------------------------------------------------------
 // Half 2: AXIAM tells YOU a session ended.
