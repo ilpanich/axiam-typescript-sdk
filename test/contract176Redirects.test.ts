@@ -8,6 +8,7 @@ import { inspect } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { assertAmqpsUrl } from '../src/amqp/transport.js';
 import { NetworkError } from '../src/core/errors.js';
+import { mayFollow, refuseForeignRedirect } from '../src/core/redirectPolicy.js';
 import { Sensitive } from '../src/core/sensitive.js';
 import { createOidcClient } from '../src/node/oidc.js';
 import { RevocationFeed } from '../src/node/revocationFeed.js';
@@ -112,5 +113,74 @@ describe('§8b: a broker URL without a readable host', () => {
 
   it('keeps a URL with a host and no user', () => {
     expect(() => assertAmqpsUrl('amqps://broker.test:5671/v')).not.toThrow();
+  });
+});
+
+describe('§12.1 rule 3: which redirect of a read may be followed', () => {
+  it.each([
+    ['http://h/a', 'http://h/b', true],
+    ['https://h/a', 'https://h:443/b', true],
+    ['http://h/a', 'https://h/b', true],
+    ['http://h:80/a', 'https://h:443/b', true],
+    ['https://h/a', 'http://h/b', false],
+    ['http://h:8080/a', 'https://h/b', false],
+    ['http://h/a', 'https://h:8443/b', false],
+    ['http://h/a', 'https://other/b', false],
+    ['http://h/a', 'http://h:81/b', false],
+  ])('%s -> %s: %s', (from, to, allowed) => {
+    expect(mayFollow(new URL(from), new URL(to))).toBe(allowed);
+  });
+
+  it('keeps the bearer on the upgrade, and names no Location when it refuses', () => {
+    const bearer = `Bearer ${randomBytes(16).toString('hex')}`;
+    const request = { url: 'http://h/a', headers: { Authorization: bearer } };
+    const options = { href: 'https://h/b', headers: {} as Record<string, unknown> };
+    refuseForeignRedirect(options, undefined, request);
+    expect(options.headers.Authorization === bearer).toBe(true);
+    expect(() => refuseForeignRedirect({ href: 'http://elsewhere/x', headers: {} }, undefined, request)).toThrow(
+      /^(?!.*elsewhere)/,
+    );
+  });
+});
+
+describe('a redirect within the origin', () => {
+  async function moved(): Promise<{ base: string; seen: { url: string; headers: IncomingHttpHeaders }[] }> {
+    const seen: { url: string; headers: IncomingHttpHeaders }[] = [];
+    const port = await listen((req, res) => {
+      seen.push({ url: req.url!, headers: req.headers });
+      if (!req.url!.startsWith('/moved')) {
+        res.writeHead(302, { location: `/moved${req.url}` });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"items":[],"total":0,"alg":"SHA-256","revoked":[]}');
+    });
+    return { base: `http://127.0.0.1:${port}`, seen };
+  }
+
+  it('is followed by a management read, with its tenant header and bearer', async () => {
+    const { base, seen } = await moved();
+    const client = clientFor(base);
+    client.session.authenticated = true;
+    client.session.clientAccessToken = new Sensitive(randomBytes(16).toString('hex'));
+    await client.users.list();
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.headers['x-tenant-id']).toBe(TENANT_ID);
+    expect(seen[1]!.headers.authorization !== undefined).toBe(true);
+  });
+
+  it('sends download_export once per hop', async () => {
+    const { base, seen } = await moved();
+    const client = clientFor(base);
+    client.session.authenticated = true;
+    await client.privacy.downloadExport(randomBytes(16).toString('hex'));
+    expect(seen).toHaveLength(2);
+  });
+
+  it('is followed by the revocation feed', async () => {
+    const { base, seen } = await moved();
+    await new RevocationFeed(base).refresh();
+    expect(seen).toHaveLength(2);
   });
 });
