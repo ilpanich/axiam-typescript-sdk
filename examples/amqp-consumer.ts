@@ -53,6 +53,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  console.error(err);
+  // The name only: an error of a broker dial must not put the URL, which holds a password, in a log.
+  console.error('the AMQP consumer failed:', err instanceof Error ? err.name : 'unknown error');
   process.exitCode = 1;
 });

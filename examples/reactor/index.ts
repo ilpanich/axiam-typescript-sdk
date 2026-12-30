@@ -216,6 +216,7 @@ function fourEyes(event: ReactorEvent): ReactorDecision {
 }
 
 void main().catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : String(err));
+  // The name only: an error of a broker dial must not put the URL, which holds a password, in a log.
+  console.error('the reactor failed:', err instanceof Error ? err.name : 'unknown error');
   process.exitCode = 1;
 });

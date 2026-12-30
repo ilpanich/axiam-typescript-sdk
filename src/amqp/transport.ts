@@ -112,8 +112,9 @@ export interface AmqpTlsOptions {
 export function assertAmqpsUrl(url: string, what = 'AMQP URL'): void {
   if (!url.trim().toLowerCase().startsWith('amqps://')) {
     throw new NetworkError(
-      `${what} must use amqps:// (CONTRACT.md §8b rules 1 and 5) — got ` +
-        `${JSON.stringify(url)}. Broker traffic carries authorization requests, ` +
+      // Never the URL: it can hold the broker password.
+      `${what} must use amqps:// (CONTRACT.md §8b rules 1 and 5). ` +
+        'Broker traffic carries authorization requests, ' +
         'audit events and reactor replies across a trust boundary; HMAC signing ' +
         'gives them authenticity and replay protection, not confidentiality. ' +
         'There is no plaintext fallback and no verification-skip switch — supply ' +
