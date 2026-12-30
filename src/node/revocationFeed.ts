@@ -73,7 +73,7 @@ function feedFetch(url: string): Promise<Response> {
   const signal = AbortSignal.timeout(FEED_TIMEOUT_MS);
   return new URL(url).protocol === 'https:'
     ? fetchWithTls(url, { headers: { accept: 'application/json' }, signal }, {})
-    : fetch(url, { method: 'GET', signal });
+    : fetch(url, { method: 'GET', redirect: 'manual', signal });
 }
 
 /** Options for {@link RevocationFeed}. */

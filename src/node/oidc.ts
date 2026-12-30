@@ -1049,7 +1049,11 @@ export class OidcClient {
   async oidcDiscover(): Promise<OidcConfiguration> {
     const originKey = normalizeOrigin(this.#session.baseUrl);
     return this.#discoveryCache.get(originKey, async () => {
-      const response = await this.#get<OidcConfiguration>(DISCOVERY_PATH, 'oidc discovery request failed');
+      // §12.1 rule 3: discovery needs no credential, so it is given none.
+      const response = await this.#get<OidcConfiguration>(DISCOVERY_PATH, 'oidc discovery request failed', {
+        ...this.#session.noCredentialsConfig(),
+        axiamDetached: true,
+      } as AxiosRequestConfig);
       return response.data;
     });
   }
@@ -3158,9 +3162,9 @@ export class OidcClient {
   }
 
   /** GET through the session transport, mapping failures onto the §2 taxonomy. */
-  async #get<T>(url: string, fallbackMessage: string): Promise<AxiosResponse<T>> {
+  async #get<T>(url: string, fallbackMessage: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
     try {
-      return await this.#session.axios.get<T>(url);
+      return await this.#session.axios.get<T>(url, config);
     } catch (err) {
       throw mapOidcError(err, url, fallbackMessage);
     }

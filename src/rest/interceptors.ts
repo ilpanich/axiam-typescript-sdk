@@ -378,8 +378,9 @@ export function installSessionEpochInterceptor(axiosInstance: AxiosInstance, ses
 }
 
 /**
- * No redirect is followed for a request other than `GET` or `HEAD`, whatever the host: a `307` or
- * `308` would send the body, a password included, again. (Node; a browser follows by itself.)
+ * No redirect is followed, whatever the host: a `307` or `308` would send the body, a password
+ * included, again, and a read's redirect would take the tenant header and a bearer to another port
+ * or host, whose answer would be taken for AXIAM's. (Node; a browser follows by itself.)
  *
  * A request that is sent once ({@link isSentOnce}, {@link NO_REFRESH_REPLAY}) and whose access
  * token is known to be gone is preceded by the refresh, since it cannot be replayed after one. The
@@ -387,8 +388,7 @@ export function installSessionEpochInterceptor(axiosInstance: AxiosInstance, ses
  */
 function installWriteInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
   axiosInstance.interceptors.request.use(async (config) => {
-    const method = (config.method ?? 'get').toLowerCase();
-    if (method !== 'get' && method !== 'head') config.maxRedirects = 0;
+    config.maxRedirects = 0;
     const marked = (config as RetryableRequestConfig)[NO_REFRESH_REPLAY] === true && !config.url?.includes('/api/v1/auth/');
     const sentOnce = marked || isSentOnce(config.data);
     if (session.authenticated && session.bearerToken === undefined && sentOnce && session.accessGone()) {

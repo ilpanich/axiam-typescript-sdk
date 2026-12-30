@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Uint8Array` instead of `void`. Before, the export was fetched and thrown away, and the personal
   download link was spent. `downloadExport` is no longer retried (CONTRACT.md §27.8).
 - A broker URL that is not `amqps://` was quoted whole in the `NetworkError`, password included.
+- **Upgrade note:** no redirect is followed, for reads too (CONTRACT.md §12.1 rule 3; Node, and the
+  revocation feed). A `3xx` is a `NetworkError`. A `GET` followed one to another port or host, with
+  `X-Tenant-ID`, and took its answer for AXIAM's. A deployment that relies on a redirect has to
+  configure the final base URL. A browser follows redirects itself. Discovery sends no credential.
+- A broker URL with no readable host or port is refused; `amqplib` connects an empty host to
+  `localhost`.
+- The Express guard no longer answers `401` when the application's own code throws inside `next()`.
+  Both guards' debug records write a resource id's control characters escaped.
 
 - `manifest.plan` and `manifest.apply` of one client wait for each other. Before, two runs at once
   could read between another's unassign and assign and lose the binding's `tenant_scope`

@@ -122,6 +122,16 @@ export function assertAmqpsUrl(url: string, what = 'AMQP URL'): void {
         'publicly issued.',
     );
   }
+  // A library would connect an empty host to `localhost`, as `guest`.
+  let host = '';
+  try {
+    host = new URL(url.trim()).hostname;
+  } catch {
+    // Not kept: the parser's error holds the URL, password included.
+  }
+  if (host === '') {
+    throw new NetworkError(`${what} must name a readable broker host and port (CONTRACT.md §8b).`);
+  }
 }
 
 /**
