@@ -6,6 +6,7 @@
 // cache session verification results longer than the token's remaining
 // TTL").
 
+import type { AuthzLogger } from './authzCore.js';
 import { AuthError } from '../core/index.js';
 import { assertAudiencePolicy, assertPermissionToken, assertSubject, type AxiamPermission } from '../core/guardPolicy.js';
 import {
@@ -40,6 +41,12 @@ export interface VerifiableSession {
    * fail-closed by design, not a silent pass.
    */
   tenantHeaderValue: string;
+  /**
+   * Where the Express and Fastify guards record why they refused a token. The
+   * `401` they answer says no more than that it was refused. Debug only; the
+   * token is never part of the record.
+   */
+  logger?: AuthzLogger;
   /**
    * CONTRACT.md §10.1 rule 5 — expected token issuer. Optional and unset by
    * default: the rule is conditional on configuration, and the SDK never

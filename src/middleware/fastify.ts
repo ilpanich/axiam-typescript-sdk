@@ -3,7 +3,7 @@
 // verification flow through the same shared verifyCore.
 
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { AuthError, AuthzError } from '../core/index.js';
+import { AuthzError } from '../core/index.js';
 import { assertAudiencePolicy } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import {
@@ -153,10 +153,10 @@ function buildAuthHook(session: VerifiableSession, operation: string): PreHandle
       // indistinguishably. Every distinction a 401 draws for an
       // unauthenticated stranger is an oracle.
       if (challenges) void reply.header('WWW-Authenticate', challenges.invalidToken);
-      if (err instanceof AuthError) {
-        await reply.code(401).send(invalidTokenBody(err.message));
-        return;
-      }
+      // The reason is for the application's log, not for whoever sent the token.
+      session.logger?.debug('axiam_sdk.guard', 'token refused', {
+        reason: err instanceof Error ? err.message : 'unknown',
+      });
       await reply.code(401).send(invalidTokenBody('invalid or expired token'));
     }
   };

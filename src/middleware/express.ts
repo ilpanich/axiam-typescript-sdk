@@ -3,7 +3,7 @@
 // every async handler below goes through `forwardErrors`.
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { AuthError, AuthzError } from '../core/index.js';
+import { AuthzError } from '../core/index.js';
 import { assertAudiencePolicy } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import {
@@ -167,10 +167,10 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       // indistinguishably. Every distinction a 401 draws for an
       // unauthenticated stranger is an oracle.
       if (challenges) res.setHeader('WWW-Authenticate', challenges.invalidToken);
-      if (err instanceof AuthError) {
-        res.status(401).json(invalidTokenBody(err.message));
-        return;
-      }
+      // The reason is for the application's log, not for whoever sent the token.
+      session.logger?.debug('axiam_sdk.guard', 'token refused', {
+        reason: err instanceof Error ? err.message : 'unknown',
+      });
       res.status(401).json(invalidTokenBody('invalid or expired token'));
     }
   });

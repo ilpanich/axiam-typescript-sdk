@@ -1,0 +1,265 @@
+// CONTRACT.md contract 1.76: the client-side clauses AXIAM 1.9.0 brought.
+
+import { inspect } from 'node:util';
+import express from 'express';
+import Fastify from 'fastify';
+import { http, HttpResponse } from 'msw';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Sensitive } from '../src/core/sensitive.js';
+import { NetworkError } from '../src/core/errors.js';
+import { axiamMiddleware } from '../src/middleware/express.js';
+import { axiamPlugin } from '../src/middleware/fastify.js';
+import { authenticateRequest, type VerifiableSession } from '../src/middleware/verifyCore.js';
+import { setDirectoryConfigFrom } from '../src/management/checks.js';
+import type { DirectoryConfig } from '../src/management/models.js';
+import { createVerifier, JWKS_PATH } from '../src/node/jwks.js';
+import {
+  BASE_URL,
+  EXAMPLE_ID,
+  managementClient,
+  mockServer,
+  mountJson,
+  ORG_ID,
+  TENANT_ID,
+} from './managementSupport.js';
+
+const server = mockServer();
+const directoryPath = `/api/v1/tenants/${TENANT_ID}/directory`;
+const lockReportPath = `/api/v1/account-lock-reports/${EXAMPLE_ID}`;
+
+/** A token-shaped value whose `sub` is `subject`; nothing verifies it. */
+function heldToken(subject: string): string {
+  const part = (value: object): string => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${part({ alg: 'EdDSA' })}.${part({ sub: subject })}.${part({ at: Date.now() })}`;
+}
+
+const directory: DirectoryConfig = {
+  base_dn: 'dc=example,dc=test',
+  bind_dn: 'cn=sync,dc=example,dc=test',
+  bind_secret_set: true,
+  created_at: '2026-12-30T00:00:00Z',
+  enabled: true,
+  group_mappings: [],
+  group_member_attribute: 'memberOf',
+  group_nesting_depth: 3,
+  jit_provisioning: false,
+  kind: 'ldap',
+  start_tls: false,
+  sync_interval_secs: 3600,
+  tenant_id: TENANT_ID,
+  trust_anchors_pem: [],
+  updated_at: '2026-12-30T00:00:00Z',
+  url: 'ldaps://ldap.example.test',
+  user_attribute_map: {},
+  user_filter: '(uid={username})',
+} as unknown as DirectoryConfig;
+
+describe('§30.2 link_deletion_grace_days', () => {
+  it('update sends 0, set without it sends none, and a response without it decodes', async () => {
+    const client = managementClient();
+    const patched = mountJson(server, 'PATCH', directoryPath, 200, directory);
+    const put = mountJson(server, 'PUT', directoryPath, 200, directory);
+
+    const answered = await client.directory.update({ link_deletion_grace_days: 0 });
+    expect(answered.link_deletion_grace_days).toBeUndefined();
+    expect(patched[0]!.json).toEqual({ link_deletion_grace_days: 0 });
+
+    await client.directory.set(setDirectoryConfigFrom(directory));
+    expect(put[0]!.json).not.toHaveProperty('link_deletion_grace_days');
+  });
+
+  it('a read-modify-write carries it, 0 included', () => {
+    expect(setDirectoryConfigFrom({ ...directory, link_deletion_grace_days: 0 }).link_deletion_grace_days).toBe(0);
+  });
+});
+
+describe('§27.18 (c) account-lock report address history', () => {
+  const report = {
+    change_id: EXAMPLE_ID,
+    current_email: 'now@example.test',
+    new_email: 'new@example.test',
+    old_email: 'old@example.test',
+  };
+
+  it('reads as empty from a server that does not send it', async () => {
+    mountJson(server, 'GET', lockReportPath, 200, report);
+    const answered = await managementClient().users.getLockReport(EXAMPLE_ID);
+    expect(answered.address_history).toEqual([]);
+  });
+
+  it('keeps every address out of the debug rendering, and readable', async () => {
+    const history = [{ changed_at: 'then', old_email: 'first@example.test', new_email: 'second@example.test' }];
+    mountJson(server, 'GET', '/api/v1/account-lock-reports', 200, {
+      items: [{ ...report, address_history: history }],
+      total: 1,
+      offset: 0,
+      limit: 200,
+    });
+    const [answered] = await managementClient().users.listLockReportsAll();
+    for (const shown of [inspect(answered, { depth: 9 }), inspect(answered!.address_history, { depth: 9 })]) {
+      expect(shown).not.toContain('@example.test');
+    }
+    expect(answered!.old_email).toBe(report.old_email);
+    expect(answered!.address_history).toEqual(history);
+  });
+});
+
+describe('§27.18 a string path parameter is one path segment', () => {
+  const root = `/api/v1/organizations/${ORG_ID}/email-templates`;
+
+  it('percent-encodes it', async () => {
+    const paths: string[] = [];
+    server.use(
+      http.get(`${BASE_URL}/*`, ({ request }) => {
+        paths.push(new URL(request.url).pathname);
+        return HttpResponse.json({});
+      }),
+    );
+    await managementClient().emailTemplates.getOrg('a/../b?c#d');
+    expect(paths).toEqual([`${root}/a%2F..%2Fb%3Fc%23d`]);
+  });
+
+  it.each(['', '.', '..'])('refuses %j before sending anything', async (value) => {
+    const seen = vi.fn();
+    server.use(
+      http.all(`${BASE_URL}/*`, () => {
+        seen();
+        return HttpResponse.json({});
+      }),
+    );
+    const client = managementClient();
+    await expect(client.emailTemplates.getOrg(value)).rejects.toBeInstanceOf(NetworkError);
+    await expect(client.emailTemplates.inOrg(value || '..').listOrg()).rejects.toBeInstanceOf(NetworkError);
+    await expect(client.privacy.getOidcConsentClient(value)).resolves.toBeDefined();
+    expect(seen).toHaveBeenCalledTimes(1); // the consent client id is a query parameter
+  });
+});
+
+describe('§27.18 (b) rotating a service account ends its tokens', () => {
+  const rotate = `/api/v1/service-accounts/${EXAMPLE_ID}/rotate-secret`;
+
+  function holding(subject: string) {
+    const client = managementClient();
+    client.session.clientAccessToken = new Sensitive(heldToken(subject));
+    return client;
+  }
+
+  it('drops the adopted token of the rotated account', async () => {
+    mountJson(server, 'POST', rotate, 200, { client_secret: heldToken('x') });
+    const client = holding(EXAMPLE_ID.toUpperCase());
+    await client.serviceAccounts.rotateSecret(EXAMPLE_ID);
+    expect(client.session.bearerToken).toBeUndefined();
+    expect(client.session.authenticated).toBe(false);
+  });
+
+  it('keeps the token of anyone else', async () => {
+    mountJson(server, 'POST', rotate, 200, { client_secret: heldToken('x') });
+    const client = holding(ORG_ID);
+    await client.serviceAccounts.rotateSecret(EXAMPLE_ID);
+    expect(client.session.bearerToken).toBeDefined();
+    expect(client.session.authenticated).toBe(true);
+  });
+
+  it('keeps it when the rotation is refused', async () => {
+    mountJson(server, 'POST', rotate, 403, { error: 'authorization_denied' });
+    const client = holding(EXAMPLE_ID);
+    await expect(client.serviceAccounts.rotateSecret(EXAMPLE_ID)).rejects.toThrow();
+    expect(client.session.bearerToken).toBeDefined();
+  });
+});
+
+describe('§12.4 rule 2 and §10: guards', () => {
+  const tokens: string[] = [];
+  let keys: object[] = [];
+  let fetches = 0;
+
+  beforeAll(async () => {
+    const made = [];
+    for (const kid of ['first', 'second']) {
+      const { publicKey, privateKey } = await generateKeyPair('EdDSA', { crv: 'Ed25519' });
+      made.push({ ...(await exportJWK(publicKey)), kid, alg: 'EdDSA' });
+      tokens.push(
+        await new SignJWT({ sub: 'user-1', tenant_id: TENANT_ID, aud: 'axiam:user' })
+          .setProtectedHeader({ alg: 'EdDSA', kid, typ: 'at+jwt' })
+          .setExpirationTime('10m')
+          .sign(privateKey),
+      );
+    }
+    keys = made;
+  });
+
+  afterEach(() => {
+    fetches = 0;
+    vi.restoreAllMocks();
+  });
+
+  function jwks(status = 200): void {
+    server.use(
+      http.get(`${BASE_URL}${JWKS_PATH}`, () => {
+        fetches += 1;
+        return HttpResponse.json({ keys }, { status });
+      }),
+    );
+  }
+
+  const session = (debug: (...args: unknown[]) => void = vi.fn()): VerifiableSession => ({
+    jwksVerifier: createVerifier(BASE_URL),
+    tenantHeaderValue: TENANT_ID,
+    expectedAudience: 'axiam:user',
+    logger: { debug },
+  });
+
+  it('accepts either key of a two-key set, fetching it once', async () => {
+    jwks();
+    const guard = session();
+    for (const token of [...tokens, ...tokens]) {
+      await expect(authenticateRequest(guard, token)).resolves.toMatchObject({ userId: 'user-1' });
+    }
+    expect(fetches).toBe(1);
+  });
+
+  async function refusedBoth(token: string, debug: (...args: unknown[]) => void): Promise<unknown[]> {
+    const app = express().use(axiamMiddleware(session(debug)));
+    const listening = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => listening.once('listening', resolve));
+    const fastify = Fastify();
+    await fastify.register(axiamPlugin(session(debug)));
+    fastify.get('/', async () => 'no');
+    try {
+      const headers = { authorization: `Bearer ${token}` };
+      const { port } = listening.address() as { port: number };
+      const one = await fetch(`http://127.0.0.1:${port}/`, { headers });
+      const two = await fastify.inject({ url: '/', headers });
+      expect([one.status, two.statusCode]).toEqual([401, 401]);
+      return [await one.json(), two.json()];
+    } finally {
+      listening.close();
+      await fastify.close();
+    }
+  }
+
+  const GENERIC = { error: 'authentication_failed', message: 'invalid or expired token' };
+
+  it('answers a refused token with one text and records the reason', async () => {
+    jwks();
+    server.use(http.all('http://127.0.0.1:*/*', () => undefined));
+    const debug = vi.fn<(...args: unknown[]) => void>();
+    const [, payload] = tokens[0]!.split('.');
+    const forged = `${tokens[0]!.split('.')[0]}.${payload}.${tokens[1]!.split('.')[2]}`;
+    expect(await refusedBoth(forged, debug)).toEqual([GENERIC, GENERIC]);
+    expect(debug).toHaveBeenCalledWith('axiam_sdk.guard', 'token refused', { reason: expect.any(String) });
+    expect(JSON.stringify(debug.mock.calls)).not.toContain(payload);
+  });
+
+  it('says no more when the keys cannot be fetched, and records that', async () => {
+    jwks(500);
+    server.use(http.all('http://127.0.0.1:*/*', () => undefined));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const debug = vi.fn<(...args: unknown[]) => void>();
+    expect(await refusedBoth(tokens[0]!, debug)).toEqual([GENERIC, GENERIC]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('JSON Web Key Set could not be fetched'));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(tokens[0]);
+    expect(debug).toHaveBeenCalled();
+  });
+});

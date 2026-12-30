@@ -211,10 +211,16 @@ async function verifierCases(node, middleware, api) {
   const error = await errorOf(() =>
     verifier.verifyAccessToken(token, { expectedTenantId: TENANT, acceptAnyTenantAudience: true }, {}),
   );
-  const session = guardSession({ jwksVerifier: verifier });
+  let reason = '';
+  const logger = { debug: (_event, _message, context) => { reason = context.reason; } };
+  const session = guardSession({ jwksVerifier: verifier, logger });
   const headers = { authorization: `Bearer ${token}` };
   const got = await expressAnswer(middleware.axiamMiddleware(session), { headers });
-  return [{ name: 'express, verifier of axiam-sdk/node, a refused token', got, want: `401 authentication_failed: ${error.message}` }];
+  return [
+    // Contract 1.76: the caller is told no more than that; the reason goes to the logger.
+    { name: 'express, verifier of axiam-sdk/node, a refused token', got, want: '401 authentication_failed: invalid or expired token' },
+    { name: 'express, verifier of axiam-sdk/node, the reason logged', got: reason, want: error.message },
+  ];
 }
 
 // --- the application's own catch ------------------------------------------------
