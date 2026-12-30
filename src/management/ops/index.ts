@@ -29,6 +29,7 @@ export * from './oauth2_clients.js';
 export * from './federation.js';
 export * from './notification_rules.js';
 export * from './email_config.js';
+export * from './email_templates.js';
 export * from './directory.js';
 export * from './saml.js';
 export * from './ssf.js';
@@ -59,6 +60,7 @@ import { Oauth2ClientsApi } from './oauth2_clients.js';
 import { FederationApi } from './federation.js';
 import { NotificationRulesApi } from './notification_rules.js';
 import { EmailConfigApi } from './email_config.js';
+import { EmailTemplatesApi } from './email_templates.js';
 import { DirectoryApi } from './directory.js';
 import { SamlApi } from './saml.js';
 import { SsfApi } from './ssf.js';
@@ -136,6 +138,12 @@ export interface ManagementNamespaces {
    * overridable per tenant.
    */
   readonly emailConfig: EmailConfigApi;
+  /**
+   * The texts of AXIAM's mails (contract 1.76, §27.18 (f)): the effective
+   * template of each kind, and its replacement at organization level or per
+   * tenant.
+   */
+  readonly emailTemplates: EmailTemplatesApi;
   /**
    * A tenant's LDAP / Active Directory identity source (CONTRACT §30): the one
    * configuration, the explicit act that links an existing local account to
@@ -265,6 +273,9 @@ export function managementNamespaces(client: AxiamClient): ManagementNamespaces 
     },
     get emailConfig() {
       return new EmailConfigApi(client);
+    },
+    get emailTemplates() {
+      return new EmailTemplatesApi(client);
     },
     get directory() {
       return new DirectoryApi(client);

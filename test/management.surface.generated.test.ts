@@ -1475,6 +1475,89 @@ describe('email_config namespace', () => {
   });
 });
 
+describe('email_templates namespace', () => {
+  it('email_templates.list_org', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/organizations/${ORG_ID}/email-templates`;
+      const answer = [{"html_body":"example","kind":"activation","placeholders":[],"required_placeholders":[],"source":"tenant","subject":"example","text_body":"example"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.emailTemplates.listOrg();
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
+  it('email_templates.get_org', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/organizations/${ORG_ID}/email-templates/example`;
+      const answer = {"html_body":"example","kind":"activation","placeholders":[],"required_placeholders":[],"source":"tenant","subject":"example","text_body":"example"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.emailTemplates.getOrg('example');
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
+  it('email_templates.set_org', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/organizations/${ORG_ID}/email-templates/example`;
+      const answer = {"html_body":"example","kind":"activation","placeholders":[],"required_placeholders":[],"source":"tenant","subject":"example","text_body":"example"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.emailTemplates.setOrg('example', { html_body: 'example', subject: 'example', text_body: 'example' });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ html_body: 'example', subject: 'example', text_body: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
+  it('email_templates.delete_org', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/organizations/${ORG_ID}/email-templates/example`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.emailTemplates.deleteOrg('example');
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
+    });
+  });
+  it('email_templates.list_tenant', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/tenants/${EXAMPLE_ID}/email-templates`;
+      const answer = [{"html_body":"example","kind":"activation","placeholders":[],"required_placeholders":[],"source":"tenant","subject":"example","text_body":"example"}];
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.emailTemplates.listTenant(EXAMPLE_ID);
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
+  it('email_templates.get_tenant', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/tenants/${EXAMPLE_ID}/email-templates/example`;
+      const answer = {"html_body":"example","kind":"activation","placeholders":[],"required_placeholders":[],"source":"tenant","subject":"example","text_body":"example"};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.emailTemplates.getTenant(EXAMPLE_ID, 'example');
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
+  it('email_templates.set_tenant', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/tenants/${EXAMPLE_ID}/email-templates/example`;
+      const answer = {"html_body":"example","kind":"activation","placeholders":[],"required_placeholders":[],"source":"tenant","subject":"example","text_body":"example"};
+      const sent = mountJson(server, 'PUT', path, 200, answer);
+      const result = await client.emailTemplates.setTenant(EXAMPLE_ID, 'example', { html_body: 'example', subject: 'example', text_body: 'example' });
+      expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({ html_body: 'example', subject: 'example', text_body: 'example' }) }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
+  it('email_templates.delete_tenant', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/tenants/${EXAMPLE_ID}/email-templates/example`;
+      const answer = undefined;
+      const sent = mountJson(server, 'DELETE', path, 204, answer);
+      const result = await client.emailTemplates.deleteTenant(EXAMPLE_ID, 'example');
+      expect(sent).toEqual([{ method: 'DELETE', path, query: {}, json: undefined }]);
+      expect(result).toBeUndefined();
+    });
+  });
+});
+
 describe('directory namespace', () => {
   it('directory.get', async () => {
     await withServer(async (server, client) => {
@@ -2190,6 +2273,16 @@ describe('privacy namespace', () => {
       expect(exposed(result)).toMatchObject(answer);
     });
   });
+  it('privacy.get_oidc_consent_client', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/account/consents/oidc-client`;
+      const answer = {"client_id":"example","name":"example","redirect_origins":[],"verified":true};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.privacy.getOidcConsentClient('example', undefined);
+      expect(sent).toEqual([{ method: 'GET', path, query: {"client_id":"example"}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
   it('privacy.grant_scope_consent', async () => {
     await withServer(async (server, client) => {
       const path = `/api/v1/account/consents/oidc-scopes`;
@@ -2290,6 +2383,14 @@ describe('generated surface', () => {
           "email_config.set_tenant",
           "email_config.test_org",
           "email_config.test_tenant",
+          "email_templates.delete_org",
+          "email_templates.delete_tenant",
+          "email_templates.get_org",
+          "email_templates.get_tenant",
+          "email_templates.list_org",
+          "email_templates.list_tenant",
+          "email_templates.set_org",
+          "email_templates.set_tenant",
           "federation.create_config",
           "federation.delete_config",
           "federation.delete_link",
@@ -2356,6 +2457,7 @@ describe('generated surface', () => {
           "platform.ready",
           "privacy.cancel_delete",
           "privacy.download_export",
+          "privacy.get_oidc_consent_client",
           "privacy.grant_scope_consent",
           "privacy.list_consents",
           "privacy.request_delete",

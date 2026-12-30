@@ -108,6 +108,18 @@ export class PrivacyApi {
     return wire;
   }
 
+  /** `GET /api/v1/account/consents/oidc-client` */
+  async getOidcConsentClient(clientId: string, redirectUri?: string): Promise<models.ConsentClientInfo> {
+    const wire = await sendManagement<models.ConsentClientInfo>(this.#client, {
+      operation: 'privacy.get_oidc_consent_client',
+      method: 'GET',
+      pathTemplate: '/api/v1/account/consents/oidc-client',
+      path: '/api/v1/account/consents/oidc-client',
+      query: { "client_id": clientId, 'redirect_uri': redirectUri },
+    });
+    return wire;
+  }
+
   /**
    * `POST /api/v1/account/consents/oidc-scopes`
    *
