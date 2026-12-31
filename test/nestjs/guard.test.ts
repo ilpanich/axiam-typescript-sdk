@@ -214,7 +214,7 @@ describe('AxiamGuard', () => {
       await expect(
         guard.canActivate(contextFor('accessLiteral', { axiamUser: AXIAM_USER })),
       ).rejects.toMatchObject({
-        response: expect.objectContaining({ error: 'authorization_denied', message: 'not enough privilege' }),
+        response: { error: 'authorization_denied', message: 'access denied' },
         status: 403,
       });
     });
@@ -261,7 +261,7 @@ describe('AxiamGuard', () => {
       expect(logger.debug).toHaveBeenCalledWith(
         'axiam_sdk.authz',
         'access denied',
-        expect.objectContaining({ action: 'delete', resourceId: 'doc-1' }),
+        expect.objectContaining({ action: 'delete', resourceId: 'doc-1', reason: 'nope' }),
       );
     });
   });

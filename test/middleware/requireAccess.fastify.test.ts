@@ -179,7 +179,7 @@ describe('requireAccessHook (Fastify)', () => {
     const response = await app.inject({ method: 'GET', url: '/protected' });
 
     expect(response.statusCode).toBe(403);
-    expect(response.json()).toEqual(expect.objectContaining({ error: 'authorization_denied', message: 'nope' }));
+    expect(response.json()).toEqual({ error: 'authorization_denied', message: 'access denied' });
     await app.close();
   });
 
@@ -194,6 +194,7 @@ describe('requireAccessHook (Fastify)', () => {
     const response = await app.inject({ method: 'GET', url: '/protected' });
 
     expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'authorization_denied', message: 'access denied' });
     await app.close();
   });
 
@@ -248,7 +249,7 @@ describe('requireAccessHook (Fastify)', () => {
     expect(logger.debug).toHaveBeenCalledWith(
       'axiam_sdk.authz',
       'access denied',
-      expect.objectContaining({ action: 'delete', resourceId: 'doc-1' }),
+      expect.objectContaining({ action: 'delete', resourceId: 'doc-1', reason: 'nope' }),
     );
     await app.close();
   });
@@ -308,6 +309,34 @@ describe('requireRoleHook (Fastify)', () => {
     const response = await app.inject({ method: 'GET', url: '/protected' });
 
     expect(response.statusCode).toBe(200);
+    await app.close();
+  });
+});
+
+describe('requireAccessHook (Fastify) logging', () => {
+  it.each([
+    ['denied', { status: 200, body: { allowed: false, reason: 'no' } }],
+    ['unavailable', { status: 500, body: {} }],
+  ])('writes a %s resource id to the log as one line', async (_what, answer) => {
+    mockCheck(() => answer);
+    const debug = vi.fn();
+    const app = Fastify();
+    withAxiamUser(app);
+    const session = sessionWith(client());
+    app.get(
+      '/protected',
+      { preHandler: requireAccessHook(session, 'read', () => 'a\nforged line', { logger: { debug } as never }) },
+      async () => ({ ok: true }),
+    );
+    await app.ready();
+
+    await app.inject({ method: 'GET', url: '/protected' });
+
+    expect(debug).toHaveBeenCalledWith(
+      'axiam_sdk.authz',
+      expect.any(String),
+      expect.objectContaining({ resourceId: 'a\\u000aforged line' }),
+    );
     await app.close();
   });
 });

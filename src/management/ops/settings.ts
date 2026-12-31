@@ -12,6 +12,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -65,7 +66,7 @@ export class SettingsApi {
       operation: 'settings.get_org',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/settings',
-      path: `/api/v1/organizations/${orgId}/settings`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'settings.get_org')}/settings`,
     });
     return wire;
   }
@@ -92,7 +93,7 @@ export class SettingsApi {
       operation: 'settings.set_org',
       method: 'PUT',
       pathTemplate: '/api/v1/organizations/{org_id}/settings',
-      path: `/api/v1/organizations/${orgId}/settings`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'settings.set_org')}/settings`,
       body: body,
     });
     return wire;
@@ -133,7 +134,7 @@ export class SettingsApi {
       operation: 'settings.get_tenant_override',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/settings',
-      path: `/api/v1/tenants/${tenantId}/settings`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'settings.get_tenant_override')}/settings`,
     });
     return wire;
   }
@@ -150,7 +151,7 @@ export class SettingsApi {
       operation: 'settings.set_tenant_override',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/settings',
-      path: `/api/v1/tenants/${tenantId}/settings`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'settings.set_tenant_override')}/settings`,
       body: body,
     });
     return wire;
@@ -168,7 +169,7 @@ export class SettingsApi {
       operation: 'settings.delete_tenant_override',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/settings',
-      path: `/api/v1/tenants/${tenantId}/settings`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'settings.delete_tenant_override')}/settings`,
     });
   }
 

@@ -30,6 +30,7 @@
 //     client-credentials token, an RPT or a token exchange, and hashing `jti`
 //     instead would match nothing while looking like it worked.
 
+import { mayFollow } from '../core/redirectPolicy.js';
 import { createHash } from 'node:crypto';
 import { assertFiniteOption } from '../core/guardPolicy.js';
 import { fetchWithTls } from './jwks.js';
@@ -69,11 +70,21 @@ const FEED_TIMEOUT_MS = 10_000;
  * The default fetch: an https feed goes over `node:https` with the SDK's TLS
  * 1.3 floor (CONTRACT.md §6.3), which the global `fetch` cannot carry.
  */
-function feedFetch(url: string): Promise<Response> {
+async function feedFetch(url: string): Promise<Response> {
   const signal = AbortSignal.timeout(FEED_TIMEOUT_MS);
-  return new URL(url).protocol === 'https:'
-    ? fetchWithTls(url, { headers: { accept: 'application/json' }, signal }, {})
-    : fetch(url, { method: 'GET', signal });
+  let current = new URL(url);
+  for (let hop = 0; ; hop++) {
+    const response =
+      current.protocol === 'https:'
+        ? await fetchWithTls(current.href, { headers: { accept: 'application/json' }, signal }, {})
+        : await fetch(current.href, { method: 'GET', redirect: 'manual', signal });
+    const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+    if (location === null || hop === 5) return response;
+    const next = new URL(location, current);
+    // A refused hop stays a 3xx: a failed poll, which keeps the entries already known.
+    if (!mayFollow(current, next)) return response;
+    current = next;
+  }
 }
 
 /** Options for {@link RevocationFeed}. */

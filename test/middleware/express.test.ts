@@ -200,4 +200,23 @@ describe('axiamMiddleware (Express)', () => {
       expect(res.status).not.toHaveBeenCalled();
     });
   });
+
+  it('does not turn an application error into a 401', async () => {
+    const { privateKey, kid } = await setupJwks();
+    const token = await signedToken(privateKey, kid);
+    const verifier = createVerifier(BASE_URL);
+    const session = { jwksVerifier: verifier, tenantHeaderValue: 'tenant-1', acceptAnyTenantAudience: true };
+
+    const req = { headers: { cookie: `axiam_access=${token}` } } as unknown as Request;
+    const res = fakeRes();
+    const failure = new Error('application failure');
+    const next = vi.fn().mockImplementationOnce(() => {
+      throw failure;
+    });
+
+    await axiamMiddleware(session)(req, res, next);
+
+    expect(res.status).not.toHaveBeenCalled();
+    expect(next).toHaveBeenLastCalledWith(failure);
+  });
 });

@@ -28,6 +28,7 @@
  */
 import { Sensitive } from '../core/sensitive.js';
 import { NetworkError } from '../core/errors.js';
+import { hideFromInspect } from '../core/redact.js';
 
 /**
  * Drops a `tenant_scope` that names no tenants.
@@ -97,6 +98,12 @@ export function roleAssignmentInherits(assignment: { inherit?: boolean }): boole
  * notice: "this change was not me, lock the account".
  */
 export interface AccountLockReport {
+  /**
+   * The address changes of the seven days before the report, oldest first
+   * (#1102), at most 50. For the reviewer to read; the unlock takes no address
+   * from it. Empty for a report filed before schema v148.
+   */
+  address_history?: AddressChange[];
   /** The email change the report is about. */
   change_id: string;
   /** When the email change was made. */
@@ -145,6 +152,21 @@ export interface AccountLockReport {
   tenant_id: string;
   /** The locked account. */
   user_id: string;
+}
+
+/**
+ * Fill the members of a decoded `AccountLockReport` that an older server
+ * omits: `address_history` absent reads as `[]` (§27.15, §27.17 (p)). A
+ * member the server sent is kept as sent. Never mutates its input.
+ *
+ * @internal — every operation answering this type runs it.
+ */
+export function withAccountLockReportDefaults(value: AccountLockReport): AccountLockReport {
+  const read = value as Partial<AccountLockReport>;
+  return hideFromInspect<AccountLockReport>({
+    ...value,
+    address_history: (read.address_history ?? []).map((entry) => hideFromInspect(entry, ['new_email', 'old_email'])),
+  }, ['address_history', 'current_email', 'new_email', 'old_email']);
 }
 
 /**
@@ -213,6 +235,22 @@ export interface AddMemberRequest {
 export interface AddServiceAccountMemberRequest {
   /** `service_account_id`. */
   service_account_id: string;
+}
+
+/**
+ * One address change, as copied onto a report when it was filed (#1102).
+ *
+ * Taken from the email-change notices, which are recorded only for a change
+ * away from a **verified** address: every `old_email` here was verified, and
+ * a change away from an unverified address is not listed.
+ */
+export interface AddressChange {
+  /** When the change was made. */
+  changed_at: string;
+  /** The address the change wrote. */
+  new_email: string;
+  /** The verified address the account had before the change. */
+  old_email: string;
 }
 
 /**
@@ -996,6 +1034,8 @@ export type ClientProfile =
 export interface ComplianceReportEntry {
   /** `aaguid`. */
   aaguid?: string | null;
+  /** The signature algorithm, by name; an open set, absent while unrecorded. */
+  algorithm?: string;
   /** `authenticator_name`. */
   authenticator_name?: string | null;
   /**
@@ -1019,6 +1059,24 @@ export interface ComplianceReportEntry {
   reason?: string | null;
   /** `user_id`. */
   user_id: string;
+}
+
+/** What a consent screen may show about a client. */
+export interface ConsentClientInfo {
+  /** `client_id`. */
+  client_id: string;
+  /**
+   * The registered name, without control or direction characters and at most
+   * 100 characters. A self-registered client chose it itself.
+   */
+  name: string;
+  /**
+   * The origin of the registered redirect URI matching `redirect_uri`, or
+   * every registered origin when none matches or none was given.
+   */
+  redirect_origins: string[];
+  /** `true` only for a client an administrator registered. */
+  verified: boolean;
 }
 
 /** One consent record, as the subject sees it. */
@@ -1939,6 +1997,12 @@ export interface DirectoryConfig {
   jit_provisioning: boolean;
   /** The kind of directory, which selects defaults. */
   kind: DirectoryKind;
+  /**
+   * Days the sign-in links of an account are kept after the sync first found
+   * its entry gone. `0`: the next full run deletes them. The account is
+   * deactivated at once either way.
+   */
+  link_deletion_grace_days?: number;
   /** Upgrade an `ldap://` connection with StartTLS before any bind. */
   start_tls: boolean;
   /** Seconds between incremental sync runs. */
@@ -2077,6 +2141,26 @@ export interface EmailConfigOverride {
   reply_to?: string | null;
 }
 
+/** The effective mail template of one kind, at one level. */
+export interface EmailTemplateView {
+  /** `html_body`. */
+  html_body: string;
+  /** `kind`. */
+  kind: TemplateKind;
+  /** The `{{name}}` placeholders this mail is given. */
+  placeholders: string[];
+  /** The placeholders a replacement must keep in both bodies. */
+  required_placeholders: string[];
+  /** `source`. */
+  source: TemplateSource;
+  /** `subject`. */
+  subject: string;
+  /** `text_body`. */
+  text_body: string;
+  /** When the stored texts were last saved; absent for the built-in. */
+  updated_at?: string | null;
+}
+
 /** What a test send did. */
 export interface EmailTestResult {
   /** The provider's message id, when it returns one. */
@@ -2089,9 +2173,16 @@ export interface EmailTestResult {
 
 /** Email verification requirements. */
 export interface EmailVerificationPolicy {
-  /** `email_verification_grace_period_hours`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+   */
   email_verification_grace_period_hours: number;
-  /** `email_verification_required`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server:
+   * password sign-in refuses an unverified account after the deployment's
+   * `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+   */
   email_verification_required: boolean;
 }
 
@@ -2946,6 +3037,11 @@ export interface MdsStatusResponse {
 
 /** `MfaMethodResponse` (generated from openapi.json). */
 export interface MfaMethodResponse {
+  /**
+   * The signature algorithm of a passkey or security key (`ES256`, `EdDSA`,
+   * `RS256`, …; an open set). Absent for TOTP and while unrecorded.
+   */
+  algorithm?: string;
   /** `created_at`. */
   created_at: string;
   /** `last_used_at`. */
@@ -2978,7 +3074,10 @@ export type MfaMethodType =
 
 /** Multi-factor authentication policy. */
 export interface MfaPolicy {
-  /** `mfa_challenge_lifetime_secs`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+   */
   mfa_challenge_lifetime_secs: number;
   /** `mfa_enforced`. */
   mfa_enforced: boolean;
@@ -3267,7 +3366,10 @@ export type NotificationEventType =
 
 /** Admin notification preferences. */
 export interface NotificationPolicy {
-  /** `admin_notifications_enabled`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * tenant's notification rules decide what is mailed.
+   */
   admin_notifications_enabled: boolean;
 }
 
@@ -5277,6 +5379,11 @@ export interface ServiceAccountResponse {
   status: UserStatus;
   /** `tenant_id`. */
   tenant_id: string;
+  /**
+   * Set by a rotation of the secret: a token of this account issued in this
+   * second or before is refused. Absent while the secret was never rotated.
+   */
+  tokens_valid_after?: string | null;
   /** `updated_at`. */
   updated_at: string;
 }
@@ -5364,6 +5471,11 @@ export interface SetDirectoryConfig {
   jit_provisioning?: boolean | null;
   /** Chooses defaults only. */
   kind: DirectoryKind;
+  /**
+   * Days the sign-in links of an account whose entry vanished are kept; `0`
+   * deletes them at the next full sync run. Defaults to 7.
+   */
+  link_deletion_grace_days?: number | null;
   /** Upgrade an `ldap://` connection with StartTLS before any bind. */
   start_tls: boolean;
   /** `300..=86400`, default 3600. */
@@ -5396,6 +5508,7 @@ export interface SetDirectoryConfigWire {
   group_nesting_depth?: number | null;
   jit_provisioning?: boolean | null;
   kind: DirectoryKind;
+  link_deletion_grace_days?: number | null;
   start_tls: boolean;
   sync_interval_secs?: number | null;
   trust_anchors_pem?: string[] | null;
@@ -5416,6 +5529,16 @@ export function setDirectoryConfigToWire(v: SetDirectoryConfig): SetDirectoryCon
     ...v,
     bind_secret: v.bind_secret === undefined ? undefined : v.bind_secret.expose(),
   };
+}
+
+/** The texts of a replacement template. */
+export interface SetEmailTemplateRequest {
+  /** `html_body`. */
+  html_body: string;
+  /** `subject`. */
+  subject: string;
+  /** `text_body`. */
+  text_body: string;
 }
 
 /** Body for `PUT .../ca-certificates/{id}/mtls-trust-anchor`. */
@@ -5440,9 +5563,15 @@ export interface SetOrgEmailConfig {
 
 /** Input for setting organization-level security settings. */
 export interface SetOrgSettings {
-  /** `access_token_lifetime_secs`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+   */
   access_token_lifetime_secs: number;
-  /** `admin_notifications_enabled`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * tenant's notification rules decide what is mailed.
+   */
   admin_notifications_enabled: boolean;
   /**
    * T21.5 — defaulted, so an API client written before this task lands on
@@ -5466,9 +5595,16 @@ export interface SetOrgSettings {
   deletion_grace_period_days?: number;
   /** `dynamic_registration`. */
   dynamic_registration?: string;
-  /** `email_verification_grace_period_hours`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+   */
   email_verification_grace_period_hours: number;
-  /** `email_verification_required`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server:
+   * password sign-in refuses an unverified account after the deployment's
+   * `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+   */
   email_verification_required: boolean;
   /** `external_client_allowed_resources`. */
   external_client_allowed_resources?: string[];
@@ -5484,7 +5620,10 @@ export interface SetOrgSettings {
   max_failed_login_attempts: number;
   /** `max_lockout_duration_secs`. */
   max_lockout_duration_secs: number;
-  /** `mfa_challenge_lifetime_secs`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+   */
   mfa_challenge_lifetime_secs: number;
   /** `mfa_enforced`. */
   mfa_enforced: boolean;
@@ -5506,7 +5645,10 @@ export interface SetOrgSettings {
    * `revoke_session` — the stricter direction (F4-W1-06).
    */
   refresh_reuse_response?: RefreshReuseResponse;
-  /** `refresh_token_lifetime_secs`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+   */
   refresh_token_lifetime_secs: number;
   /** `require_digits`. */
   require_digits: boolean;
@@ -5954,6 +6096,51 @@ export function assertValidSubjectAltNameList(values: SubjectAltName[] | null | 
 }
 
 /**
+ * Which email template this is.
+ *
+ * An **open** enum. The final `(string & {})` arm accepts a value this SDK's
+ * copy of the spec does not list, so the next one the server adds reaches a
+ * caller as itself rather than failing the response it arrived in (CONTRACT
+ * §27.11 rule 1). The named arms still autocomplete and still narrow; what
+ * the extra arm removes is the illusion that a value outside them cannot
+ * occur, which is what an exhaustive `switch` over the named ones quietly
+ * assumes.
+ */
+export type TemplateKind =
+  | "activation"
+  | "password_reset"
+  | "mfa_setup_reminder"
+  | "admin_notification"
+  | "deletion_scheduled"
+  | "export_ready"
+  | "ciba_approval"
+  | "email_change_notice"
+  | "federation_linked"
+  | "federation_link_invitation"
+  | "federation_unlinked"
+  | "password_changed"
+  // eslint-disable-next-line @typescript-eslint/ban-types
+  | (string & {});
+
+/**
+ * Where the effective texts of a kind come from.
+ *
+ * An **open** enum. The final `(string & {})` arm accepts a value this SDK's
+ * copy of the spec does not list, so the next one the server adds reaches a
+ * caller as itself rather than failing the response it arrived in (CONTRACT
+ * §27.11 rule 1). The named arms still autocomplete and still narrow; what
+ * the extra arm removes is the illusion that a value outside them cannot
+ * occur, which is what an exhaustive `switch` over the named ones quietly
+ * assumes.
+ */
+export type TemplateSource =
+  | "tenant"
+  | "organization"
+  | "builtin"
+  // eslint-disable-next-line @typescript-eslint/ban-types
+  | (string & {});
+
+/**
  * A tenant is an isolated context within an organization.
  *
  * Each tenant has its own set of users, roles, permissions, resources,
@@ -6017,9 +6204,15 @@ export type TenantKind =
  * than sent as `null` (§27.4 rule 5).
  */
 export interface TenantSettingsOverride {
-  /** `access_token_lifetime_secs`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+   */
   access_token_lifetime_secs?: number | null;
-  /** `admin_notifications_enabled`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * tenant's notification rules decide what is mailed.
+   */
   admin_notifications_enabled?: boolean | null;
   /** `cimd`. */
   cimd?: CimdPolicy | null;
@@ -6042,9 +6235,16 @@ export interface TenantSettingsOverride {
   deletion_grace_period_days?: number | null;
   /** `dynamic_registration`. */
   dynamic_registration?: string | null;
-  /** `email_verification_grace_period_hours`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+   */
   email_verification_grace_period_hours?: number | null;
-  /** `email_verification_required`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server:
+   * password sign-in refuses an unverified account after the deployment's
+   * `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+   */
   email_verification_required?: boolean | null;
   /** `external_client_allowed_resources`. */
   external_client_allowed_resources?: string[] | null;
@@ -6060,7 +6260,10 @@ export interface TenantSettingsOverride {
   max_failed_login_attempts?: number | null;
   /** `max_lockout_duration_secs`. */
   max_lockout_duration_secs?: number | null;
-  /** `mfa_challenge_lifetime_secs`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+   */
   mfa_challenge_lifetime_secs?: number | null;
   /** `mfa_enforced`. */
   mfa_enforced?: boolean | null;
@@ -6076,7 +6279,10 @@ export interface TenantSettingsOverride {
   password_history_count?: number | null;
   /** `refresh_reuse_response`. */
   refresh_reuse_response?: RefreshReuseResponse | null;
-  /** `refresh_token_lifetime_secs`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+   */
   refresh_token_lifetime_secs?: number | null;
   /** `require_digits`. */
   require_digits?: boolean | null;
@@ -6216,9 +6422,15 @@ export function withTokenExchangeTrustResponseDefaults(value: TokenExchangeTrust
 
 /** Token lifetime configuration. */
 export interface TokenPolicy {
-  /** `access_token_lifetime_secs`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+   */
   access_token_lifetime_secs: number;
-  /** `refresh_token_lifetime_secs`. */
+  /**
+   * Stored and returned by the settings API, but not read by the server: the
+   * deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+   */
   refresh_token_lifetime_secs: number;
 }
 
@@ -6345,6 +6557,8 @@ export interface UpdateDirectoryConfig {
   jit_provisioning?: boolean | null;
   /** `kind`. */
   kind?: DirectoryKind | null;
+  /** See [`SetDirectoryConfig::link_deletion_grace_days`]. */
+  link_deletion_grace_days?: number | null;
   /** See [`SetDirectoryConfig::start_tls`]. */
   start_tls?: boolean | null;
   /** See [`SetDirectoryConfig::sync_interval_secs`]. */
@@ -6377,6 +6591,7 @@ export interface UpdateDirectoryConfigWire {
   group_nesting_depth?: number | null;
   jit_provisioning?: boolean | null;
   kind?: DirectoryKind | null;
+  link_deletion_grace_days?: number | null;
   start_tls?: boolean | null;
   sync_interval_secs?: number | null;
   trust_anchors_pem?: string[] | null;
@@ -7234,6 +7449,7 @@ const DECLARED_SHAPES: Readonly<Record<string, DeclaredShape>> = {
       id: null,
       jit_provisioning: null,
       kind: null,
+      link_deletion_grace_days: null,
       start_tls: null,
       sync_interval_secs: null,
       tenant_id: null,

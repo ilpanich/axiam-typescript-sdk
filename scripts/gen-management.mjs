@@ -117,6 +117,17 @@ const RESPONSE_DEFAULTS = {
     token_exchange: { defaultsOf: 'TokenExchangeTrustResponse' },
   },
   TokenExchangeTrustResponse: { allowed_client_ids: '[]', single_use: 'false' },
+  // Contract 1.76 §27.18 (c): a server before 1.9.0 sends no history.
+  AccountLockReport: { address_history: '[]' },
+};
+
+// Types whose debug rendering hides personal data (contract 1.76 §27.18 (c)):
+// every address of an account-lock report, those of its history included.
+const PERSONAL_DATA = {
+  AccountLockReport: {
+    members: ['address_history', 'current_email', 'new_email', 'old_email'],
+    entries: { address_history: ['new_email', 'old_email'] },
+  },
 };
 
 // Namespaces whose responses keep **only the members their type declares**
@@ -663,6 +674,7 @@ function emitModels() {
  */
 import { Sensitive } from '../core/sensitive.js';
 import { NetworkError } from '../core/errors.js';
+import { hideFromInspect } from '../core/redact.js';
 
 /**
  * Drops a \`tenant_scope\` that names no tenants.
@@ -776,16 +788,21 @@ function emitResponseDefaults(rname, defaults) {
   );
   lines.push(`export function with${rname}Defaults(value: ${rname}): ${rname} {`);
   lines.push('  const read = value as Partial<' + rname + '>;');
-  lines.push('  return {');
+  const personal = PERSONAL_DATA[rname];
+  const list = (names) => `[${names.map((n) => `'${n}'`).join(', ')}]`;
+  lines.push(personal ? `  return hideFromInspect<${rname}>({` : '  return {');
   lines.push('    ...value,');
   for (const [m, v] of members) {
+    const hidden = personal?.entries[m];
     lines.push(
       v.defaultsOf
         ? `    ${m}: value.${m} && with${pascal(v.defaultsOf)}Defaults(value.${m}),`
-        : `    ${m}: read.${m} ?? ${v},`,
+        : hidden
+          ? `    ${m}: (read.${m} ?? ${v}).map((entry) => hideFromInspect(entry, ${list(hidden)})),`
+          : `    ${m}: read.${m} ?? ${v},`,
     );
   }
-  lines.push('  };');
+  lines.push(personal ? `  }, ${list(personal.members)});` : '  };');
   lines.push('}');
   lines.push('');
   return lines.join('\n');
@@ -1176,9 +1193,26 @@ function implicitParams(namespace, op) {
   return out;
 }
 
+/** `GET`s that §16 never retries (CONTRACT.md §16.2: the link is spent once answered). */
+const NEVER_RETRIED = new Set(['privacy.download_export', 'privacy.cancel_delete']);
+
+/** What the doc comment of a raw-body operation says beyond the server's own text. */
+const RAW_BODY_NOTES = {
+  'privacy.download_export':
+    'Returns the export as the bytes received: personal data. **The link works once** and the call is\n' +
+    'never retried: store the bytes, and request a new export if the answer was lost.\n' +
+    'The client\'s `requestTimeoutMs` applies to the transfer: a large export can need a longer one.',
+  'tenants.export_audit':
+    'Returns the audit trail (NDJSON) as the bytes received: personal data. The whole trail is held\n' +
+    'in memory; for a very large one, request the route directly and stream it.\n' +
+    'The client\'s `requestTimeoutMs` applies to the transfer: a large export can need a longer one.',
+};
+
 function responseType(op, secrets) {
   const { kind, schema } = op.response;
   if (kind === 'none') return { public: 'void', wire: 'void', kind };
+  if (kind === 'bytes') return { public: 'Uint8Array', wire: 'Uint8Array', kind };
+  if (!['object', 'array', 'page'].includes(kind)) throw new Error(`unknown response kind: ${kind}`);
   const pub = `models.${pascal(schema)}`;
   const wire = secrets.has(schema) ? `models.${pascal(schema)}Wire` : pub;
   if (kind === 'array') return { public: `${pub}[]`, wire: `${wire}[]`, kind };
@@ -1257,6 +1291,9 @@ function emitNamespace(namespace, nsdef, secrets) {
   imports.push(`import { ${requestValues.join(', ')} } from '../request.js';`);
   imports.push("import type { NamespaceScope } from '../scope.js';");
   if (/\bchecks\./.test(rendered)) imports.push("import * as checks from '../checks.js';");
+  if (/pathSegment\(/.test(rendered)) {
+    imports.push("import { pathSegment } from '../../core/url.js';");
+  }
   if (/resolveOrg|resolveTenant/.test(rendered)) {
     imports.push("import { resolveOrg, resolveTenant } from '../scope.js';");
   }
@@ -1352,6 +1389,11 @@ function emitFilters(namespace, nsdef) {
   return out.join('\n');
 }
 
+/** A path parameter in the route template: exactly one segment (see `pathSegment`). */
+function pathArgument(local, name, canonical) {
+  return `\${pathSegment(${local}, '${name}', '${canonical}')}`;
+}
+
 function emitOperation(namespace, opname, op, secrets) {
   const canonical = `${namespace}.${opname}`;
   const implicit = implicitParams(namespace, op);
@@ -1367,10 +1409,10 @@ function emitOperation(namespace, opname, op, secrets) {
       prelude.push(
         `    const ${local} = ${fn}(this.#client, this.#scope, ${JSON.stringify(canonical)});`,
       );
-      route = route.replace(`{${p.name}}`, `\${${local}}`);
+      route = route.replace(`{${p.name}}`, pathArgument(local, p.name, canonical));
     } else {
       args.push(`${camel(p.name)}: string`);
-      route = route.replace(`{${p.name}}`, `\${encodeURIComponent(${camel(p.name)})}`);
+      route = route.replace(`{${p.name}}`, pathArgument(camel(p.name), p.name, canonical));
     }
   }
 
@@ -1462,13 +1504,16 @@ function emitOperation(namespace, opname, op, secrets) {
   if (queryEntries.length) lines.push(`      query: { ${queryEntries.join(', ')} },`);
   if (bodyExpr !== 'undefined') lines.push(`      body: ${bodyExpr},`);
   if (stepUpExpr) lines.push(`      stepUp: ${stepUpExpr},`);
+  if (resp.kind === 'bytes') lines.push('      raw: true,');
+  if (NEVER_RETRIED.has(canonical)) lines.push('      noRetry: true,');
+  if (op.authenticated === false) lines.push('      anonymous: true,');
   lines.push('    });');
 
-  const itemSchema = resp.kind === 'none' ? null : op.response.schema.replace(/^\[\]/, '');
+  const itemSchema = resp.kind === 'none' || resp.kind === 'bytes' ? null : op.response.schema.replace(/^\[\]/, '');
   const defaulted = itemSchema && RESPONSE_DEFAULTS[itemSchema]
     ? `models.with${pascal(itemSchema)}Defaults`
     : null;
-  const scrub = resp.kind !== 'none' && SCRUBBABLE.has(op.response.schema)
+  const scrub = itemSchema && SCRUBBABLE.has(op.response.schema)
     ? `models.scrub${pascal(op.response.schema)}`
     : defaulted;
   if (scrub && resp.wire !== resp.public) {
@@ -1548,6 +1593,8 @@ function buildOperationDoc(op, canonical) {
     text +=
       '\n\nNot retried on failure (§27.4 rule 8): every write on this surface is issued exactly once, including the ones that look idempotent.';
   }
+  if (Object.hasOwn(RAW_BODY_NOTES, canonical)) text += `\n\n${RAW_BODY_NOTES[canonical]}`;
+  if (op.authenticated === false) text += '\n\nThis call needs no session.';
   return text;
 }
 
@@ -1651,6 +1698,7 @@ function exampleJson(schema, depth = 0) {
 function exampleResponse(op) {
   const { kind, schema } = op.response;
   if (kind === 'none') return 'undefined';
+  if (kind === 'bytes') return "{ exported: true }";
   const one = exampleJson(SCHEMAS[schema]);
   if (kind === 'array') return JSON.stringify([one]);
   if (kind === 'page') {
@@ -1792,7 +1840,9 @@ function emitTest() {
       lines.push(
         exampleResponse(op) === 'undefined'
           ? '      expect(result).toBeUndefined();'
-          : '      expect(exposed(result)).toMatchObject(answer);',
+          : op.response.kind === 'bytes'
+            ? '      expect(new TextDecoder().decode(result as Uint8Array)).toBe(JSON.stringify(answer));'
+            : '      expect(exposed(result)).toMatchObject(answer);',
       );
       if (op.paginated) {
         const lead = args.filter((a) => a !== '{ limit: 50 }');

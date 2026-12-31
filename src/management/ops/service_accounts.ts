@@ -15,6 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 
 /**
  * The `service_accounts` namespace handle.
@@ -86,7 +87,7 @@ export class ServiceAccountsApi {
       operation: 'service_accounts.get',
       method: 'GET',
       pathTemplate: '/api/v1/service-accounts/{sa_id}',
-      path: `/api/v1/service-accounts/${encodeURIComponent(saId)}`,
+      path: `/api/v1/service-accounts/${pathSegment(saId, 'sa_id', 'service_accounts.get')}`,
     });
     return wire;
   }
@@ -102,7 +103,7 @@ export class ServiceAccountsApi {
       operation: 'service_accounts.update',
       method: 'PUT',
       pathTemplate: '/api/v1/service-accounts/{sa_id}',
-      path: `/api/v1/service-accounts/${encodeURIComponent(saId)}`,
+      path: `/api/v1/service-accounts/${pathSegment(saId, 'sa_id', 'service_accounts.update')}`,
       body: body,
     });
     return wire;
@@ -119,7 +120,7 @@ export class ServiceAccountsApi {
       operation: 'service_accounts.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/service-accounts/{sa_id}',
-      path: `/api/v1/service-accounts/${encodeURIComponent(saId)}`,
+      path: `/api/v1/service-accounts/${pathSegment(saId, 'sa_id', 'service_accounts.delete')}`,
     });
   }
 
@@ -139,7 +140,7 @@ export class ServiceAccountsApi {
       operation: 'service_accounts.rotate_secret',
       method: 'POST',
       pathTemplate: '/api/v1/service-accounts/{sa_id}/rotate-secret',
-      path: `/api/v1/service-accounts/${encodeURIComponent(saId)}/rotate-secret`,
+      path: `/api/v1/service-accounts/${pathSegment(saId, 'sa_id', 'service_accounts.rotate_secret')}/rotate-secret`,
     });
     return models.rotateSecretResponseFromWire(wire);
   }
@@ -155,7 +156,7 @@ export class ServiceAccountsApi {
       operation: 'service_accounts.bind_certificate',
       method: 'POST',
       pathTemplate: '/api/v1/service-accounts/{sa_id}/bind-certificate',
-      path: `/api/v1/service-accounts/${encodeURIComponent(saId)}/bind-certificate`,
+      path: `/api/v1/service-accounts/${pathSegment(saId, 'sa_id', 'service_accounts.bind_certificate')}/bind-certificate`,
       body: body,
     });
   }
@@ -166,7 +167,7 @@ export class ServiceAccountsApi {
       operation: 'service_accounts.list_roles',
       method: 'GET',
       pathTemplate: '/api/v1/service-accounts/{service_account_id}/roles',
-      path: `/api/v1/service-accounts/${encodeURIComponent(serviceAccountId)}/roles`,
+      path: `/api/v1/service-accounts/${pathSegment(serviceAccountId, 'service_account_id', 'service_accounts.list_roles')}/roles`,
     });
     return wire;
   }
@@ -177,7 +178,7 @@ export class ServiceAccountsApi {
       operation: 'service_accounts.list_groups',
       method: 'GET',
       pathTemplate: '/api/v1/service-accounts/{service_account_id}/groups',
-      path: `/api/v1/service-accounts/${encodeURIComponent(serviceAccountId)}/groups`,
+      path: `/api/v1/service-accounts/${pathSegment(serviceAccountId, 'service_account_id', 'service_accounts.list_groups')}/groups`,
     });
     return wire;
   }

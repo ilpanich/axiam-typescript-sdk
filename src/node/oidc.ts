@@ -39,6 +39,7 @@ import {
   sanitizeAxiosError,
   Sensitive,
 } from '../core/index.js';
+import { pathSegment } from '../core/url.js';
 import { assertFiniteOption } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import { retryAfterMs, retryableNetworkError, statusIsRetryable } from '../rest/bareTransport.js';
@@ -1048,7 +1049,11 @@ export class OidcClient {
   async oidcDiscover(): Promise<OidcConfiguration> {
     const originKey = normalizeOrigin(this.#session.baseUrl);
     return this.#discoveryCache.get(originKey, async () => {
-      const response = await this.#get<OidcConfiguration>(DISCOVERY_PATH, 'oidc discovery request failed');
+      // §12.1 rule 3: discovery needs no credential, so it is given none.
+      const response = await this.#get<OidcConfiguration>(DISCOVERY_PATH, 'oidc discovery request failed', {
+        ...this.#session.noCredentialsConfig(),
+        axiamDetached: true,
+      } as AxiosRequestConfig);
       return response.data;
     });
   }
@@ -2179,7 +2184,7 @@ export class OidcClient {
   async umaReadResource(pat: Sensitive<string> | string, id: string): Promise<ResourceSet> {
     const wire = await this.#umaProtection<ResourceSetWire>(
       'get',
-      `/uma2/rreg/resource_set/${encodeURIComponent(id)}`,
+      `/uma2/rreg/resource_set/${pathSegment(id, 'id', 'umaReadResource')}`,
       pat,
     );
     return fromResourceSetWire(wire);
@@ -2201,7 +2206,7 @@ export class OidcClient {
   ): Promise<ResourceSet> {
     const wire = await this.#umaProtection<ResourceSetWire>(
       'put',
-      `/uma2/rreg/resource_set/${encodeURIComponent(id)}`,
+      `/uma2/rreg/resource_set/${pathSegment(id, 'id', 'umaUpdateResource')}`,
       pat,
       toResourceSetWire(resource),
     );
@@ -2212,7 +2217,7 @@ export class OidcClient {
   async umaDeleteResource(pat: Sensitive<string> | string, id: string): Promise<void> {
     await this.#umaProtection<void>(
       'delete',
-      `/uma2/rreg/resource_set/${encodeURIComponent(id)}`,
+      `/uma2/rreg/resource_set/${pathSegment(id, 'id', 'umaDeleteResource')}`,
       pat,
     );
   }
@@ -3157,9 +3162,9 @@ export class OidcClient {
   }
 
   /** GET through the session transport, mapping failures onto the §2 taxonomy. */
-  async #get<T>(url: string, fallbackMessage: string): Promise<AxiosResponse<T>> {
+  async #get<T>(url: string, fallbackMessage: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
     try {
-      return await this.#session.axios.get<T>(url);
+      return await this.#session.axios.get<T>(url, config);
     } catch (err) {
       throw mapOidcError(err, url, fallbackMessage);
     }

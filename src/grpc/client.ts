@@ -9,8 +9,8 @@
 import { readFileSync } from 'node:fs';
 import { createSecureContext, type SecureContextOptions } from 'node:tls';
 import * as grpc from '@grpc/grpc-js';
-import type { AccessDecision, ClientIdentity, Sensitive } from '../core/index.js';
-import { AuthError, resolveClientIdentity } from '../core/index.js';
+import type { AccessDecision, ClientIdentity } from '../core/index.js';
+import { AuthError, resolveClientIdentity, Sensitive } from '../core/index.js';
 import type { CnfClaim } from '../node/jwks.js';
 import type { NodeSession } from '../node/session.js';
 import { nodeTlsOptionsOf } from '../rest/session.js';
@@ -456,6 +456,7 @@ function buildCredentials(
   allowInsecure: boolean,
   identity: ClientIdentity | undefined,
   preferStrongestKex?: boolean,
+  addedCa?: string,
 ): grpc.ChannelCredentials {
   const isSecure = baseUrl.startsWith('https://') || baseUrl.startsWith('grpcs://');
   if (!isSecure) {
@@ -480,10 +481,48 @@ function buildCredentials(
   // secure context itself — with exactly the inputs `createSsl` would use —
   // and adds the hybrid-first groups. The context is this channel's own.
   const secureContext = createSecureContext(grpcSecureContextOptions(customCa, identity, preferStrongestKex));
+  // An inherited customCa is an added trust anchor (§6), as on the client's REST transport, so a gRPC
+  // endpoint with a publicly issued certificate still verifies.
+  if (addedCa !== undefined) {
+    // `addCACert` is not in the public typings; it is what `ca` itself calls after clearing the store.
+    (secureContext as unknown as { context: { addCACert(pem: string): void } }).context.addCACert(addedCa);
+  }
   // An IP-literal target must not be sent as the TLS ServerName (RFC 6066 §3;
   // Node 26 refuses it, issue #183), which grpc-js's own credentials always do.
   if (isIpTarget(baseUrl)) return new IpTargetChannelCredentials(secureContext, targetHost(baseUrl));
   return grpc.ChannelCredentials.createFromSecureContext(secureContext);
+}
+
+/** The options every gRPC client of this module takes. */
+interface GrpcClientOptions {
+  baseUrl: string;
+  customCa?: string;
+  allowInsecure?: boolean;
+  clientCert?: string;
+  clientKey?: string;
+}
+
+/**
+ * Channel credentials for a client of `session`: what `options` names, and for the rest the TLS
+ * material `session` was configured with (§6.1 rule 4). The identity is taken as a whole: once
+ * either `clientCert` or `clientKey` is given, neither half comes from the session.
+ */
+function sessionCredentials(session: NodeSession, options: GrpcClientOptions): grpc.ChannelCredentials {
+  const inherited = nodeTlsOptionsOf(session);
+  const ownIdentity = options.clientCert !== undefined || options.clientKey !== undefined;
+  const identity = ownIdentity
+    ? resolveClientIdentity(options) // throws on one half or a bad PEM
+    : inherited?.cert !== undefined && inherited.key !== undefined
+      ? { cert: inherited.cert, key: new Sensitive(inherited.key) }
+      : undefined;
+  return buildCredentials(
+    options.baseUrl,
+    options.customCa,
+    options.allowInsecure ?? false,
+    identity,
+    inherited?.preferStrongestKex,
+    options.customCa === undefined ? inherited?.ca : undefined,
+  );
 }
 
 /**
@@ -595,9 +634,10 @@ export class AuthzGrpcClient {
     session: NodeSession,
     options: {
       baseUrl: string;
+      /** PEM trust anchor (§6). When omitted, the session's `customCa` is added to the default roots. */
       customCa?: string;
       allowInsecure?: boolean;
-      /** PEM client-certificate chain for mutual TLS (§6.1); pair with `clientKey`. */
+      /** PEM client-certificate chain for mutual TLS (§6.1); pair with `clientKey`. Default: the session's identity. */
       clientCert?: string;
       /** PEM private key for mutual TLS (§6.1); pair with `clientCert`. Secret (§7). */
       clientKey?: string;
@@ -605,16 +645,7 @@ export class AuthzGrpcClient {
     clientFactory: AuthorizationServiceClientFactory = buildAuthorizationServiceClient,
   ) {
     this.#session = session;
-    // Validate + resolve the §6.1 identity (throws on one-of/bad-PEM, §6.1) and
-    // apply it to the gRPC channel — the SAME identity the REST transport uses.
-    const identity = resolveClientIdentity(options);
-    const credentials = buildCredentials(
-      options.baseUrl,
-      options.customCa,
-      options.allowInsecure ?? false,
-      identity,
-      nodeTlsOptionsOf(session)?.preferStrongestKex,
-    );
+    const credentials = sessionCredentials(session, options);
     this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
   }
 
@@ -662,9 +693,10 @@ export class UserInfoGrpcClient {
     session: NodeSession,
     options: {
       baseUrl: string;
+      /** PEM trust anchor (§6). When omitted, the session's `customCa` is added to the default roots. */
       customCa?: string;
       allowInsecure?: boolean;
-      /** PEM client-certificate chain for mutual TLS (§6.1); pair with `clientKey`. */
+      /** PEM client-certificate chain for mutual TLS (§6.1); pair with `clientKey`. Default: the session's identity. */
       clientCert?: string;
       /** PEM private key for mutual TLS (§6.1); pair with `clientCert`. Secret (§7). */
       clientKey?: string;
@@ -672,16 +704,7 @@ export class UserInfoGrpcClient {
     clientFactory: UserInfoServiceClientFactory = buildUserInfoServiceClient,
   ) {
     this.#session = session;
-    // Validate + resolve the §6.1 identity (throws on one-of/bad-PEM) and apply
-    // it to the gRPC channel — the SAME identity the REST/authz transports use.
-    const identity = resolveClientIdentity(options);
-    const credentials = buildCredentials(
-      options.baseUrl,
-      options.customCa,
-      options.allowInsecure ?? false,
-      identity,
-      nodeTlsOptionsOf(session)?.preferStrongestKex,
-    );
+    const credentials = sessionCredentials(session, options);
     this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
   }
 
@@ -733,9 +756,10 @@ export class TokenGrpcClient {
     session: NodeSession,
     options: {
       baseUrl: string;
+      /** PEM trust anchor (§6). When omitted, the session's `customCa` is added to the default roots. */
       customCa?: string;
       allowInsecure?: boolean;
-      /** PEM client-certificate chain for mutual TLS (§6.1); pair with `clientKey`. */
+      /** PEM client-certificate chain for mutual TLS (§6.1); pair with `clientKey`. Default: the session's identity. */
       clientCert?: string;
       /** PEM private key for mutual TLS (§6.1); pair with `clientCert`. Secret (§7). */
       clientKey?: string;
@@ -743,16 +767,7 @@ export class TokenGrpcClient {
     clientFactory: TokenServiceClientFactory = buildTokenServiceClient,
   ) {
     this.#session = session;
-    // Validate + resolve the §6.1 identity and apply it to the gRPC channel —
-    // the SAME identity the REST/authz/userinfo transports use.
-    const identity = resolveClientIdentity(options);
-    const credentials = buildCredentials(
-      options.baseUrl,
-      options.customCa,
-      options.allowInsecure ?? false,
-      identity,
-      nodeTlsOptionsOf(session)?.preferStrongestKex,
-    );
+    const credentials = sessionCredentials(session, options);
     this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
   }
 

@@ -99,6 +99,7 @@ interface CredentialWire {
   credential_id: string;
   name: string;
   credential_type: string;
+  algorithm?: string | null;
   created_at: string;
   last_used_at?: string | null;
 }
@@ -178,6 +179,7 @@ export async function webauthnRegisterFinish(
     credentialId: wire.credential_id,
     name: wire.name,
     credentialType: wire.credential_type,
+    ...(wire.algorithm ? { algorithm: wire.algorithm } : {}),
     createdAt: wire.created_at,
     ...(wire.last_used_at ? { lastUsedAt: wire.last_used_at } : {}),
   };

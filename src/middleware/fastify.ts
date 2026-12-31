@@ -2,15 +2,18 @@
 // `preHandler` hook via a FastifyPluginAsync, mirroring express.ts's
 // verification flow through the same shared verifyCore.
 
+import { logText } from '../core/logText.js';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { AuthError, AuthzError } from '../core/index.js';
+import { AuthzError } from '../core/index.js';
 import { assertAudiencePolicy } from '../core/guardPolicy.js';
+import { misconfiguredBody, recordMisconfiguration } from './misconfigured.js';
 import { ValidationError } from '../management/errors.js';
 import {
   assertAuthzClient,
   authzDeniedBody as authzDeniedBodyShared,
   authzUnavailableBody,
   evaluateAccess,
+  ACCESS_DENIED_MESSAGE,
   hasAnyRole,
   hasAnyScope,
   invalidRequestBody,
@@ -140,11 +143,16 @@ function buildAuthHook(session: VerifiableSession, operation: string): PreHandle
       (request as AxiamFastifyRequest).axiamUser = identity;
     } catch (err) {
       // A guard reconfigured after it was built: a server error, never a 401.
-      if (err instanceof ValidationError) throw err;
+      if (err instanceof ValidationError) {
+        recordMisconfiguration(session, err.message);
+        await reply.code(500).send(misconfiguredBody());
+        return;
+      }
       if (err instanceof AuthzError) {
         // §28.5 rule 5: this 403 is not a `no_grant` scope denial, so it gains
         // no header.
-        await reply.code(403).send(authzDeniedBody(err.message));
+        session.logger?.debug('axiam_sdk.guard', 'access denied', { reason: logText(err.message) });
+        await reply.code(403).send(authzDeniedBody(ACCESS_DENIED_MESSAGE));
         return;
       }
       // §28.4: a credential was presented and rejected. Expired, not yet
@@ -153,10 +161,10 @@ function buildAuthHook(session: VerifiableSession, operation: string): PreHandle
       // indistinguishably. Every distinction a 401 draws for an
       // unauthenticated stranger is an oracle.
       if (challenges) void reply.header('WWW-Authenticate', challenges.invalidToken);
-      if (err instanceof AuthError) {
-        await reply.code(401).send(invalidTokenBody(err.message));
-        return;
-      }
+      // The reason is for the application's log, not for whoever sent the token.
+      session.logger?.debug('axiam_sdk.guard', 'token refused', {
+        reason: logText(err instanceof Error ? err.message : 'unknown'),
+      });
       await reply.code(401).send(invalidTokenBody('invalid or expired token'));
     }
   };
@@ -254,7 +262,11 @@ export function requireAccessHook(
       axiamUser.permissions,
     );
     if (outcome.kind === 'denied') {
-      opts?.logger?.debug('axiam_sdk.authz', 'access denied', { action, resourceId });
+      opts?.logger?.debug('axiam_sdk.authz', 'access denied', {
+        action,
+        resourceId: logText(resourceId),
+        reason: outcome.reason,
+      });
       // §20.3's UMA challenge wins where both apply — see `requireAccess` for
       // why. Only one `WWW-Authenticate` value is emitted either way.
       const challenge = outcome.challenge ?? challengeFor403(challenges, outcome.reasonCode);
@@ -268,7 +280,11 @@ export function requireAccessHook(
       return;
     }
     if (outcome.kind === 'unavailable') {
-      opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', { action, resourceId });
+      opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', {
+        action,
+        resourceId: logText(resourceId),
+        reason: outcome.reason,
+      });
       await reply.code(503).send(authzUnavailableBody(outcome.message));
       return;
     }

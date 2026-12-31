@@ -20,12 +20,60 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-This SDK conforms to **contract 1.75**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
+This SDK conforms to **contract 1.76** ([what it adds](#contract-176--axiam-190)): CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
 §20, §21, §22, §23, §24, §25, §26, §27 (with §27.6.2), §28, §28.12, §29, §30, §31, §32, §33, §36, §37 and §38
 (rows 1, 2 and 3), with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
+
+### Contract 1.76 — AXIAM 1.9.0
+
+§34.20's normative clauses that name this SDK are implemented. §27 is now 216 operations in 30
+namespaces, 13 of them `replace` writes. **The `emailTemplates` namespace and
+`privacy.getOidcConsentClient` need AXIAM 1.9.0 or later**; everything else keeps working against
+an older server.
+
+- **Email templates.** `client.emailTemplates`: `list`, `get`, `set` and `delete`, each `…Org` and
+  `…Tenant`. `set…` replaces all three texts. An unknown `kind` or `source` is kept as sent.
+- **No session needed.** `platform.health`, `platform.ready` and `privacy.cancelDelete` work on a
+  client that never signed in: someone whose account is marked for deletion cannot sign in.
+- **Exports return their content.** `privacy.downloadExport` and `tenants.exportAudit` resolve to
+  a `Uint8Array`, the body as received. Both hold personal data. The personal download link works
+  once and the call is never retried: store the bytes, and request a new export if the answer was
+  lost. The audit trail is held in memory. The client's `requestTimeoutMs` applies to the
+  transfer: a large export can need a longer one.
+
+  ```ts
+  const exported = await client.privacy.downloadExport(token);
+  await writeFile('my-data.json', exported);
+  const trail = await client.tenants.exportAudit(tenantId); // NDJSON
+  await writeFile('audit.ndjson', trail);
+  ```
+
+- **Consent screen.** `privacy.getOidcConsentClient(clientId, redirectUri?)`.
+- **Optional members.** `ServiceAccountResponse.tokens_valid_after`,
+  `AccountLockReport.address_history` (empty when absent; `console.log` and `util.inspect` show no
+  address of a report), `link_deletion_grace_days` on the directory models
+  (`setDirectoryConfigFrom` carries it), and `algorithm` on `MfaMethodResponse`,
+  `ComplianceReportEntry` and `WebauthnCredential`.
+- **Rotating your own secret.** `serviceAccounts.rotateSecret` of the account whose token the
+  client holds (adopted client credentials or a device token) drops that token: sign in again.
+- **Path parameters** are one percent-encoded segment each; `''`, `'.'` and `'..'` are refused
+  with a `NetworkError` before anything is sent.
+- **Guards.** The `401` of a refused token from the Express middleware and the Fastify plugin says
+  `invalid or expired token` and nothing about why. The reason goes to the optional
+  `VerifiableSession.logger`; a failed JWKS fetch is a `console.warn`. Neither carries the token.
+  A `503` `authz_unavailable` says `authorization service unavailable` (the transport's error goes to
+  the helper's `logger`); a guard that finds itself misconfigured at a request answers `500`
+  `internal_error`; the login callback's `401` says an RFC 6749 `error` code or
+  `the sign-in failed` (the rest goes to its `logger`). Every `403` of `requireAccess` says
+  `access denied`, for a denial and for a server `403` alike; the decision's reason goes to the
+  helper's `logger`, control characters escaped.
+- **Manifest.** `apply` cannot be cancelled. Still, `close()`, a sign-out or another sign-in while it
+  runs ends a role rebind between its two calls: await `apply` first.
+- **Organizations.** A deployment operator's `organizations.list` now returns every organization:
+  match on id or slug, never take the first item.
 
 ### Contract 1.75 — second round of the audit (§34.19, §27.17)
 
@@ -54,7 +102,7 @@ namespaces) and regenerated the §27 layer.
 
 | Clause | What it does here |
 |---|---|
-| (a) own-account step-up (§5.2 rule 4) | `users.update` carries `current_password` as a `Sensitive<string>` (required by the server when you change your **own** email). `users.deleteMfaMethod(userId, methodId, currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional `Sensitive<string>`: given, the body is exactly `{"current_password": …}`; not given, no body and no `Content-Type`. `mfaConfirm(totpCode, currentPassword?)` and `webauthnRegisterFinish(…, currentPassword?)` gain an optional trailing argument, omitted from the body when not given. A request carrying a password or a single-use proof (a TOTP code, a WebAuthn or setup state token, a link `state`, a reset token) is **not replayed by the §9 refresh guard** after its `401` (every wrong attempt counts against the lockout policy): the `401` is an `AuthError` at once — refresh and call again yourself if it was the session. In Node an access token known to be expired is refreshed before such a request is sent. No redirect is followed for any request other than `GET` or `HEAD` (Node; a browser follows redirects itself). |
+| (a) own-account step-up (§5.2 rule 4) | `users.update` carries `current_password` as a `Sensitive<string>` (required by the server when you change your **own** email). `users.deleteMfaMethod(userId, methodId, currentPassword?)` and `users.resetMfa(userId, currentPassword?)` take an optional `Sensitive<string>`: given, the body is exactly `{"current_password": …}`; not given, no body and no `Content-Type`. `mfaConfirm(totpCode, currentPassword?)` and `webauthnRegisterFinish(…, currentPassword?)` gain an optional trailing argument, omitted from the body when not given. A request carrying a password or a single-use proof (a TOTP code, a WebAuthn or setup state token, a link `state`, a reset token) is **not replayed by the §9 refresh guard** after its `401` (every wrong attempt counts against the lockout policy): the `401` is an `AuthError` at once — refresh and call again yourself if it was the session. In Node an access token known to be expired is refreshed before such a request is sent. No redirect is followed for any request other than `GET` or `HEAD` (Node; a browser follows redirects itself). Since contract 1.76 Node follows a `GET` or `HEAD` redirect only within its origin or from `http:80` to `https:443` of the same host; any other is a `NetworkError`. |
 | (b) account-lock reports | `users.listLockReports(status?, page)` / `listLockReportsAll`, `users.getLockReport(id)`, `users.resolveLockReport(id, { outcome, resolution_note? })`; `AccountLockReport`, `UnlockRequest`, `UnlockResponse`, and the open enums `AccountLockReportStatus`, `UnlockOutcome`. `users.update` (also to `PendingVerification`) and `users.unlock` answer `409` (`ConflictError`) while a report is open. After resolving one, read `account_status` of the answer: an account that was `Inactive` or `Locked` before keeps that status, so do not take `Active` for granted. |
 | (c) provider linking (§38) | see "Linking a sign-in provider" below; `users.inviteProviderLink(userId, { federation_config_id })` is generated. |
 | (d) role sources | `users.listRoles` answers `UserRoleAssignment[]` — every `RoleAssignment` member plus `source` (open enum `"direct"` \| `"group"`), `group_id?`, `group_name?`. **Source-breaking** for code that named `RoleAssignment[]` as this call's type. |
@@ -473,7 +521,7 @@ browser bundle pulls in no Node-only code. §12.2 forbids splitting them across 
 the four operations contract 1.38 adds are on `OidcClient` too, with the nine that preceded
 them, even though three of them need no Node-only code at all.
 
-§27 is implemented **in full**, both halves: the 207-operation imperative surface *and*
+§27 is implemented **in full**, both halves: the 216-operation imperative surface *and*
 the §27.6 declarative manifest with its §27.7 `defineManifest` and decorator forms. The
 contract asks an SDK that ships only one half to say which; this one ships both.
 
@@ -667,6 +715,17 @@ For IoT devices and service accounts authenticated by **mutual TLS** (CONTRACT.m
 pass a PEM client-certificate chain and its PEM private key. The identity is presented on
 **both** the REST and gRPC transports of the same client. Presenting a client certificate
 **never** relaxes server verification — strict TLS stays on.
+
+`AuthzGrpcClient`, `UserInfoGrpcClient` and `TokenGrpcClient` take `customCa`, `clientCert`
+and `clientKey` from the session they are built on, so they need not be passed again. Values
+passed to the gRPC client win:
+
+- `clientCert` and `clientKey` are replaced as a pair. Passing only one of them throws; it is
+  never completed from the session.
+- A session's `customCa` is added to the default trust roots, as on REST. A `customCa` passed
+  to the gRPC client replaces the default roots of that channel.
+
+The session's identity is presented to the gRPC client's `baseUrl`, whatever its host and port.
 
 ```typescript
 import { readFileSync } from 'node:fs';
@@ -1023,6 +1082,9 @@ await consume(
 // `routingKey`, `tenantId` and `reason` (`malformed` | `unsigned` | `signature` | `key_version` |
 // `stale` | `replay`) — never a signature, a nonce, a key or the body. To consume both event types,
 // run two consumers, each typed.
+// A correctly signed message whose `tenant_id` is not `tenantId`, compared as UUIDs, is discarded as
+// `malformed`: every holder of the tenant's subkey can sign, so the signature alone does not show which
+// tenant a message is for. A `tenantId` that is not a UUID is refused when the consumer starts.
 ```
 
 #### Authorization over AMQP — `AuthzRequester` (contract 1.68, §8)
@@ -2450,6 +2512,10 @@ if (verified.sid) {
 }
 ```
 
+Without a valid `id_token_hint` for the browser's current session, AXIAM (1.9.0) asks
+the person "Do you want to sign out?". They may stay signed in, so your
+`post_logout_redirect_uri` is not certain to be called.
+
 The verifier is where the security weight sits — the input arrives unsolicited and
 instructs you to terminate a session. It checks the signature (same JWKS path, same
 `kid`-required discipline as §12.4), `iss`, `aud`, that `events` carries the
@@ -3416,6 +3482,10 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
   - A changed `inherit` on one scope is `unassign` then `assign`; a failed re-assign restores the
     previous binding and reports both outcomes as a `'rebind-failed'` step.
     If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role that carries a `deny` grant widens access meanwhile.
+    The same holds when the unassign succeeds and both the assign and the restore fail. After such a
+    failure, run `plan` and look before running `apply` again.
+  - `plan` and `apply` of one client wait for each other, so a run never reads between another's
+    unassign and assign. Another client or process is not waited for.
   - A new assignment carries the `tenant_scope` the subject's other assignments of that role share.
     When they differ, `plan` throws `ValidationError`: make that one with `roles.assignTo*`. A role
     the subject does not hold yet is assigned without one, which in an organization's scope reaches

@@ -2,15 +2,18 @@
 // promise of an async handler, so a rejection there would hang the request:
 // every async handler below goes through `forwardErrors`.
 
+import { logText } from '../core/logText.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { AuthError, AuthzError } from '../core/index.js';
+import { AuthzError } from '../core/index.js';
 import { assertAudiencePolicy } from '../core/guardPolicy.js';
+import { misconfiguredBody, recordMisconfiguration } from './misconfigured.js';
 import { ValidationError } from '../management/errors.js';
 import {
   assertAuthzClient,
   authzDeniedBody as authzDeniedBodyShared,
   authzUnavailableBody,
   evaluateAccess,
+  ACCESS_DENIED_MESSAGE,
   hasAnyRole,
   hasAnyScope,
   invalidRequestBody,
@@ -141,6 +144,7 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       }
     }
 
+    let identity: Awaited<ReturnType<typeof authenticateRequest>>;
     try {
       // §10.1 rule 9: the one piece of transport evidence this middleware can
       // gather on its own — the peer certificate the TLS layer verified for
@@ -149,16 +153,19 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       // carries no certificate, which is exactly "no evidence" and refuses a
       // cnf-bound token rather than accepting one (see verifyCore.ts).
       const proofs = await certificateProofFromSocket(req.socket);
-      const identity = await authenticateRequest(session, credential.token, proofs);
-      (req as AxiamRequest).axiamUser = identity;
-      next();
+      identity = await authenticateRequest(session, credential.token, proofs);
     } catch (err) {
       // A guard reconfigured after it was built: a server error, never a 401.
-      if (err instanceof ValidationError) throw err;
+      if (err instanceof ValidationError) {
+        recordMisconfiguration(session, err.message);
+        res.status(500).json(misconfiguredBody());
+        return;
+      }
       if (err instanceof AuthzError) {
         // §28.5 rule 5: this 403 is not a `no_grant` scope denial, so it gains
         // no header.
-        res.status(403).json(authzDeniedBody(err.message));
+        session.logger?.debug('axiam_sdk.guard', 'access denied', { reason: logText(err.message) });
+        res.status(403).json(authzDeniedBody(ACCESS_DENIED_MESSAGE));
         return;
       }
       // §28.4: a credential was presented and rejected. Expired, not yet
@@ -167,12 +174,16 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       // indistinguishably. Every distinction a 401 draws for an
       // unauthenticated stranger is an oracle.
       if (challenges) res.setHeader('WWW-Authenticate', challenges.invalidToken);
-      if (err instanceof AuthError) {
-        res.status(401).json(invalidTokenBody(err.message));
-        return;
-      }
+      // The reason is for the application's log, not for whoever sent the token.
+      session.logger?.debug('axiam_sdk.guard', 'token refused', {
+        reason: logText(err instanceof Error ? err.message : 'unknown'),
+      });
       res.status(401).json(invalidTokenBody('invalid or expired token'));
+      return;
     }
+    // Outside the `try`: what the application throws is its own error, not a refused token.
+    (req as AxiamRequest).axiamUser = identity;
+    next();
   });
 }
 
@@ -249,7 +260,11 @@ export function requireAccess(
       axiamUser.permissions,
     );
     if (outcome.kind === 'denied') {
-      opts?.logger?.debug('axiam_sdk.authz', 'access denied', { action, resourceId });
+      opts?.logger?.debug('axiam_sdk.authz', 'access denied', {
+        action,
+        resourceId: logText(resourceId),
+        reason: outcome.reason,
+      });
       // §20.3's UMA challenge wins where both apply: it is per-route opt-in and
       // carries a live ticket for the exact authority just refused, where
       // §28.5 rule 5's is the generic "ask for this scope" hint. Only one
@@ -267,7 +282,11 @@ export function requireAccess(
       return;
     }
     if (outcome.kind === 'unavailable') {
-      opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', { action, resourceId });
+      opts?.logger?.debug('axiam_sdk.authz', 'authz check unavailable', {
+        action,
+        resourceId: logText(resourceId),
+        reason: outcome.reason,
+      });
       res.status(503).json(authzUnavailableBody(outcome.message));
       return;
     }

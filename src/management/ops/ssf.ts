@@ -18,6 +18,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -58,7 +59,7 @@ export class SsfApi {
       operation: 'ssf.list_streams',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams',
-      path: `/api/v1/tenants/${tenantId}/ssf/streams`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.list_streams')}/ssf/streams`,
       query: { ...pageQuery(page) },
     });
     return { items: wire.items.map(models.scrubSsfStream), total: wire.total, offset: wire.offset, limit: wire.limit };
@@ -87,7 +88,7 @@ export class SsfApi {
       operation: 'ssf.create_stream',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams',
-      path: `/api/v1/tenants/${tenantId}/ssf/streams`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.create_stream')}/ssf/streams`,
       body: models.omitNullMembers(models.ssfStreamInputToWire(body), ["expected_updated_at"]),
     });
     return models.scrubSsfStream(wire);
@@ -100,7 +101,7 @@ export class SsfApi {
       operation: 'ssf.get_stream',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}',
-      path: `/api/v1/tenants/${tenantId}/ssf/streams/${encodeURIComponent(streamId)}`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.get_stream')}/ssf/streams/${pathSegment(streamId, 'stream_id', 'ssf.get_stream')}`,
     });
     return models.scrubSsfStream(wire);
   }
@@ -142,7 +143,7 @@ export class SsfApi {
       operation: 'ssf.update_stream',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}',
-      path: `/api/v1/tenants/${tenantId}/ssf/streams/${encodeURIComponent(streamId)}`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.update_stream')}/ssf/streams/${pathSegment(streamId, 'stream_id', 'ssf.update_stream')}`,
       body: models.omitNullMembers(models.ssfStreamInputToWire(body), ["expected_updated_at"]),
     });
     return models.scrubSsfStream(wire);
@@ -160,7 +161,7 @@ export class SsfApi {
       operation: 'ssf.delete_stream',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}',
-      path: `/api/v1/tenants/${tenantId}/ssf/streams/${encodeURIComponent(streamId)}`,
+      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.delete_stream')}/ssf/streams/${pathSegment(streamId, 'stream_id', 'ssf.delete_stream')}`,
     });
   }
 

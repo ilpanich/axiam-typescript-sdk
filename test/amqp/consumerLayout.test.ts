@@ -49,7 +49,7 @@ async function run(content: Buffer | string, key: Buffer = SUBKEY, eventType: 'A
   const handler = vi.fn(async (_event: Record<string, unknown>) => {});
   // The vectors are dated 2026-07-10; a wide skew keeps this test about the wire, not the clock.
   await verifyAndDispatch(channel, message(content), key, handler, {
-    tenantId: '99999999-9999-9999-9999-999999999999',
+    tenantId: '11111111-1111-1111-1111-111111111111',
     eventType,
     skewMs: Number.MAX_SAFE_INTEGER,
     nonceStore: new InMemoryNonceStore(),

@@ -15,6 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 
 /**
  * The `oauth2_clients` namespace handle.
@@ -86,7 +87,7 @@ export class Oauth2ClientsApi {
       operation: 'oauth2_clients.get',
       method: 'GET',
       pathTemplate: '/api/v1/oauth2-clients/{id}',
-      path: `/api/v1/oauth2-clients/${encodeURIComponent(id)}`,
+      path: `/api/v1/oauth2-clients/${pathSegment(id, 'id', 'oauth2_clients.get')}`,
     });
     return wire;
   }
@@ -102,7 +103,7 @@ export class Oauth2ClientsApi {
       operation: 'oauth2_clients.update',
       method: 'PUT',
       pathTemplate: '/api/v1/oauth2-clients/{id}',
-      path: `/api/v1/oauth2-clients/${encodeURIComponent(id)}`,
+      path: `/api/v1/oauth2-clients/${pathSegment(id, 'id', 'oauth2_clients.update')}`,
       body: body,
     });
     return wire;
@@ -119,7 +120,7 @@ export class Oauth2ClientsApi {
       operation: 'oauth2_clients.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/oauth2-clients/{id}',
-      path: `/api/v1/oauth2-clients/${encodeURIComponent(id)}`,
+      path: `/api/v1/oauth2-clients/${pathSegment(id, 'id', 'oauth2_clients.delete')}`,
     });
   }
 
@@ -171,7 +172,7 @@ export class Oauth2ClientsApi {
       operation: 'oauth2_clients.revoke_registration_token',
       method: 'DELETE',
       pathTemplate: '/api/v1/oauth2-clients/registration-tokens/{token_id}',
-      path: `/api/v1/oauth2-clients/registration-tokens/${encodeURIComponent(tokenId)}`,
+      path: `/api/v1/oauth2-clients/registration-tokens/${pathSegment(tokenId, 'token_id', 'oauth2_clients.revoke_registration_token')}`,
     });
   }
 

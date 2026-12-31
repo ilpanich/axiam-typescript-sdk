@@ -112,14 +112,25 @@ export interface AmqpTlsOptions {
 export function assertAmqpsUrl(url: string, what = 'AMQP URL'): void {
   if (!url.trim().toLowerCase().startsWith('amqps://')) {
     throw new NetworkError(
-      `${what} must use amqps:// (CONTRACT.md §8b rules 1 and 5) — got ` +
-        `${JSON.stringify(url)}. Broker traffic carries authorization requests, ` +
+      // Never the URL: it can hold the broker password.
+      `${what} must use amqps:// (CONTRACT.md §8b rules 1 and 5). ` +
+        'Broker traffic carries authorization requests, ' +
         'audit events and reactor replies across a trust boundary; HMAC signing ' +
         'gives them authenticity and replay protection, not confidentiality. ' +
         'There is no plaintext fallback and no verification-skip switch — supply ' +
         "a private broker CA with `caCert` if the broker's certificate is not " +
         'publicly issued.',
     );
+  }
+  // A library would connect an empty host to `localhost`, as `guest`.
+  let host = '';
+  try {
+    host = new URL(url.trim()).hostname;
+  } catch {
+    // Not kept: the parser's error holds the URL, password included.
+  }
+  if (host === '') {
+    throw new NetworkError(`${what} must name a readable broker host and port (CONTRACT.md §8b).`);
   }
 }
 

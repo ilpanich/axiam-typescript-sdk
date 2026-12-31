@@ -222,6 +222,17 @@ describe.each(Object.keys(SUBJECTS) as Array<keyof typeof SUBJECTS>)('one role o
     expect(state.bodies[0]).toMatchObject({ inherit: false, tenant_scope: [T1] });
   });
 
+  it('a rebind whose assign and restore both fail reports each error on its own', async () => {
+    const state = tenant(kind, [{ resource_id: A }], { assign: 403 });
+    const report = await api().apply(manifest(kind, [on('a', false)]));
+    expect(state.log).toEqual([`unassign ${A}`, `assign ${A}`, `assign ${A}`]);
+    expect(report.steps.map((s) => s.outcome).find((o) => o.status === 'rebind-failed')).toMatchObject({
+      restoreSucceeded: false,
+      message: expect.stringContaining('refused'),
+      restoreMessage: expect.stringContaining('refused'),
+    });
+  });
+
   it('a new scope carries the tenant_scope all held ones share, whatever its order', async () => {
     const state = tenant(kind, [
       { resource_id: A, tenant_scope: [T1, T2] },

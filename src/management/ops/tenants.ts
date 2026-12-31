@@ -15,6 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -54,7 +55,7 @@ export class TenantsApi {
       operation: 'tenants.list',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants',
-      path: `/api/v1/organizations/${orgId}/tenants`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.list')}/tenants`,
       query: { ...pageQuery(page) },
     });
     return wire;
@@ -83,7 +84,7 @@ export class TenantsApi {
       operation: 'tenants.create',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants',
-      path: `/api/v1/organizations/${orgId}/tenants`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.create')}/tenants`,
       body: body,
     });
     return wire;
@@ -102,7 +103,7 @@ export class TenantsApi {
       operation: 'tenants.get',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}',
-      path: `/api/v1/organizations/${orgId}/tenants/${encodeURIComponent(tenantId)}`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.get')}/tenants/${pathSegment(tenantId, 'tenant_id', 'tenants.get')}`,
     });
     return wire;
   }
@@ -119,7 +120,7 @@ export class TenantsApi {
       operation: 'tenants.update',
       method: 'PUT',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}',
-      path: `/api/v1/organizations/${orgId}/tenants/${encodeURIComponent(tenantId)}`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.update')}/tenants/${pathSegment(tenantId, 'tenant_id', 'tenants.update')}`,
       body: body,
     });
     return wire;
@@ -137,7 +138,7 @@ export class TenantsApi {
       operation: 'tenants.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}',
-      path: `/api/v1/organizations/${orgId}/tenants/${encodeURIComponent(tenantId)}`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.delete')}/tenants/${pathSegment(tenantId, 'tenant_id', 'tenants.delete')}`,
     });
   }
 
@@ -150,15 +151,22 @@ export class TenantsApi {
    *
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
+   *
+   * Returns the audit trail (NDJSON) as the bytes received: personal data. The
+   * whole trail is held in memory; for a very large one, request the route
+   * directly and stream it. The client's `requestTimeoutMs` applies to the
+   * transfer: a large export can need a longer one.
    */
-  async exportAudit(tenantId: string): Promise<void> {
+  async exportAudit(tenantId: string): Promise<Uint8Array> {
     const orgId = resolveOrg(this.#client, this.#scope, "tenants.export_audit");
-    await sendManagement<void>(this.#client, {
+    const wire = await sendManagement<Uint8Array>(this.#client, {
       operation: 'tenants.export_audit',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export',
-      path: `/api/v1/organizations/${orgId}/tenants/${encodeURIComponent(tenantId)}/audit-export`,
+      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.export_audit')}/tenants/${pathSegment(tenantId, 'tenant_id', 'tenants.export_audit')}/audit-export`,
+      raw: true,
     });
+    return wire;
   }
 
 }

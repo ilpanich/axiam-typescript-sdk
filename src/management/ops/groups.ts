@@ -15,6 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 
 /**
  * The `groups` namespace handle.
@@ -81,7 +82,7 @@ export class GroupsApi {
       operation: 'groups.get',
       method: 'GET',
       pathTemplate: '/api/v1/groups/{group_id}',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.get')}`,
     });
     return wire;
   }
@@ -97,7 +98,7 @@ export class GroupsApi {
       operation: 'groups.update',
       method: 'PUT',
       pathTemplate: '/api/v1/groups/{group_id}',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.update')}`,
       body: body,
     });
     return wire;
@@ -114,7 +115,7 @@ export class GroupsApi {
       operation: 'groups.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/groups/{group_id}',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.delete')}`,
     });
   }
 
@@ -124,7 +125,7 @@ export class GroupsApi {
       operation: 'groups.list_members',
       method: 'GET',
       pathTemplate: '/api/v1/groups/{group_id}/members',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}/members`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.list_members')}/members`,
       query: { ...pageQuery(page) },
     });
     return wire;
@@ -152,7 +153,7 @@ export class GroupsApi {
       operation: 'groups.add_member',
       method: 'POST',
       pathTemplate: '/api/v1/groups/{group_id}/members',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}/members`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.add_member')}/members`,
       body: body,
     });
   }
@@ -168,7 +169,7 @@ export class GroupsApi {
       operation: 'groups.remove_member',
       method: 'DELETE',
       pathTemplate: '/api/v1/groups/{group_id}/members/{user_id}',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.remove_member')}/members/${pathSegment(userId, 'user_id', 'groups.remove_member')}`,
     });
   }
 
@@ -178,7 +179,7 @@ export class GroupsApi {
       operation: 'groups.list_roles',
       method: 'GET',
       pathTemplate: '/api/v1/groups/{group_id}/roles',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}/roles`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.list_roles')}/roles`,
     });
     return wire;
   }
@@ -189,7 +190,7 @@ export class GroupsApi {
       operation: 'groups.list_service_accounts',
       method: 'GET',
       pathTemplate: '/api/v1/groups/{group_id}/service-accounts',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}/service-accounts`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.list_service_accounts')}/service-accounts`,
       query: { ...pageQuery(page) },
     });
     return wire;
@@ -218,7 +219,7 @@ export class GroupsApi {
       operation: 'groups.add_service_account',
       method: 'POST',
       pathTemplate: '/api/v1/groups/{group_id}/service-accounts',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}/service-accounts`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.add_service_account')}/service-accounts`,
       body: body,
     });
   }
@@ -234,7 +235,7 @@ export class GroupsApi {
       operation: 'groups.remove_service_account',
       method: 'DELETE',
       pathTemplate: '/api/v1/groups/{group_id}/service-accounts/{service_account_id}',
-      path: `/api/v1/groups/${encodeURIComponent(groupId)}/service-accounts/${encodeURIComponent(serviceAccountId)}`,
+      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.remove_service_account')}/service-accounts/${pathSegment(serviceAccountId, 'service_account_id', 'groups.remove_service_account')}`,
     });
   }
 

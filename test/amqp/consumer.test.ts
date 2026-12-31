@@ -11,7 +11,7 @@ import {
 } from '../../src/amqp/consumer.js';
 
 const SIGNING_KEY = Buffer.from('consumer-test-signing-key', 'utf8');
-const OPTS = { tenantId: '99999999-9999-9999-9999-999999999999', eventType: 'AuthzRequest' } as const;
+const OPTS = { tenantId: '11111111-1111-1111-1111-111111111111', eventType: 'AuthzRequest' } as const;
 
 function makeMessage(content: Buffer, exchange = 'axiam.authz.request', routingKey = 'authz'): ConsumeMessage {
   return {

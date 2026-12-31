@@ -258,6 +258,11 @@ export function setDirectoryConfigFrom(config: DirectoryConfig): SetDirectoryCon
     group_nesting_depth: config.group_nesting_depth,
     jit_provisioning: config.jit_provisioning,
     kind: config.kind,
+    // Contract 1.76 §30.2: left out only when the server sent none (before
+    // 1.9.0); a replacement without it resets the grace period to 7 days.
+    ...(config.link_deletion_grace_days === undefined
+      ? {}
+      : { link_deletion_grace_days: config.link_deletion_grace_days }),
     start_tls: config.start_tls,
     sync_interval_secs: config.sync_interval_secs,
     trust_anchors_pem: [...config.trust_anchors_pem],

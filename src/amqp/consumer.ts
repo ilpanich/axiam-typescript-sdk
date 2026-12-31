@@ -238,7 +238,9 @@ export interface ConsumeOptions {
   /**
    * The consumer's OWN tenant: the tenant whose signing subkey `signingKey`
    * is (CONTRACT.md §8 rule 1). Every discard event names it as `tenantId`;
-   * a `tenant_id` read from a message body is never logged (D-8).
+   * a `tenant_id` read from a message body is never logged (D-8). It must be a
+   * UUID, and a verified message naming another tenant is discarded as
+   * `malformed` and never reaches the handler (contract 1.76).
    */
   tenantId: string;
   /**
@@ -298,6 +300,9 @@ function assertConsumeConfig(options: ConsumeOptions, where: string): void {
   assertSkew(options?.skewMs, `${where}: options.skewMs`);
   if (typeof options?.tenantId !== 'string' || options.tenantId === '') {
     throw new TypeError(`${where}: options.tenantId (the consumer's own tenant) is required`);
+  }
+  if (!UUID.test(options.tenantId)) {
+    throw new TypeError(`${where}: options.tenantId is not a UUID`);
   }
   if (!Object.prototype.hasOwnProperty.call(EVENT_SPECS, options.eventType)) {
     throw new TypeError(`${where}: options.eventType must be 'AuthzRequest' or 'AuditEventMessage'`);
@@ -473,6 +478,13 @@ export async function verifyAndDispatch(
     canonical.toString('utf8'),
   );
   if (keyVersionToken === null || !/^\d+$/.test(keyVersionToken[1]) || !decodesAs(spec.kinds, body)) {
+    refuse('malformed');
+    return;
+  }
+  // (5) too (contract 1.76): the body names this consumer's tenant, compared as UUIDs (both are
+  // canonical here, so only the letter case can differ). Every holder of the subkey can sign, so
+  // the HMAC does not show it.
+  if ((body.tenant_id as string).toLowerCase() !== options.tenantId.toLowerCase()) {
     refuse('malformed');
     return;
   }

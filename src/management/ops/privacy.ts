@@ -13,6 +13,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import { pathSegment } from '../../core/url.js';
 
 /**
  * The `privacy` namespace handle.
@@ -57,14 +58,22 @@ export class PrivacyApi {
    *
    * Takes a console sign-in only: a token minted for an OAuth2 client is `403`
    * (§34.11 (a)). A relying party sends its user to the AXIAM console.
+   *
+   * Returns the export as the bytes received: personal data. **The link works
+   * once** and the call is never retried: store the bytes, and request a new
+   * export if the answer was lost. The client's `requestTimeoutMs` applies to
+   * the transfer: a large export can need a longer one.
    */
-  async downloadExport(token: string): Promise<void> {
-    await sendManagement<void>(this.#client, {
+  async downloadExport(token: string): Promise<Uint8Array> {
+    const wire = await sendManagement<Uint8Array>(this.#client, {
       operation: 'privacy.download_export',
       method: 'GET',
       pathTemplate: '/api/v1/account/export/{token}',
-      path: `/api/v1/account/export/${encodeURIComponent(token)}`,
+      path: `/api/v1/account/export/${pathSegment(token, 'token', 'privacy.download_export')}`,
+      raw: true,
+      noRetry: true,
     });
+    return wire;
   }
 
   /**
@@ -86,7 +95,11 @@ export class PrivacyApi {
     });
   }
 
-  /** `GET /api/v1/auth/account/delete/cancel` */
+  /**
+   * `GET /api/v1/auth/account/delete/cancel`
+   *
+   * This call needs no session.
+   */
   async cancelDelete(token: string): Promise<void> {
     await sendManagement<void>(this.#client, {
       operation: 'privacy.cancel_delete',
@@ -94,6 +107,8 @@ export class PrivacyApi {
       pathTemplate: '/api/v1/auth/account/delete/cancel',
       path: '/api/v1/auth/account/delete/cancel',
       query: { "token": token },
+      noRetry: true,
+      anonymous: true,
     });
   }
 
@@ -104,6 +119,18 @@ export class PrivacyApi {
       method: 'GET',
       pathTemplate: '/api/v1/account/consents',
       path: '/api/v1/account/consents',
+    });
+    return wire;
+  }
+
+  /** `GET /api/v1/account/consents/oidc-client` */
+  async getOidcConsentClient(clientId: string, redirectUri?: string): Promise<models.ConsentClientInfo> {
+    const wire = await sendManagement<models.ConsentClientInfo>(this.#client, {
+      operation: 'privacy.get_oidc_consent_client',
+      method: 'GET',
+      pathTemplate: '/api/v1/account/consents/oidc-client',
+      path: '/api/v1/account/consents/oidc-client',
+      query: { "client_id": clientId, 'redirect_uri': redirectUri },
     });
     return wire;
   }
@@ -141,7 +168,7 @@ export class PrivacyApi {
       operation: 'privacy.withdraw_scope_consent',
       method: 'DELETE',
       pathTemplate: '/api/v1/account/consents/oidc-scopes/{client_id}',
-      path: `/api/v1/account/consents/oidc-scopes/${encodeURIComponent(clientId)}`,
+      path: `/api/v1/account/consents/oidc-scopes/${pathSegment(clientId, 'client_id', 'privacy.withdraw_scope_consent')}`,
     });
   }
 

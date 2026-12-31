@@ -556,7 +556,14 @@ class JwksCache {
     if (sinceLast >= 0 && sinceLast < COOLDOWN_DURATION_MS) return; // (a backwards clock never blocks)
     this.#lastAttemptMs = now; // a failed attempt counts toward the window
     this.#inflight = this.#fetch()
-      .catch(() => undefined) // a failed refresh changes nothing
+      // A failed refresh changes nothing. It is recorded once per attempt (the window
+      // bounds the rate), by the kind of failure only.
+      .catch((err: unknown) => {
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[axiam-sdk] the JSON Web Key Set could not be fetched (${err instanceof Error ? err.name : 'unknown'})`,
+        );
+      })
       .finally(() => {
         this.#inflight = undefined;
       });
