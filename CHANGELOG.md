@@ -7,10 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-31
+
+### Added
+
+- Apply the model clauses of contract 1.76
+
 ### Changed
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
+
+- Note the export timeout, and keep the token out of errors under test
+
+- re-vendor CONTRACT.md
+
+- Do not print the logout URL, it holds the ID token
+
+- Say that AXIAM asks before it signs a person out
+
+- Describe contract 1.76 in the README and CHANGELOG
+
+- re-vendor contract 1.76 and regenerate the management surface
+
+- re-vendor openapi.json and management-registry.json
+
+- Bump the minor-patch group with 6 updates
+
+### Fixed
+
+- Send health, ready and cancelDelete without a session
+
+- Never retry privacy.cancelDelete
+
+- Follow a read's redirect within its origin and from http to https
+
+- Follow no redirect on a read; refuse a broker URL without a host
+
+- Keep application errors out of the 401 path, and log ids as one line
+
+- Return the content of the two exports
+
+- Never repeat a broker URL in an error or an example's log
+
+- Let plan and apply of one client wait for each other
+
+- Answer every refused access with one text and escape outside text in logs
+
+- Keep transport and provider text out of guard and callback answers
+
+- Do not tell a caller why a token was refused
+
+- Drop the held token of a service account whose secret is rotated
+
+- A string path parameter is exactly one path segment
+
+- Refuse a signed body that names another tenant
+
+- Inherit the client's CA and client certificate
 
 ### Added: contract 1.76 (AXIAM 1.9.0)
 
@@ -74,6 +128,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `setDirectoryConfigFrom` did not carry `link_deletion_grace_days`, so writing back what was read
   would have reset the grace period.
+
 ### Fixed: the AMQP event consumer refuses a body of another tenant (contract 1.76)
 
 - A correctly signed message whose `tenant_id` is not the consumer's `tenantId`, compared as UUIDs,
