@@ -7,6 +7,150 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-31
+
+### Added
+
+- Apply the model clauses of contract 1.76
+
+### Changed
+
+- Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
+  `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
+
+- Note the export timeout, and keep the token out of errors under test
+
+- re-vendor CONTRACT.md
+
+- Do not print the logout URL, it holds the ID token
+
+- Say that AXIAM asks before it signs a person out
+
+- Describe contract 1.76 in the README and CHANGELOG
+
+- re-vendor contract 1.76 and regenerate the management surface
+
+- re-vendor openapi.json and management-registry.json
+
+- Bump the minor-patch group with 6 updates
+
+### Fixed
+
+- Send health, ready and cancelDelete without a session
+
+- Never retry privacy.cancelDelete
+
+- Follow a read's redirect within its origin and from http to https
+
+- Follow no redirect on a read; refuse a broker URL without a host
+
+- Keep application errors out of the 401 path, and log ids as one line
+
+- Return the content of the two exports
+
+- Never repeat a broker URL in an error or an example's log
+
+- Let plan and apply of one client wait for each other
+
+- Answer every refused access with one text and escape outside text in logs
+
+- Keep transport and provider text out of guard and callback answers
+
+- Do not tell a caller why a token was refused
+
+- Drop the held token of a service account whose secret is rotated
+
+- A string path parameter is exactly one path segment
+
+- Refuse a signed body that names another tenant
+
+- Inherit the client's CA and client certificate
+
+### Added: contract 1.76 (AXIAM 1.9.0)
+
+- Re-vendored `CONTRACT.md` (1.76), `openapi.json`, `management-registry.json` and
+  `proto/axiam/v1/reactor.proto`; the §27 layer is regenerated (216 operations in 30 namespaces).
+- The `emailTemplates` namespace (eight operations) and `privacy.getOidcConsentClient`. They need
+  AXIAM 1.9.0 or later.
+- Optional members `tokens_valid_after`, `address_history` (read as `[]` when absent),
+  `link_deletion_grace_days` and `algorithm`, the last also on `WebauthnCredential`.
+- `VerifiableSession.logger`, optional: why a guard refused a token.
+
+### Changed (contract 1.76)
+
+- A string path parameter is exactly one path segment: `''`, `'.'` and `'..'` are a `NetworkError`
+  and nothing is sent. This covers the UMA resource-set, federation-link and SSF poll routes too.
+- `serviceAccounts.rotateSecret` of the account whose token the client holds drops that token.
+- `console.log` / `util.inspect` of an `AccountLockReport` show no email address.
+- **Upgrade note:** the `401` body of the Express middleware and the Fastify plugin for a refused
+  token is now `{"error":"authentication_failed","message":"invalid or expired token"}`, whatever
+  the reason (an expired token, a wrong audience, keys that could not be fetched). An application
+  that read the reason from the body reads it from `VerifiableSession.logger`.
+- **Upgrade note:** the `503` `authz_unavailable` body of the §11 helpers (Express, Fastify, NestJS)
+  says `authorization service unavailable`, never the transport's error; that goes to the helper's
+  `logger`.
+- A guard that finds itself misconfigured while handling a request answers `500`
+  `{"error":"internal_error","message":"the server is misconfigured"}` and logs the detail; before,
+  it threw a `ValidationError` (status 400) into the framework. It still throws when it is built.
+- **Upgrade note:** the OIDC login callback's `401` says the RFC 6749 `error` code, or
+  `the sign-in failed`; no `error_description` and no exchange error. Both go to the glue's `logger`.
+
+- **Upgrade note:** the `403` `authorization_denied` body of `requireAccess`, `requireAccessHook`
+  and the NestJS `@RequireAccess` guard says `access denied`, never the decision's `reason` or the
+  server's error message; an AuthzError `403` of the middleware itself says the same. Read the
+  reason from the helper's `logger` (`context.reason`). `CheckOutcome.message` is that fixed text
+  and the new `CheckOutcome.reason` carries the reason.
+- Text from outside (callback `error` and `error_description`, decision reasons, error messages)
+  reaches the guards' and the login glue's `logger` with control characters escaped.
+
+### Fixed (contract 1.76)
+
+- **Upgrade note:** `privacy.downloadExport` and `tenants.exportAudit` resolve to the body as a
+  `Uint8Array` instead of `void`. Before, the export was fetched and thrown away, and the personal
+  download link was spent. `downloadExport` is no longer retried (CONTRACT.md §27.8).
+- `privacy.cancelDelete` is no longer retried either: its token is single-use.
+- `platform.health`, `platform.ready` and `privacy.cancelDelete` no longer raise `AuthError`
+  without a session, so an account marked for deletion can be kept (CONTRACT.md §27.4 rule 1).
+- A broker URL that is not `amqps://` was quoted whole in the `NetworkError`, password included.
+- **Upgrade note:** a `GET` or `HEAD` follows a redirect only within its origin, or from `http` on
+  port 80 to `https` on port 443 of the same host (CONTRACT.md §12.1 rule 3; Node, and the
+  revocation feed). Any other is a `NetworkError`. A `GET` followed one to another port or host,
+  with `X-Tenant-ID`, and took its answer for AXIAM's. A browser follows redirects itself.
+  Discovery sends no credential.
+- A broker URL with no readable host or port is refused; `amqplib` connects an empty host to
+  `localhost`.
+- The Express guard no longer answers `401` when the application's own code throws inside `next()`.
+  Both guards' debug records write a resource id's control characters escaped.
+
+- `manifest.plan` and `manifest.apply` of one client wait for each other. Before, two runs at once
+  could read between another's unassign and assign and lose the binding's `tenant_scope`
+  (CONTRACT.md §27.6.1).
+
+- `setDirectoryConfigFrom` did not carry `link_deletion_grace_days`, so writing back what was read
+  would have reset the grace period.
+
+### Fixed: the AMQP event consumer refuses a body of another tenant (contract 1.76)
+
+- A correctly signed message whose `tenant_id` is not the consumer's `tenantId`, compared as UUIDs,
+  is nacked without requeue as `malformed`; the handler does not run and the nonce is not recorded
+  (CONTRACT.md §8).
+- **Upgrade note:** `consume()` and `verifyAndDispatch()` now throw a `TypeError` for a `tenantId`
+  that is not a UUID (a tenant slug, for example), before any delivery is read.
+
+### Fixed: gRPC clients use the client's CA and client certificate
+
+- `AuthzGrpcClient`, `UserInfoGrpcClient` and `TokenGrpcClient` did not take `customCa`, `clientCert`
+  and `clientKey` from their session, so an mTLS client presented no certificate over gRPC unless the
+  values were passed again (CONTRACT.md §6.1). They now do; values passed to the gRPC client win, and
+  `clientCert`/`clientKey` are taken as a pair from one of the two. An inherited `customCa` is added to
+  the default trust roots.
+- **Upgrade note:** a gRPC client built without these options on a session that has them now presents
+  the session's certificate to its `baseUrl`, and also trusts the session's `customCa`.
+
+### Documentation
+
+- README and examples: AXIAM (1.9.0) asks the person before it signs them out without a valid `id_token_hint` for the current session.
+
 ## [1.8.0] - 2026-12-28
 
 ### Fixed: gRPC calls speak protobuf
