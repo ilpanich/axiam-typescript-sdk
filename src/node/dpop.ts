@@ -45,6 +45,15 @@ import { AuthError } from '../core/index.js';
  */
 export const DPOP_IAT_LEEWAY_SEC = 60;
 
+/** §21.7.2 check 8: how long past the freshness window a `jti` stays recorded. */
+const JTI_RECORD_MARGIN_SEC = 5;
+
+/** §21.7.2 check 8: the largest `jti`, in UTF-8 bytes. */
+const MAX_JTI_BYTES = 256;
+
+/** How often {@link InMemoryJtiStore} drops its expired entries. */
+const JTI_SWEEP_INTERVAL_MS = 10_000;
+
 /**
  * RFC 9449 §4.3 — private key material that must never appear in a proof's
  * embedded public `jwk`. `k` is the symmetric-key member: its presence means
@@ -100,12 +109,14 @@ export interface JtiStore {
  */
 export class InMemoryJtiStore implements JtiStore {
   readonly #seen = new Map<string, number>();
+  #nextSweepMs = 0;
 
   claim(jti: string, expiresAtMs: number): boolean {
     const now = Date.now();
-    // Prune inline. Entries only ever live for the freshness window, so this
-    // stays small without a background sweeper.
-    if (this.#seen.size > 128) {
+    // Prune inline, at intervals: a sweep on every claim costs the whole map each time. Entries
+    // live for the freshness window, and none is evicted before it expires.
+    if (now >= this.#nextSweepMs) {
+      this.#nextSweepMs = now + JTI_SWEEP_INTERVAL_MS;
       for (const [k, v] of this.#seen) if (v <= now) this.#seen.delete(k);
     }
     const existing = this.#seen.get(jti);
@@ -180,10 +191,11 @@ function expectedAlg(jwk: Record<string, unknown>): string {
   const { kty, crv } = jwk as { kty?: string; crv?: string };
   if (kty === 'RSA') return 'PS256';
   if (kty === 'EC' && crv === 'P-256') return 'ES256';
+  if (kty === 'EC' && crv === 'P-384') return 'ES384';
   if (kty === 'OKP' && crv === 'Ed25519') return 'EdDSA';
   throw new AuthError(
     `DPoP proof key type is not permitted by CONTRACT.md §21.7.2 ` +
-      `(kty=${String(kty)}, crv=${String(crv)}; permitted: ES256, EdDSA, PS256)`,
+      `(kty=${String(kty)}, crv=${String(crv)}; permitted: ES256, ES384, EdDSA, PS256)`,
   );
 }
 
@@ -371,8 +383,11 @@ export async function verifyDpopProof(
   if (typeof jti !== 'string' || jti === '') {
     throw new AuthError('DPoP proof is missing a non-empty jti');
   }
-  // One second past the window, which includes its far end.
-  if (!(await jtiStore.claim(jti, (iat + leewaySeconds + 1) * 1000))) {
+  if (Buffer.byteLength(jti, 'utf8') > MAX_JTI_BYTES) {
+    throw new AuthError(`DPoP proof jti is longer than ${MAX_JTI_BYTES} bytes`);
+  }
+  // Past the window, which includes its far end, by a margin for the store's own clock.
+  if (!(await jtiStore.claim(jti, (iat + leewaySeconds + JTI_RECORD_MARGIN_SEC) * 1000))) {
     throw new AuthError('DPoP proof jti has already been used (replay)');
   }
 

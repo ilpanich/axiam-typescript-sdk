@@ -91,7 +91,7 @@ export const SSF_EVENT_TYPES = {
  *
  * - `malformed` — not three base64url parts decoding to a JSON header and payload (step 1);
  * - `invalid_type` — the header `typ` is not `secevent+jwt` / `application/secevent+jwt` (step 2);
- * - `invalid_key` — `alg` not `EdDSA`, no key for `kid` after one refetch, or a bad signature (steps 3–5);
+ * - `invalid_key` — `alg` not `EdDSA` or `ES384`, no key for `kid` after one refetch, or a bad signature (steps 3–5);
  * - `invalid_issuer` — `iss` is not the configured issuer (step 6);
  * - `invalid_audience` — `aud` does not name the configured audience (step 7);
  * - `invalid_request` — `exp` or `sub` present, `jti` / `iat` / `sub_id` absent, or `events` not exactly one member (step 8);
@@ -433,11 +433,11 @@ export class SsfReceiver {
    *
    * 1. three base64url parts, a JSON-object header and payload [`malformed`];
    * 2. `typ` `secevent+jwt` or `application/secevent+jwt`, any case [`invalid_type`];
-   * 3. `alg` exactly `EdDSA` [`invalid_key`];
+   * 3. `alg` exactly `EdDSA` or `ES384` [`invalid_key`];
    * 4. the `kid` in the configured JWKS — on a miss, one refetch, at most once a minute [`invalid_key`]
    *    (a fill of an empty cache is not a refetch; a failed fetch counts toward the minute; the cached
    *    key set expires after {@link JWKS_CACHE_MAX_AGE_MS});
-   * 5. the Ed25519 signature [`invalid_key`];
+   * 5. the signature, under a key of that algorithm [`invalid_key`];
    * 6. `iss` equal to the configured issuer [`invalid_issuer`];
    * 7. `aud` equal to, or an array containing, the audience [`invalid_audience`];
    * 8. no `exp`, no `sub`; a non-empty `jti`, an `iat` no older than the replay window and no more than
@@ -602,8 +602,9 @@ export class SsfReceiver {
       throw new SetRefusedError('invalid_type', 'typ is not secevent+jwt');
     }
     // 3.
-    if (header.alg !== 'EdDSA') {
-      throw new SetRefusedError('invalid_key', 'alg is not EdDSA');
+    const alg = header.alg;
+    if (alg !== 'EdDSA' && alg !== 'ES384') {
+      throw new SetRefusedError('invalid_key', 'alg is not EdDSA or ES384');
     }
     // 4. (`jwk` / `x5c` header members are never consulted.)
     if (typeof header.kid !== 'string' || header.kid === '') {
@@ -613,11 +614,17 @@ export class SsfReceiver {
     if (!jwk) {
       throw new SetRefusedError('invalid_key', 'no key for the kid in the JWKS');
     }
-    // §12.4 rule 1 c (contract 1.75): the key decides the algorithm. Only an
-    // Ed25519 key with `alg` `EdDSA`, or no `alg` member, is usable; `""` and
-    // `null` are present and are not "no member".
-    if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || (jwk.alg !== undefined && jwk.alg !== 'EdDSA')) {
-      throw new SetRefusedError('invalid_key', 'the JWKS key is not an EdDSA key');
+    // §12.4 rule 1 c and d: the key decides the algorithm, and the header must name it. The key's
+    // type implies it, and an `alg` member, when present, must say the same (`""` and `null` are
+    // present and are not "no member").
+    const keyAlg =
+      jwk.kty === 'OKP' && jwk.crv === 'Ed25519'
+        ? 'EdDSA'
+        : jwk.kty === 'EC' && jwk.crv === 'P-384'
+          ? 'ES384'
+          : undefined;
+    if (keyAlg !== alg || (jwk.alg !== undefined && jwk.alg !== alg)) {
+      throw new SetRefusedError('invalid_key', `the JWKS key is not an ${alg} key`);
     }
     // 5.
     let key: KeyObject;
@@ -626,10 +633,16 @@ export class SsfReceiver {
     } catch {
       throw new SetRefusedError('invalid_key', 'the JWKS key is not usable');
     }
+    const signed = Buffer.from(`${parts[0]}.${parts[1]}`, 'ascii');
+    const signature = Buffer.from(parts[2]!, 'base64url');
     let valid = false;
     try {
+      // An ES384 signature is the 96 bytes r || s (§12.4 rule 1 f), never DER.
       valid =
-        verifySignature(null, Buffer.from(`${parts[0]}.${parts[1]}`, 'ascii'), key, Buffer.from(parts[2]!, 'base64url'));
+        alg === 'EdDSA'
+          ? verifySignature(null, signed, key, signature)
+          : signature.length === 96 &&
+            verifySignature('sha384', signed, { key, dsaEncoding: 'ieee-p1363' }, signature);
     } catch {
       valid = false;
     }

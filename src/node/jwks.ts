@@ -34,7 +34,7 @@ import { sdkTlsOptions } from '../rest/pqKex.js';
 import {
   assertIdTokenAlg,
   checkIdTokenClaims,
-  ID_TOKEN_ALG,
+  ACCEPTED_TOKEN_ALGS,
   idTokenAuthError,
   resolveClockSkewSec,
   type IdTokenClaims,
@@ -663,7 +663,7 @@ export interface Verifier {
    *
    * | § | rule | how it is enforced |
    * |---|---|---|
-   * | 1 | signature | `algorithms: ['EdDSA']` is checked by `jose` against the JWS header *before* the remote key set function is invoked, so `alg: none` and an HS-signed token bearing an EdDSA `kid` are rejected without a key lookup. |
+   * | 1 | signature | {@link ACCEPTED_TOKEN_ALGS} (`EdDSA`, `ES384`) is checked by `jose` against the JWS header *before* the remote key set function is invoked, so `alg: none` and an HS-signed token bearing an EdDSA `kid` are rejected without a key lookup. The key selected by `kid` must be of the type the header's `alg` belongs to, with that `alg` or none. |
    * | 2 | `exp` | `requiredClaims: ['exp']` — `jose` only checks `exp` *if present* by default, so an absent `exp` (a permanent credential) would otherwise sail through. A non-numeric `exp` is rejected by `jose`'s own type check. |
    * | 3 | `nbf` | honoured by `jose` when present, bounded by {@link CLOCK_SKEW_LEEWAY_SEC}. |
    * | 4 | `tenant_id` | asserted against {@link AccessTokenExpectations.expectedTenantId}; absent claim, absent expectation, or mismatch all reject. |
@@ -702,7 +702,7 @@ export interface Verifier {
   ): Promise<AxiamClaims>;
 
   /**
-   * Verify **only** the EdDSA signature of `token` — CONTRACT.md §10.1's
+   * Verify **only** the signature of `token` — CONTRACT.md §10.1's
    * "raw signature-only primitive".
    *
    * @remarks
@@ -735,9 +735,9 @@ export interface IdTokenVerifier {
   /**
    * Validate an OIDC ID token per CONTRACT.md §12.4 and return its claims.
    *
-   * Enforces rule 1 (`alg` MUST be `EdDSA`, read from the header *before* any
+   * Enforces rule 1 (`alg` MUST be `EdDSA` or `ES384`, read from the header *before* any
    * signature work — `none` and every other algorithm rejected), rule 2
-   * (Ed25519 signature against the key selected by `kid`, with the single
+   * (signature against the key selected by `kid`, with the single
    * JWKS re-fetch policy §10 already implements), then rules 3–6 via
    * {@link checkIdTokenClaims}. Rejects with `AuthError` carrying the
    * matching §12.3 reason code on the first failure.
@@ -843,7 +843,7 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       // §10.1 rules 3/7: jose honours `nbf` when present; `clockTolerance`
       // bounds both the `exp` and the `nbf` comparison.
       const { payload } = await jwtVerify(token, jwks, {
-        algorithms: ['EdDSA'],
+        algorithms: [...ACCEPTED_TOKEN_ALGS],
         requiredClaims: ['exp'],
         clockTolerance: CLOCK_SKEW_LEEWAY_SEC,
         ...(expectations.expectedIssuer !== undefined
@@ -898,7 +898,7 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
       // `exp` check is unconditional when the claim is present; a token with
       // no `exp` at all is accepted, which is exactly why this entry point
       // must never guard a route.
-      const { payload } = await jwtVerify(token, jwks, { algorithms: ['EdDSA'] });
+      const { payload } = await jwtVerify(token, jwks, { algorithms: [...ACCEPTED_TOKEN_ALGS] });
       assertTimeClaims(payload);
       return payload as unknown as AxiamClaims;
     },
@@ -934,7 +934,7 @@ export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions)
         // explicit re-checks in checkIdTokenClaims cover iat and give each
         // failure its own reason code.
         const { payload } = await jwtVerify(token, jwks, {
-          algorithms: [ID_TOKEN_ALG],
+          algorithms: [...ACCEPTED_TOKEN_ALGS],
           clockTolerance: skew,
         });
         claims = payload as unknown as IdTokenClaims;

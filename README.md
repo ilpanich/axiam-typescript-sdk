@@ -539,7 +539,7 @@ different claim without anyone editing it.
 
 `axiamMiddleware` / `axiamPlugin` (and the `requireAuth` / `requireAccess` / `requireRole`
 helpers built on them) funnel through `authenticateRequest`, which applies **every** §10.1
-rule on every inbound token: EdDSA `alg` pinned before the JWKS is consulted, a REQUIRED
+rule on every inbound token: `alg` (EdDSA or ES384) pinned before the JWKS is consulted, a REQUIRED
 `exp` (`jose` only checks `exp` *if present*, so `requiredClaims: ['exp']` is passed
 explicitly), `nbf` honoured when present, `tenant_id` asserted against the session's
 configured tenant, `iss` checked when configured, `aud` against the guard's audience (below), a permission token refused (below), all under a named 60-second
@@ -1766,7 +1766,7 @@ values the default rule refuses.
 ### ID-token validation (always on)
 
 Every ID token is validated before `oidcExchange` returns, per CONTRACT.md §12.4:
-`alg` must be exactly `EdDSA` (`none` and everything else rejected, checked from the header
+`alg` must be `EdDSA` or `ES384`, and the type of the key `kid` selects (`none` and everything else rejected, checked from the header
 *before* any signature work); the Ed25519 signature must verify against the key selected by
 `kid` from the document's `jwks_uri` (one JWKS re-fetch on an unknown `kid`, then fail);
 `iss` must equal the discovery document's `issuer` by exact string comparison; `aud` must
@@ -3068,7 +3068,7 @@ for (;;) {
 }
 ```
 
-`verifySet` checks, in order: three base64url parts, `typ` `secevent+jwt`, `alg` `EdDSA`, the
+`verifySet` checks, in order: three base64url parts, `typ` `secevent+jwt`, `alg` `EdDSA` or `ES384`, the
 `kid` in the configured JWKS (one forced refetch on a miss, at most once a minute), the
 signature, `iss`, `aud`, the SET claim rules (no `exp`/`sub`; `jti`, `iat`, `sub_id`; one
 event) and replay. A refusal is a `SetRefusedError` (an `AuthError`) with a typed `reason`;

@@ -47,7 +47,7 @@ import { isOAuth2Endpoint } from '../rest/interceptors.js';
 import { withRetry } from '../rest/retry.js';
 import { nodeTlsOptionsOf, type SharedSession } from '../rest/session.js';
 import { createJwksVerifier, type JwksVerifier } from './jwks.js';
-import { resolveClockSkewSec, type IdTokenClaims } from './oidcIdToken.js';
+import { ACCEPTED_TOKEN_ALGS, resolveClockSkewSec, type IdTokenClaims } from './oidcIdToken.js';
 import { installDeviceTokenInterceptor } from '../rest/interceptors.js';
 import { idTokenAuthError } from './oidcIdToken.js';
 import {
@@ -2440,8 +2440,8 @@ export class OidcClient {
     } catch {
       throw new AuthError('logout token is not a well-formed JWS');
     }
-    if (header.alg !== 'EdDSA') {
-      throw new AuthError(`logout token alg must be EdDSA, got ${String(header.alg)}`);
+    if (!(ACCEPTED_TOKEN_ALGS as readonly unknown[]).includes(header.alg)) {
+      throw new AuthError(`logout token alg must be EdDSA or ES384, got ${String(header.alg)}`);
     }
     if (!header.kid) {
       throw new AuthError('logout token carries no kid header (unknown_kid)', 'unknown_kid');
@@ -2463,7 +2463,8 @@ export class OidcClient {
       if (code === 'ERR_JWT_EXPIRED' || code === 'ERR_JWT_CLAIM_VALIDATION_FAILED') {
         throw new AuthError('logout token has a time claim that does not hold (token_expired)', 'token_expired');
       }
-      if (code.startsWith('ERR_J')) {
+      // A `DOMException` is the platform refusing the key, a point off the curve for one.
+      if (code.startsWith('ERR_J') || err instanceof DOMException) {
         throw new AuthError('logout token signature verification failed');
       }
       throw err;
