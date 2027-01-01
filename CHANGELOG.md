@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Breaking.** `reactorServe` reconnects when the AMQP connection or channel errors or closes; it
+  used to resolve. It now resolves only when `signal` aborts (contract 1.77, §22.10).
+- Reactor: one unsigned message could end the Node process (a deeply nested body threw outside any
+  guard, and an AMQP `error` event had no listener). Every delivery is now settled, the connection
+  and channel errors are handled, and a body is limited to 1,048,576 bytes and 128 levels before
+  the MAC is computed over the received bytes (§22.2, §22.3, §22.10). New: `verifyEventBytes`,
+  `REACTOR_MAX_BODY_BYTES`, `REACTOR_MAX_DEPTH`. `verifyEvent` and `canonicalEventBytes` are
+  deprecated.
+
 - `SECURITY.md` states how to report a vulnerability and which releases are supported.
 - The management manifest compares a held grant's `effect` and scopes with what the manifest states.
   Before, a role that already held the permission was reported as converged and nothing was sent.

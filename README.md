@@ -1276,8 +1276,13 @@ interceptor in this SDK offering itself as the reactor equivalent.
 - **Both directions are signed.** The server signs the event with the tenant's HKDF-derived
   AMQP subkey; the reactor signs its reply with the same key. An unsigned or stale reply is
   not a weak reply — the server discards it as though the reactor had never answered. Every
-  event is verified (`key_version >= 2`, MAC, ±300 s freshness, nonce seen-set) *before* your
-  handler is called.
+  event is verified *before* your handler is called, in this order (contract 1.77): at most
+  1,048,576 bytes and 128 levels of nesting; the MAC over the **received bytes**; one decoding;
+  `key_version >= 2`, tenant, ±300 s freshness, nonce seen-set. Use `verifyEventBytes` if you verify
+  yourself; `verifyEvent(parsedBody, …)` serializes again and is deprecated.
+- **Every delivery is settled and the process survives it.** A refusal or an error at any step is a
+  `nack` without requeue. The handler has `timeout_ms`; a later result is discarded. An AMQP
+  connection or channel that errors or closes is opened again, waiting 1 s and then up to 30 s.
 - **Two canonicalization quirks, both of which are silent failures if missed.** First, a
   reactor body signs `hmac_signature` as **`null`**, where §8's own two message types omit it.
   Second — and this one is TypeScript's alone — `Date.prototype.toISOString()` always emits
@@ -1303,7 +1308,8 @@ interceptor in this SDK offering itself as the reactor equivalent.
   reply whose window has closed is abandoned rather than published late.
 - **Shutdown drains (§18).** Pass an `AbortSignal`; aborting it cancels the consumer, lets
   every dispatch already running finish — handler, signature, publish — and only then closes
-  the channel and connection.
+  the channel and connection. **Without a signal `reactorServe` does not return** once it has
+  connected: a lost broker is reconnected, not reported by resolving.
 
 #### Registering a reactor (§22.9)
 

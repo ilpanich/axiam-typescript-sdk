@@ -82,6 +82,20 @@ class FakeChannel {
 
   consumedQueue?: string;
 
+  private handlers = new Map<string, Array<(err?: Error) => void>>();
+
+  on(event: string, handler: (err?: Error) => void): this {
+    this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
+    return this;
+  }
+
+  /** As an EventEmitter does: an `error` nobody listens for is thrown. */
+  emit(event: string, err?: Error): void {
+    const handlers = this.handlers.get(event) ?? [];
+    if (event === 'error' && handlers.length === 0) throw err;
+    for (const handler of handlers) handler(err);
+  }
+
   ack(): void {
     this.acked += 1;
   }
@@ -112,20 +126,26 @@ class FakeChannel {
 class FakeConnection {
   readonly channel = new FakeChannel();
   closed = false;
-  private closeHandlers: Array<() => void> = [];
+  private handlers = new Map<string, Array<(err?: Error) => void>>();
 
   async createChannel(): Promise<FakeChannel> {
     return this.channel;
   }
 
-  on(event: string, handler: () => void): this {
-    if (event === 'close') this.closeHandlers.push(handler);
+  on(event: string, handler: (err?: Error) => void): this {
+    this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
     return this;
+  }
+
+  emit(event: string, err?: Error): void {
+    const handlers = this.handlers.get(event) ?? [];
+    if (event === 'error' && handlers.length === 0) throw err;
+    for (const handler of handlers) handler(err);
   }
 
   async close(): Promise<void> {
     this.closed = true;
-    for (const handler of this.closeHandlers) handler();
+    this.emit('close');
   }
 }
 
@@ -257,21 +277,39 @@ describe('reactorServe', () => {
     expect(connection.channel.nacked).toEqual([{ requeue: true }]);
   });
 
-  it('returns when the broker closes the connection', async () => {
-    const served = reactorServe(
-      {
-        amqpUrl: 'amqps://broker.example.com:5671',
-        tenantId: TENANT,
-        reactorId: REACTOR_ID,
-        signingKey: new Sensitive(SUBKEY),
-      },
-      () => allow(),
-    );
-
-    await new Promise((resolve) => setImmediate(resolve));
-    await connection.close();
-    await served;
-    expect(connection.channel.cancelled).toEqual(['fake-consumer-tag']);
+  it.each([
+    ['the connection errors', (c: FakeConnection) => c.emit('error', new Error('reset'))],
+    ['the channel errors', (c: FakeConnection) => c.channel.emit('error', new Error('406'))],
+    ['the broker closes the connection', (c: FakeConnection) => c.emit('close')],
+  ])('reconnects when %s (§22.10 rule 5)', async (_name, fail) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const controller = new AbortController();
+      const first = connection;
+      const second = new FakeConnection();
+      const served = reactorServe(
+        {
+          amqpUrl: 'amqps://broker.example.com:5671',
+          tenantId: TENANT,
+          reactorId: REACTOR_ID,
+          signingKey: new Sensitive(SUBKEY),
+          signal: controller.signal,
+        },
+        () => allow(),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      // The first attempt after the loss fails too: the runtime keeps trying.
+      connectMock.mockRejectedValueOnce(new Error('broker is down')).mockResolvedValueOnce(second);
+      fail(first);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(second.channel.consumedQueue).toBe(first.channel.consumedQueue);
+      expect(first.channel.cancelled).toEqual(['fake-consumer-tag']);
+      controller.abort();
+      await served;
+      expect(second.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('returns immediately on a signal that was already aborted', async () => {
