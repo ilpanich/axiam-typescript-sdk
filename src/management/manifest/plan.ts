@@ -119,6 +119,11 @@ export type StepOutcome =
   | {
       /** The step failed. Everything before it has already happened. */
       status: 'failed';
+      /**
+       * §27.6.1 item 5: a drifted grant was revoked and the new one refused, so the role holds
+       * neither. Losing a `deny` grant widens access. The next run plans a `create`.
+       */
+      holdsNeither?: true;
       /** The error the server or transport gave. */
       message: string;
       /**

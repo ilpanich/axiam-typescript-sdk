@@ -3492,6 +3492,12 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
     every tenant of the organization.
   - **Moving a role or giving it a second scope needs AXIAM 1.8.0 or later.** An older server answers `409` to the `create`; `apply` stops there, unassigns nothing,
     and the subject keeps what it had.
+- **A grant's `effect` and scopes are reconciled** (contract 1.77, §27.6.1 item 5). A grant the role
+  holds with another stated `effect` or other stated scopes is an `update`: `apply` revokes it and
+  grants it again. An omitted `effect` or `scopes` keeps the held value; `scopes: []` means the whole
+  resource. A refused revoke leaves the old grant. If the new grant is refused, the step is `failed`
+  with `holdsNeither: true`: the role holds neither grant until the next `apply`, and **losing a
+  `deny` grant widens access**.
 - **`serviceAccounts`** reconciles by `name`, which the server does not enforce as unique —
   `plan()` fails client-side, before any write, if more than one existing account matches.
   Only `description` is reconciled by `Update`.

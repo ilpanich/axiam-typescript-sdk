@@ -73,14 +73,18 @@ export interface GrantSpec {
   /** The `key` of the {@link PermissionSpec} being granted. */
   permission: string;
   /**
-   * Allow or deny. Omitted lets the server default, which is allow.
+   * Allow or deny. Omitted lets the server default, which is allow, and leaves the effect of a held
+   * grant as it is.
    *
    * A `deny` grant overrides **every** allow, at any depth of the resource
    * hierarchy and at equal specificity — AXIAM's RBAC engine is deny-override,
    * not most-specific-wins.
    */
   effect?: PermissionEffect;
-  /** The `key`s of scopes this grant is narrowed to. Empty means the whole resource. */
+  /**
+   * The `key`s of scopes this grant is narrowed to. `[]` means the whole resource; omitted leaves
+   * the scopes of a held grant as they are (§27.6.1 item 5).
+   */
   scopes?: string[];
 }
 

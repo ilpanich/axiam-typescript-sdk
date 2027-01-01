@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - `SECURITY.md` states how to report a vulnerability and which releases are supported.
+- The management manifest compares a held grant's `effect` and scopes with what the manifest states.
+  Before, a role that already held the permission was reported as converged and nothing was sent.
+  Now `plan` reports an `update` and `apply` revokes and grants again; a refused new grant is a
+  `failed` step with `holdsNeither: true` (contract 1.77, §27.6.1 item 5).
 
 ## [1.9.0] - 2026-12-31
 
