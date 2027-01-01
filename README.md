@@ -20,12 +20,30 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-This SDK conforms to **contract 1.76** ([what it adds](#contract-176--axiam-190)): CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
+This SDK conforms to **contract 1.77** ([what it adds](#contract-177--the-security-round-of-axiam-1100)): CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
 §20, §21, §22, §23, §24, §25, §26, §27 (with §27.6.2), §28, §28.12, §29, §30, §31, §32, §33, §36, §37 and §38
 (rows 1, 2 and 3), with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
+
+### Contract 1.77 — the security round of AXIAM 1.10.0
+
+§34.21's normative clauses that name this SDK are implemented. §27 is 218 operations. What changed:
+
+- `https` only, loopback excepted, and a custom CA adds to the default roots
+  ([below](#https-only-and-what-a-custom-ca-does-6-contract-177)).
+- `batchCheck` **refuses** more than 100 checks (it does not split them); an `action` or `scope`
+  over 256 bytes of UTF-8 is refused. Both are a `ValidationError` before any request.
+- Ids of the management surface, and the resource id of a guard, are UUIDs.
+- `SecondFactorRequired`, `webauthnStepUpStart` and `SecondFactorProof` for a change of the
+  caller's own factors or provider links. An account whose password a directory (LDAP, Active
+  Directory) holds sends that password as `currentPassword` for every factor, the first included.
+- `ES384` beside `EdDSA`; the revocation feed is polled in the background; reactor events are
+  limited and verified over the bytes received.
+- `parseMailedLink` reads the token of a mailed link from its fragment. A page of your own must
+  read the fragment first, then the query, and remove both from the address bar.
+- Do not recognise a person by an `email` whose `emailVerified` is `false` or absent.
 
 ### Contract 1.76 — AXIAM 1.9.0
 
@@ -521,7 +539,7 @@ browser bundle pulls in no Node-only code. §12.2 forbids splitting them across 
 the four operations contract 1.38 adds are on `OidcClient` too, with the nine that preceded
 them, even though three of them need no Node-only code at all.
 
-§27 is implemented **in full**, both halves: the 216-operation imperative surface *and*
+§27 is implemented **in full**, both halves: the 218-operation imperative surface *and*
 the §27.6 declarative manifest with its §27.7 `defineManifest` and decorator forms. The
 contract asks an SDK that ships only one half to say which; this one ships both.
 
