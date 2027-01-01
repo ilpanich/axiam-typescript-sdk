@@ -10,6 +10,7 @@
  * opportunities to forget one.
  */
 
+import { NetworkError } from '../core/errors.js';
 import { stepUpMembers, type StepUpOptions } from '../rest/secondFactor.js';
 import type { AxiosResponse } from 'axios';
 
@@ -115,18 +116,28 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
         // (d)): axios would otherwise label every bodiless POST/PUT/PATCH
         // `application/x-www-form-urlencoded`. `false` tells it not to.
         headers: call.body === undefined
-          ? { ...client.actingTenantHeaders(), 'Content-Type': false }
+          ? {
+              ...client.actingTenantHeaders(),
+              'Content-Type': false,
+              ...(call.raw && IS_NODE ? { 'Accept-Encoding': 'gzip, deflate' } : {}),
+            }
           : client.actingTenantHeaders(),
         ...(call.stepUp ? noRefreshReplay() : {}),
         ...(anonymous ? { ...client.session.oauth2RequestConfig(), ...noRefreshReplay(), axiamDetached: true } : {}),
-        ...(call.raw ? { responseType: 'arraybuffer' as const, transformResponse: [readRaw] } : {}),
+        ...(call.raw
+          ? {
+              responseType: 'arraybuffer' as const,
+              transformResponse: [readRaw],
+              ...(IS_NODE ? { decompress: false } : {}),
+            }
+          : {}),
       });
       done(response.status, 'success');
       if (call.operation === 'service_accounts.rotate_secret') {
         // `/api/v1/service-accounts/{sa_id}/rotate-secret`
         client.session.dropBearerOf(decodeURIComponent(call.path.split('/').at(-2) ?? ''));
       }
-      return call.raw ? (bytesOf(response.data) as T) : response.data;
+      return call.raw ? ((await decoded(response)) as T) : response.data;
     } catch (err) {
       done(statusOf(err), 'failure');
       throw mapManagementError(call.operation, err);
@@ -142,6 +153,28 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
     ...client.retryOptions(call.operation),
     idempotent: call.method === 'GET' && !call.noRetry,
   });
+}
+
+/** Under Node the SDK decompresses a raw answer itself; a browser does it before the SDK sees it. */
+const IS_NODE = typeof process !== 'undefined' && process.versions?.node !== undefined;
+
+/**
+ * The bytes of a raw answer. axios ends a compressed body that stops early as if it were whole;
+ * `DecompressionStream` refuses it, so a cut export is an error.
+ */
+async function decoded(response: AxiosResponse): Promise<Uint8Array> {
+  const bytes = bytesOf(response.data);
+  const encoding = String(response.headers['content-encoding'] ?? '').toLowerCase();
+  if (!IS_NODE || encoding === '' || encoding === 'identity') return bytes;
+  if (encoding !== 'gzip' && encoding !== 'deflate') {
+    throw new NetworkError(`the answer has a content encoding this SDK does not read: ${encoding}`);
+  }
+  try {
+    const stream = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream();
+    return new Uint8Array(await new Response(stream.pipeThrough(new DecompressionStream(encoding))).arrayBuffer());
+  } catch {
+    throw new NetworkError('the compressed answer is incomplete');
+  }
 }
 
 /** A raw answer stays bytes; the body of a failed call is read as everywhere else. */

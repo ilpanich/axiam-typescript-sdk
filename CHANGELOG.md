@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (§11 rule 3, §11.2 rule 16). Such an id never passed the server.
 - The CSRF check of the Express and Fastify middleware decides from the method on the wire: a method
   override does not make a request safe (§3 rule 2).
+- `privacy.downloadExport` and `tenants.exportAudit` under Node fail with a `NetworkError` when a
+  compressed answer was cut; they returned the part that arrived.
 - The MCP guard exempts only a well-known resource-metadata path, not whatever path
   `resourceMetadataUrl` names.
 - **Breaking.** `reactorServe` reconnects when the AMQP connection or channel errors or closes; it
