@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `RevocationFeed` fetches in the background in one flight: guards that found the set stale waited
+  for a fetch one after the other. Only the first fetch is awaited, for at most 5 s (was 10 s). The
+  held set is dropped after the document's `ttl`, repeated failure is reported, and the options
+  `customCa` and `logger` are new (contract 1.77, §10.4).
+- **Breaking.** `RevocationFeed` refuses a base URL that is not `https`, loopback excepted (§6).
 - **Breaking.** `reactorServe` reconnects when the AMQP connection or channel errors or closes; it
   used to resolve. It now resolves only when `signal` aborts (contract 1.77, §22.10).
 - Reactor: one unsigned message could end the Node process (a deeply nested body threw outside any

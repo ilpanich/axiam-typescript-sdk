@@ -31,6 +31,8 @@
 //     instead would match nothing while looking like it worked.
 
 import { mayFollow } from '../core/redirectPolicy.js';
+import { NetworkError } from '../core/errors.js';
+import { isLoopbackHost } from '../core/url.js';
 import { createHash } from 'node:crypto';
 import { assertFiniteOption } from '../core/guardPolicy.js';
 import { fetchWithTls } from './jwks.js';
@@ -63,34 +65,56 @@ export const DEFAULT_POLL_INTERVAL_MS = 30_000;
  */
 export const MAX_ENTRIES = 100_000;
 
-/** How long one feed fetch may take before it counts as a failed one. */
-const FEED_TIMEOUT_MS = 10_000;
+/** How long one feed fetch (connect, headers and body) may take before it counts as a failed one. */
+const FEED_TIMEOUT_MS = 5_000;
+
+/** How long a set is held when its document names no usable `ttl`: one access-token lifetime. */
+const DEFAULT_TTL_SECONDS = 900;
+
+/** Failures in a row before they are reported (§10.4 rule 2). */
+const REPORT_AFTER_FAILURES = 3;
 
 /**
- * The default fetch: an https feed goes over `node:https` with the SDK's TLS
- * 1.3 floor (CONTRACT.md §6.3), which the global `fetch` cannot carry.
+ * The default fetch: an https feed goes over `node:https` with the SDK's TLS 1.3 floor
+ * (CONTRACT.md §6.3) and the caller's CA added to the trust store, which the global `fetch`
+ * cannot carry.
  */
-async function feedFetch(url: string): Promise<Response> {
-  const signal = AbortSignal.timeout(FEED_TIMEOUT_MS);
-  let current = new URL(url);
-  for (let hop = 0; ; hop++) {
-    const response =
-      current.protocol === 'https:'
-        ? await fetchWithTls(current.href, { headers: { accept: 'application/json' }, signal }, {})
-        : await fetch(current.href, { method: 'GET', redirect: 'manual', signal });
-    const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
-    if (location === null || hop === 5) return response;
-    const next = new URL(location, current);
-    // A refused hop stays a 3xx: a failed poll, which keeps the entries already known.
-    if (!mayFollow(current, next)) return response;
-    current = next;
-  }
+function feedFetch(ca: string | undefined): (url: string, init: { signal: AbortSignal }) => Promise<Response> {
+  return async (url, { signal }) => {
+    let current = new URL(url);
+    for (let hop = 0; ; hop++) {
+      const response =
+        current.protocol === 'https:'
+          ? await fetchWithTls(
+              current.href,
+              { headers: { accept: 'application/json' }, signal },
+              { ...(ca === undefined ? {} : { ca }) },
+            )
+          : await fetch(current.href, { method: 'GET', redirect: 'manual', signal });
+      const location =
+        response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+      if (location === null || hop === 5) return response;
+      const next = new URL(location, current);
+      if (!mayFollow(current, next)) return response;
+      current = next;
+    }
+  };
 }
 
 /** Options for {@link RevocationFeed}. */
 export interface RevocationFeedOptions {
   /** Poll interval in milliseconds. Clamped to {@link MIN_POLL_INTERVAL_MS}. */
   pollIntervalMs?: number;
+  /**
+   * A PEM CA certificate added to the trust store for the feed, as the client's `customCa` is for
+   * its requests (§6). Not used with `fetchImpl`.
+   */
+  customCa?: string;
+  /**
+   * Where repeated fetch failures, and the recovery after them, are reported. Defaults to
+   * `console.warn`.
+   */
+  logger?: { warn(event: string, message: string, context?: Record<string, unknown>): void };
   /** Injected for tests. Defaults to a fetch that carries the §6.3 TLS 1.3 floor on an https feed. */
   fetchImpl?: typeof fetch;
   /** Injected for tests. Defaults to `Date.now`. */
@@ -108,25 +132,49 @@ export class RevocationFeed {
   readonly #pollIntervalMs: number;
   readonly #fetchImpl: typeof fetch;
   readonly #now: () => number;
+  readonly #logger: NonNullable<RevocationFeedOptions['logger']>;
 
   /**
    * `undefined` means "never successfully fetched", which is NOT the same as
    * an empty set — and is why this is not a bare `Set`.
    */
   #entries: Set<string> | undefined;
+  /** When {@link #entries} stops being held: its document's `ttl` after the last good fetch. */
+  #expiresAt = 0;
+  /** Whether the first fetch has ended. Until then guards wait for it. */
+  #attempted = false;
+  #failures = 0;
   #lastAttempt: number | undefined;
   /** Collapses a burst of stale-cache callers into one fetch. */
   #inFlight: Promise<void> | undefined;
 
+  /**
+   * @throws NetworkError when `baseUrl` is not an absolute `https` URL, or an `http` one on a
+   * loopback host (§6).
+   */
   constructor(baseUrl: string, options: RevocationFeedOptions = {}) {
-    this.#feedUrl = new URL('/oauth2/revocations', baseUrl).toString();
+    let url: URL;
+    try {
+      url = new URL('/oauth2/revocations', baseUrl);
+    } catch {
+      throw new NetworkError('RevocationFeed: baseUrl is not an absolute URL');
+    }
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) {
+      throw new NetworkError(
+        'RevocationFeed: baseUrl must be https (http only on a loopback host) (CONTRACT.md §6)',
+      );
+    }
+    this.#feedUrl = url.toString();
     assertFiniteOption('RevocationFeed', 'pollIntervalMs', options.pollIntervalMs);
     this.#pollIntervalMs = Math.max(
       options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
       MIN_POLL_INTERVAL_MS,
     );
-    this.#fetchImpl = options.fetchImpl ?? (feedFetch as typeof fetch);
+    this.#fetchImpl = options.fetchImpl ?? (feedFetch(options.customCa) as typeof fetch);
     this.#now = options.now ?? Date.now;
+    this.#logger = options.logger ?? {
+      warn: (event, message) => console.warn(`[axiam-sdk] ${event}: ${message}`),
+    };
   }
 
   /**
@@ -148,12 +196,17 @@ export class RevocationFeed {
    * admits the request in all of those cases, which is §10.4 rule 3 and is the
    * whole reason the feature is safe to turn on.
    *
-   * Never blocks on the network beyond the first call: once the cache is warm,
-   * a stale cache starts a refresh and this answers from what it currently
-   * has.
+   * Waits on the network only until the first fetch has ended, and then no
+   * longer than its timeout: a stale set starts one fetch in the background
+   * and this answers from what is held.
    */
   async isRevoked(sid: string): Promise<boolean> {
-    await this.#refreshIfStale();
+    if (!this.#attempted) {
+      await this.refresh();
+    } else if (this.#lastAttempt === undefined || this.#now() - this.#lastAttempt >= this.#pollIntervalMs) {
+      void this.refresh();
+    }
+    if (this.#now() >= this.#expiresAt) this.#entries = undefined;
     return this.#entries?.has(RevocationFeed.entryFor(sid)) ?? false;
   }
 
@@ -165,49 +218,79 @@ export class RevocationFeed {
     await this.#inFlight;
   }
 
-  async #refreshIfStale(): Promise<void> {
-    const last = this.#lastAttempt;
-    if (last !== undefined && this.#now() - last < this.#pollIntervalMs) {
-      return;
+  async #doRefresh(): Promise<void> {
+    const started = this.#now();
+    this.#lastAttempt = started;
+    try {
+      const { entries, ttlSeconds } = await this.#withTimeout((signal) => this.#fetchOnce(signal));
+      this.#entries = entries;
+      this.#expiresAt = started + ttlSeconds * 1000;
+      if (this.#failures >= REPORT_AFTER_FAILURES) {
+        this.#report('the revocation feed loads again');
+      }
+      this.#failures = 0;
+    } catch (err) {
+      this.#failures += 1;
+      if (this.#failures === REPORT_AFTER_FAILURES) {
+        this.#report(
+          `the revocation feed failed ${REPORT_AFTER_FAILURES} times in a row: ` +
+            (err instanceof Error ? err.message : 'unknown error'),
+        );
+      }
+    } finally {
+      this.#attempted = true;
     }
-    await this.refresh();
   }
 
-  async #doRefresh(): Promise<void> {
-    this.#lastAttempt = this.#now();
-    const fetched = await this.#fetchOnce();
-    if (fetched !== undefined) {
-      this.#entries = fetched;
+  #report(message: string): void {
+    try {
+      this.#logger.warn('axiam_sdk.revocation_feed', message);
+    } catch {
+      // A caller's logger must not break the guard.
     }
-    // On failure the previous set is deliberately left in place: a blip must
-    // not un-revoke a session the guard already knows about.
+  }
+
+  /** Run `fetchOnce` under the feed's own timeout, whether or not it heeds the signal. */
+  async #withTimeout<T>(fetchOnce: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error(`no answer within ${FEED_TIMEOUT_MS} ms`));
+      }, FEED_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([fetchOnce(controller.signal), timedOut]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
-   * One fetch. `undefined` for every kind of failure, which the caller treats
+   * One fetch. It throws for every kind of failure, which the caller treats
    * identically — see the file header on why "unusable" must not collapse into
    * "empty".
    */
-  async #fetchOnce(): Promise<Set<string> | undefined> {
-    try {
-      const response = await this.#fetchImpl(this.#feedUrl, { method: 'GET' });
-      if (!response.ok) {
-        return undefined;
-      }
-      const document: unknown = await response.json();
-      if (typeof document !== 'object' || document === null) {
-        return undefined;
-      }
-      const { alg, revoked } = document as { alg?: unknown; revoked?: unknown };
-      if (alg !== SUPPORTED_ALG) {
-        return undefined;
-      }
-      if (!Array.isArray(revoked) || revoked.length > MAX_ENTRIES) {
-        return undefined;
-      }
-      return new Set(revoked.filter((e): e is string => typeof e === 'string'));
-    } catch {
-      return undefined;
+  async #fetchOnce(signal: AbortSignal): Promise<{ entries: Set<string>; ttlSeconds: number }> {
+    const response = await this.#fetchImpl(this.#feedUrl, { method: 'GET', signal });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
     }
+    const document: unknown = await response.json();
+    if (typeof document !== 'object' || document === null) {
+      throw new Error('the document is not a JSON object');
+    }
+    const { alg, revoked, ttl } = document as { alg?: unknown; revoked?: unknown; ttl?: unknown };
+    if (alg !== SUPPORTED_ALG) {
+      throw new Error('the document does not use SHA-256');
+    }
+    if (!Array.isArray(revoked) || revoked.length > MAX_ENTRIES) {
+      throw new Error('the document has no usable list');
+    }
+    return {
+      entries: new Set(revoked.filter((e): e is string => typeof e === 'string')),
+      ttlSeconds: typeof ttl === 'number' && ttl > 0 ? ttl : DEFAULT_TTL_SECONDS,
+    };
   }
 }

@@ -886,9 +886,14 @@ const session = {
 };
 ```
 
+Behind a private CA, give the feed the same certificate as the client:
+`new RevocationFeed(url, { customCa })`. The URL must be `https` (`http` on loopback only).
+
 **It is not a control, and every property follows from that.** It is off unless you set
-one. It is never consulted over the network on the request path once warm —
-`authenticateRequest` reads a cached set. And it **never fails closed**: an unreachable
+one. Only the first fetch is waited for, and for at most 5 s; afterwards a set that is due is
+refreshed in the background, one fetch at a time, and `authenticateRequest` reads what is held.
+A held set is dropped after the document's `ttl` without a good fetch. Three failures in a row are
+reported once, as is the recovery (`logger`, by default `console.warn`). And it **never fails closed**: an unreachable
 feed, a non-`200`, a body that does not parse, or an `alg` this build does not know all
 behave exactly as no feed at all — not as an empty list, which would assert that nothing
 has been revoked and is a guard silently honouring no revocations while appearing to
@@ -3032,7 +3037,10 @@ const receiver = new SsfReceiver(client, {
   // A SET older than that window, or dated more than 300 s ahead, is refused: sync the clock.
 });
 
-// Push (RFC 8935): verify, then answer 202 — or 400 {"err": …} on a refusal.
+// Push (RFC 8935): check the stream's Authorization header first, so that an anonymous
+// sender costs no verification and no key fetch. Then verify, and answer 202 — or
+// 400 {"err": …} on a refusal.
+if (!authorizedPush(req.headers.authorization)) return void res.status(401).end(); // yours, constant-time
 try {
   handle(await receiver.verifySet(rawBody));
   res.status(202).end();
