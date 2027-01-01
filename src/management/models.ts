@@ -437,6 +437,56 @@ export type AttributeSource =
   // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {});
 
+/**
+ * The newest signed batch. To notice that the newest batches were removed,
+ * compare it with an earlier answer or with the server's log.
+ */
+export interface AuditChainHead {
+  /** Its SHA-256 digest, in hexadecimal. */
+  digest: string;
+  /** Its number, counted from 0. */
+  sequence: number;
+  /** When it was signed. */
+  signed_at: string;
+}
+
+/** One discrepancy. It names rows and batches by id and number only. */
+export interface AuditFinding {
+  /** What is wrong. */
+  kind: AuditFindingKind;
+  /** The audit row, for a finding about a row. */
+  row_id?: string | null;
+  /**
+   * The number of the batch in its chain: the one that signed the row, or the
+   * one the finding is about.
+   */
+  sequence?: number | null;
+  /** The time of the row, or of the batch. */
+  timestamp?: string | null;
+}
+
+/**
+ * What is wrong with the signed evidence over the audit log (TA-25).
+ *
+ * An **open** enum. The final `(string & {})` arm accepts a value this SDK's
+ * copy of the spec does not list, so the next one the server adds reaches a
+ * caller as itself rather than failing the response it arrived in (CONTRACT
+ * §27.11 rule 1). The named arms still autocomplete and still narrow; what
+ * the extra arm removes is the illusion that a value outside them cannot
+ * occur, which is what an exhaustive `switch` over the named ones quietly
+ * assumes.
+ */
+export type AuditFindingKind =
+  | "row_changed"
+  | "row_deleted"
+  | "row_inserted"
+  | "batch_invalid"
+  | "batch_unknown_key"
+  | "batch_missing"
+  | "batch_chain_broken"
+  // eslint-disable-next-line @typescript-eslint/ban-types
+  | (string & {});
+
 /** `AuditLogEntry` (generated from openapi.json). */
 export interface AuditLogEntry {
   /** `action`. */
@@ -492,6 +542,34 @@ export type AuditOutcome =
   | "Denied"
   // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {});
+
+/**
+ * The result of comparing a part of the audit log with its signatures
+ * (TA-25). `axiam_core::audit_evidence` says what it proves and what not.
+ */
+export interface AuditVerification {
+  /** Batches whose signature was checked and fits. */
+  batches_verified: number;
+  /** What is wrong. Empty: nothing, in the part that was looked at. */
+  findings: AuditFinding[];
+  /** `head`. */
+  head?: AuditChainHead | null;
+  /**
+   * Where to go on: pass it as `cursor`, with the same range. Absent when the
+   * range is done.
+   */
+  next_cursor?: string | null;
+  /** The time of the oldest of them. */
+  oldest_pending_at?: string | null;
+  /** Signed rows that retention deleted. */
+  rows_aged_out: number;
+  /** Rows not signed yet. */
+  rows_pending: number;
+  /** Rows that are what was signed. */
+  rows_verified: number;
+  /** Whether this server has a key and signs new rows. */
+  signing_enabled: boolean;
+}
 
 /**
  * Whether this client's authorization requests may carry OpenID Connect's
@@ -715,9 +793,12 @@ export interface Certificate {
 
 /** Certificate issuance constraints. */
 export interface CertificatePolicy {
-  /** `default_cert_validity_days`. */
+  /** Validity of a certificate whose request names none, held to the cap. */
   default_cert_validity_days: number;
-  /** `max_cert_validity_days`. */
+  /**
+   * The longest validity an issued certificate may have; it only lowers the
+   * deployment's ceiling.
+   */
   max_cert_validity_days: number;
   /**
    * The names a `Server` certificate may be issued for (S-7, DF-001): DNS
@@ -824,11 +905,11 @@ export type CibaDeliveryMode =
  * The JWS algorithm a CIBA client signs its authentication requests with
  * (CIBA Core §4 `backchannel_authentication_request_signing_alg`, §7.1.1).
  *
- * Exactly the three algorithms AXIAM verifies on any client-signed JWT
- * (`axiam_oauth2::jose::PERMITTED_ALGORITHMS`): FAPI 2.0 §5.3.1.1's list. A
- * registration naming anything else — `RS256`, `HS256`, `none` — is refused
- * rather than stored, so no row can hold an algorithm the verifier would not
- * honour (D-61).
+ * Exactly the algorithms AXIAM verifies on any client-signed JWT
+ * (`axiam_oauth2::jose::PERMITTED_ALGORITHMS`): FAPI 2.0 §5.3.1.1's list and
+ * ES384. A registration naming anything else — `RS256`, `HS256`, `none` — is
+ * refused rather than stored, so no row can hold an algorithm the verifier
+ * would not honour (D-61).
  *
  * An **open** enum. The final `(string & {})` arm accepts a value this SDK's
  * copy of the spec does not list, so the next one the server adds reaches a
@@ -842,6 +923,7 @@ export type CibaRequestSigningAlg =
   | "PS256"
   | "ES256"
   | "EdDSA"
+  | "ES384"
   // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {});
 
@@ -1146,8 +1228,11 @@ export interface CreateCertificateRequest {
   cert_type: CertificateType;
   /** `issuer_ca_id`. */
   issuer_ca_id: string;
-  /** `key_algorithm`. */
-  key_algorithm: KeyAlgorithm;
+  /**
+   * `EcdsaP384` when omitted. `Ed25519` can still be chosen, but NIST
+   * disallows it for new signatures after 2027-12-31.
+   */
+  key_algorithm?: KeyAlgorithm;
   /** `metadata`. */
   metadata?: unknown;
   /**
@@ -1177,8 +1262,11 @@ export interface CreateCertificateRequest {
    * — matches on it.
    */
   user_id?: string | null;
-  /** Validity duration in days. */
-  validity_days: number;
+  /**
+   * Validity duration in days, at most the tenant's cap. Without it the
+   * tenant's `default_cert_validity_days` applies, held to that cap.
+   */
+  validity_days?: number | null;
 }
 
 /** `CreateFederationConfigRequest` (generated from openapi.json). */
@@ -1238,6 +1326,17 @@ export interface CreateFederationConfigRequest {
    * `.expose()` to read it.
    */
   client_secret: Sensitive<string>;
+  /**
+   * SAML only: Assertion Consumer Service URLs outside AXIAM that the
+   * signed-in link (`/api/v1/federation/saml/authn-request`) may use, compared
+   * exactly. The server's own ACS URL needs no entry.
+   */
+  extra_acs_urls?: string[] | null;
+  /**
+   * SAML only: the IdP's entity ID, which the `Issuer` of its responses has to
+   * equal. Omitted, it is taken from the metadata at the first sign-in.
+   */
+  idp_entity_id?: string | null;
   /**
    * SAML only: the PEM certificate the IdP signs its metadata document with
    * (#530). When set, the metadata must carry one SHA-2 signature on its
@@ -1312,6 +1411,8 @@ export interface CreateFederationConfigRequestWire {
   button_icon?: string | null;
   client_id: string;
   client_secret: string;
+  extra_acs_urls?: string[] | null;
+  idp_entity_id?: string | null;
   idp_metadata_signing_cert_pem?: string | null;
   idp_signing_cert_pem?: string | null;
   manages_accounts?: boolean | null;
@@ -1468,7 +1569,7 @@ export interface CreateOAuth2ClientRequest {
    */
   authn_request_params?: AuthnRequestParamsMode;
   /**
-   * G-7 — CIBA Core §4: `PS256`, `ES256` or `EdDSA`. When set, every
+   * G-7 — CIBA Core §4: `PS256`, `ES256`, `EdDSA` or `ES384`. When set, every
    * backchannel authentication request must be a signed `request` JWT under
    * this algorithm, verified against `jwks` or `jwks_uri` (exactly one is
    * required; an inline `jwks` must hold a key of the algorithm). Required for
@@ -1549,6 +1650,14 @@ export interface CreateOAuth2ClientRequest {
   /** Grant types this client is authorized to use. */
   grant_types: string[];
   /**
+   * #1109 — OIDC Dynamic Client Registration §2: the algorithm of this
+   * client's ID and logout tokens, `EdDSA` or `ES384`. `400` unless a key of
+   * this deployment signs it (`id_token_signing_alg_values_supported`). Omit
+   * for the deployment's own choice. When the deployment later stops signing
+   * it, the client's grants are refused with `unauthorized_client`.
+   */
+  id_token_signed_response_alg?: string | null;
+  /**
    * RFC 7591 §2 — the client's public key set, inline, for `private_key_jwt`.
    * Exactly one of `jwks` and `jwks_uri` may be set.
    */
@@ -1628,7 +1737,7 @@ export interface CreateOAuth2ClientRequest {
 
 /** `CreatePermissionRequest` (generated from openapi.json). */
 export interface CreatePermissionRequest {
-  /** `action`. */
+  /** At most 256 bytes of UTF-8. */
   action: string;
   /** `description`. */
   description: string;
@@ -1636,8 +1745,11 @@ export interface CreatePermissionRequest {
 
 /** `CreatePgpKeyRequest` (generated from openapi.json). */
 export interface CreatePgpKeyRequest {
-  /** `algorithm`. */
-  algorithm: PgpKeyAlgorithm;
+  /**
+   * `Rsa4096` when omitted. `Ed25519` can still be chosen, but NIST disallows
+   * it for new signatures after 2027-12-31.
+   */
+  algorithm?: PgpKeyAlgorithm;
   /** Email for the OpenPGP User ID. */
   email: string;
   /** `name`. */
@@ -1733,7 +1845,12 @@ export interface CreateResourceRequest {
 export interface CreateRoleRequest {
   /** `description`. */
   description: string;
-  /** `is_global`. */
+  /**
+   * A global role applies to every resource, whatever resource its assignment
+   * names: in the tenant it is assigned in and, assigned in the organization
+   * scope, in every tenant of the organization that the assignment's
+   * `tenant_scope` admits.
+   */
   is_global: boolean;
   /** `name`. */
   name: string;
@@ -1825,7 +1942,7 @@ export function createScimTokenResponseFromWire(w: CreateScimTokenResponseWire):
 export interface CreateScopeRequest {
   /** `description`. */
   description: string;
-  /** `name`. */
+  /** At most 256 bytes of UTF-8. */
   name: string;
 }
 
@@ -2174,14 +2291,13 @@ export interface EmailTestResult {
 /** Email verification requirements. */
 export interface EmailVerificationPolicy {
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+   * Hours an unverified account may still sign in with a password, never above
+   * the deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`.
    */
   email_verification_grace_period_hours: number;
   /**
-   * Stored and returned by the settings API, but not read by the server:
-   * password sign-in refuses an unverified account after the deployment's
-   * `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+   * Whether password sign-in refuses an unverified account once the grace
+   * period has passed.
    */
   email_verification_required: boolean;
 }
@@ -2198,6 +2314,22 @@ export interface EncryptedExport {
   ciphertext_armored: string;
   /** `recipient_key_id`. */
   recipient_key_id: string;
+}
+
+/**
+ * Proof of a second factor the account already has: either `totp_code`, or
+ * `state_token` and `response`.
+ */
+export interface FactorProof {
+  /** The authenticator's answer to that challenge. */
+  response?: Record<string, unknown> | null;
+  /** The `state_token` of `POST /api/v1/auth/webauthn/step-up/start`. */
+  state_token?: string | null;
+  /**
+   * A code of the account's authenticator app. Each works once, so the one
+   * used to sign in does not.
+   */
+  totp_code?: string | null;
 }
 
 /**
@@ -2258,6 +2390,13 @@ export interface FederationConfigResponse {
   /** `enabled`. */
   enabled: boolean;
   /**
+   * SAML only: whether a response with another issuer is refused. `false` for
+   * a provider from before 1.10.0 until it is turned on.
+   */
+  enforce_idp_issuer: boolean;
+  /** SAML only: the ACS URLs outside AXIAM the signed-in link may use. */
+  extra_acs_urls: string[];
+  /**
    * Whether AXIAM ships this provider's own mark. When true the button uses it
    * and `button_icon` is refused; when false the button reads "Sign in with
    * <provider>" and may carry a custom icon.
@@ -2265,6 +2404,8 @@ export interface FederationConfigResponse {
   has_bundled_mark: boolean;
   /** `id`. */
   id: string;
+  /** SAML only: the IdP's entity ID; `null` until the metadata was fetched. */
+  idp_entity_id?: string | null;
   /**
    * SAML only: the certificate the IdP's metadata must be signed with (#530);
    * `null` when the metadata is not signature-checked.
@@ -2306,6 +2447,13 @@ export interface FederationConfigResponse {
    * `effective_scopes`.
    */
   scopes: string[];
+  /**
+   * Whether the provider returns the browser to the callback URL that
+   * providers from before 1.10.0 share, instead of to its own.
+   */
+  shared_callback_url: boolean;
+  /** Whether `shared_callback_url` may be turned on. */
+  shared_callback_url_available: boolean;
   /** `tenant_id`. */
   tenant_id: string;
   /** OAuth2-variant token endpoint. */
@@ -2738,6 +2886,12 @@ export interface GrantScopeConsent {
   /** The relying party the claims would be released to. */
   client_id: string;
   /**
+   * The RFC 8707 `resource` of the authorization request, if it names one.
+   * Recorded for a self-registered client only, whose consent covers that
+   * target and no other.
+   */
+  resource?: string | null;
+  /**
    * The sensitive scopes being consented to. Order does not matter; the record
    * is written in the canonical order so that the same consent has one name.
    */
@@ -2882,7 +3036,10 @@ export interface IssueSamlIdpCredential {
   issuer_ca_id: string;
   /** The slot to fill; it must be empty. */
   slot: SamlIdpSlot;
-  /** 1 to 730, default 365; never beyond the CA's own expiry. */
+  /**
+   * 1 to 730, default 365, both lowered by the tenant's certificate settings;
+   * never beyond the CA's own expiry.
+   */
   validity_days?: number | null;
 }
 
@@ -3075,8 +3232,8 @@ export type MfaMethodType =
 /** Multi-factor authentication policy. */
 export interface MfaPolicy {
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+   * Lifetime of MFA and WebAuthn challenges, at least 60 seconds and never
+   * above the deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS`.
    */
   mfa_challenge_lifetime_secs: number;
   /** `mfa_enforced`. */
@@ -3361,15 +3518,13 @@ export type NotificationEventType =
   | "service_account_created"
   | "service_account_deleted"
   | "scim_delivery_failed"
+  | "audit_signing_failed"
   // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {});
 
 /** Admin notification preferences. */
 export interface NotificationPolicy {
-  /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * tenant's notification rules decide what is mailed.
-   */
+  /** Whether the tenant's notification rules send mail. */
   admin_notifications_enabled: boolean;
 }
 
@@ -3509,6 +3664,8 @@ export interface OAuth2ClientResponse {
   grant_types: string[];
   /** `id`. */
   id: string;
+  /** `id_token_signed_response_alg`. */
+  id_token_signed_response_alg?: TokenSigningAlg | null;
   /**
    * X5.1 — echoed so an operator can confirm which key source is registered.
    * The document itself is public key material, so returning it leaks nothing;
@@ -3605,6 +3762,8 @@ export interface OidcAuthorizeRequest {
    * `.expose()` to read it.
    */
   current_password?: Sensitive<string>;
+  /** `factor_proof`. */
+  factor_proof?: FactorProof | null;
   /**
    * Nonce for replay protection (generated by the caller). Ignored: the server
    * generates and keeps its own.
@@ -3635,6 +3794,7 @@ export interface OidcAuthorizeRequest {
 export interface OidcAuthorizeRequestWire {
   config_id: string;
   current_password?: string;
+  factor_proof?: FactorProof | null;
   nonce: string;
   redirect_uri: string;
   state?: string;
@@ -3667,10 +3827,20 @@ export interface OidcAuthorizeResponse {
 
 /** `OidcCallbackRequest` (generated from openapi.json). */
 export interface OidcCallbackRequest {
+  /**
+   * The provider id at the end of the callback path the browser came back to
+   * (T-65). Required when the provider has a callback URL of its own.
+   */
+  callback_config_id?: string | null;
   /** Authorization code returned by the external IdP. */
   code: string;
   /** ID of the federation config used in the authorization request. */
   config_id: string;
+  /**
+   * The `iss` parameter of the provider's answer (RFC 9207), as received.
+   * Required when the provider announces that it sends it.
+   */
+  iss?: string | null;
   /**
    * Client-supplied nonce (SECHRD-07/D-04: retained for backward compatibility
    * with older callers, but IGNORED for verification — `expected_nonce` always
@@ -4552,7 +4722,12 @@ export interface Role {
   description: string;
   /** `id`. */
   id: string;
-  /** Global roles grant permissions across all resources. */
+  /**
+   * A global role applies to every resource, whatever resource its assignment
+   * names: in the tenant it is assigned in and, assigned in the organization
+   * scope, in every tenant of the organization that the assignment's
+   * `tenant_scope` admits.
+   */
   is_global: boolean;
   /** `name`. */
   name: string;
@@ -5564,14 +5739,11 @@ export interface SetOrgEmailConfig {
 /** Input for setting organization-level security settings. */
 export interface SetOrgSettings {
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+   * Lifetime of new access tokens, at least 60 seconds and never above the
+   * deployment's `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS`.
    */
   access_token_lifetime_secs: number;
-  /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * tenant's notification rules decide what is mailed.
-   */
+  /** Whether the tenant's notification rules send mail. */
   admin_notifications_enabled: boolean;
   /**
    * T21.5 — defaulted, so an API client written before this task lands on
@@ -5596,14 +5768,13 @@ export interface SetOrgSettings {
   /** `dynamic_registration`. */
   dynamic_registration?: string;
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+   * Hours an unverified account may still sign in with a password, never above
+   * the deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`.
    */
   email_verification_grace_period_hours: number;
   /**
-   * Stored and returned by the settings API, but not read by the server:
-   * password sign-in refuses an unverified account after the deployment's
-   * `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+   * Whether password sign-in refuses an unverified account once the grace
+   * period has passed.
    */
   email_verification_required: boolean;
   /** `external_client_allowed_resources`. */
@@ -5621,8 +5792,8 @@ export interface SetOrgSettings {
   /** `max_lockout_duration_secs`. */
   max_lockout_duration_secs: number;
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+   * Lifetime of MFA and WebAuthn challenges, at least 60 seconds and never
+   * above the deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS`.
    */
   mfa_challenge_lifetime_secs: number;
   /** `mfa_enforced`. */
@@ -5646,8 +5817,8 @@ export interface SetOrgSettings {
    */
   refresh_reuse_response?: RefreshReuseResponse;
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+   * Lifetime of new refresh tokens and sessions, at least 60 seconds and never
+   * above the deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS`.
    */
   refresh_token_lifetime_secs: number;
   /** `require_digits`. */
@@ -5737,8 +5908,8 @@ export interface SignCertificateCsrRequest {
   subject_alt_names?: SubjectAltName[] | null;
   /** See [`CreateCertificateRequest::user_id`]. */
   user_id?: string | null;
-  /** Validity duration in days. */
-  validity_days: number;
+  /** See [`CreateCertificateRequest::validity_days`]. */
+  validity_days?: number | null;
 }
 
 /**
@@ -6119,6 +6290,7 @@ export type TemplateKind =
   | "federation_link_invitation"
   | "federation_unlinked"
   | "password_changed"
+  | "sign_in_factor_changed"
   // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {});
 
@@ -6205,14 +6377,11 @@ export type TenantKind =
  */
 export interface TenantSettingsOverride {
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+   * Lifetime of new access tokens, at least 60 seconds and never above the
+   * deployment's `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS`.
    */
   access_token_lifetime_secs?: number | null;
-  /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * tenant's notification rules decide what is mailed.
-   */
+  /** Whether the tenant's notification rules send mail. */
   admin_notifications_enabled?: boolean | null;
   /** `cimd`. */
   cimd?: CimdPolicy | null;
@@ -6236,14 +6405,13 @@ export interface TenantSettingsOverride {
   /** `dynamic_registration`. */
   dynamic_registration?: string | null;
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+   * Hours an unverified account may still sign in with a password, never above
+   * the deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`.
    */
   email_verification_grace_period_hours?: number | null;
   /**
-   * Stored and returned by the settings API, but not read by the server:
-   * password sign-in refuses an unverified account after the deployment's
-   * `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+   * Whether password sign-in refuses an unverified account once the grace
+   * period has passed.
    */
   email_verification_required?: boolean | null;
   /** `external_client_allowed_resources`. */
@@ -6261,8 +6429,8 @@ export interface TenantSettingsOverride {
   /** `max_lockout_duration_secs`. */
   max_lockout_duration_secs?: number | null;
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+   * Lifetime of MFA and WebAuthn challenges, at least 60 seconds and never
+   * above the deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS`.
    */
   mfa_challenge_lifetime_secs?: number | null;
   /** `mfa_enforced`. */
@@ -6280,8 +6448,8 @@ export interface TenantSettingsOverride {
   /** `refresh_reuse_response`. */
   refresh_reuse_response?: RefreshReuseResponse | null;
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+   * Lifetime of new refresh tokens and sessions, at least 60 seconds and never
+   * above the deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS`.
    */
   refresh_token_lifetime_secs?: number | null;
   /** `require_digits`. */
@@ -6423,16 +6591,37 @@ export function withTokenExchangeTrustResponseDefaults(value: TokenExchangeTrust
 /** Token lifetime configuration. */
 export interface TokenPolicy {
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+   * Lifetime of new access tokens, at least 60 seconds and never above the
+   * deployment's `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS`.
    */
   access_token_lifetime_secs: number;
   /**
-   * Stored and returned by the settings API, but not read by the server: the
-   * deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+   * Lifetime of new refresh tokens and sessions, at least 60 seconds and never
+   * above the deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS`.
    */
   refresh_token_lifetime_secs: number;
 }
+
+/**
+ * A JWS algorithm AXIAM can sign its own tokens with (#1109).
+ *
+ * What a client may register as `id_token_signed_response_alg`, and what a
+ * key of the deployment signs: Ed25519 keys sign [`Self::EdDsa`], P-384 keys
+ * [`Self::Es384`], and neither the other.
+ *
+ * An **open** enum. The final `(string & {})` arm accepts a value this SDK's
+ * copy of the spec does not list, so the next one the server adds reaches a
+ * caller as itself rather than failing the response it arrived in (CONTRACT
+ * §27.11 rule 1). The named arms still autocomplete and still narrow; what
+ * the extra arm removes is the illusion that a value outside them cannot
+ * occur, which is what an exhaustive `switch` over the named ones quietly
+ * assumes.
+ */
+export type TokenSigningAlg =
+  | "EdDSA"
+  | "ES384"
+  // eslint-disable-next-line @typescript-eslint/ban-types
+  | (string & {});
 
 /**
  * What to do with an AAGUID that has no MDS entry (i.e. FIDO Alliance has no
@@ -6679,6 +6868,20 @@ export interface UpdateFederationConfigRequest {
   /** `enabled`. */
   enabled?: boolean | null;
   /**
+   * SAML only: `true` refuses responses with another issuer than
+   * `idp_entity_id`, for a provider from before 1.10.0. It cannot be turned
+   * off again.
+   */
+  enforce_idp_issuer?: boolean | null;
+  /** SAML only: replaces the extra ACS URLs; see the create request. */
+  extra_acs_urls?: string[] | null;
+  /**
+   * SAML only: the IdP's entity ID. Explicit `null` clears it, and the next
+   * fetch of the metadata fills it again; omitted leaves it. A change is
+   * audited (`federation.identity_source_changed`).
+   */
+  idp_entity_id?: string | null;
+  /**
    * SAML only: the IdP metadata signing certificate (#530). Explicit `null`
    * clears it; omitted leaves it. Clearing it is audited
    * (`federation.metadata_signing_cert_cleared`), and so is replacing it with
@@ -6733,6 +6936,14 @@ export interface UpdateFederationConfigRequest {
    */
   scopes?: string[] | null;
   /**
+   * Migration flag for a provider from before 1.10.0: `true` keeps the
+   * callback URL such providers share, `false` moves this one to its own,
+   * which has to be registered at the provider first. `true` is refused for a
+   * provider created since. A change is audited
+   * (`federation.shared_callback_url_changed`).
+   */
+  shared_callback_url?: boolean | null;
+  /**
    * OAuth2-variant token endpoint. Explicit `null` clears it.
    *
    * **`null` is not absent** (§27.4 rule 5, §27.15 note 8): leave it
@@ -6772,6 +6983,9 @@ export interface UpdateFederationConfigRequestWire {
   client_id?: string | null;
   client_secret?: string;
   enabled?: boolean | null;
+  enforce_idp_issuer?: boolean | null;
+  extra_acs_urls?: string[] | null;
+  idp_entity_id?: string | null;
   idp_metadata_signing_cert_pem?: string | null;
   idp_signing_cert_pem?: string | null;
   manages_accounts?: boolean | null;
@@ -6781,6 +6995,7 @@ export interface UpdateFederationConfigRequestWire {
   provider_slug?: string | null;
   require_pkce?: boolean | null;
   scopes?: string[] | null;
+  shared_callback_url?: boolean | null;
   token_endpoint?: string | null;
   token_exchange?: TokenExchangeTrustRequest | null;
   userinfo_endpoint?: string | null;
@@ -6881,6 +7096,8 @@ export interface UpdateOAuth2ClientRequest {
   dpop_require_nonce?: boolean | null;
   /** `grant_types`. */
   grant_types?: string[] | null;
+  /** #1109 — see the create DTO. `""` clears. */
+  id_token_signed_response_alg?: string | null;
   /**
    * X5.1 — see the create DTO. `Some("")` clears, so a client can be migrated
    * from an inline key set to a published one.
@@ -6943,7 +7160,7 @@ export interface UpdateOrganizationRequest {
  * than sent as `null` (§27.4 rule 5).
  */
 export interface UpdatePermissionRequest {
-  /** `action`. */
+  /** At most 256 bytes of UTF-8. */
   action?: string | null;
   /** `description`. */
   description?: string | null;
@@ -7003,7 +7220,10 @@ export interface UpdateResourceRequest {
 export interface UpdateRole {
   /** `description`. */
   description?: string | null;
-  /** `is_global`. */
+  /**
+   * Whether the role is global: see [`Role::is_global`]. It reaches every
+   * tenant of the organization when assigned in the organization scope.
+   */
   is_global?: boolean | null;
   /** `name`. */
   name?: string | null;
@@ -7019,7 +7239,7 @@ export interface UpdateRole {
 export interface UpdateScopeRequest {
   /** `description`. */
   description?: string | null;
-  /** `name`. */
+  /** At most 256 bytes of UTF-8. */
   name?: string | null;
 }
 

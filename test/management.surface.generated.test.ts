@@ -886,8 +886,8 @@ describe('certificates namespace', () => {
       const path = `/api/v1/certificates`;
       const answer = {"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111","private_key_pem":"example"};
       const sent = mountJson(server, 'POST', path, 201, answer);
-      const result = await client.certificates.generate({ cert_type: "User", issuer_ca_id: '11111111-1111-4111-8111-111111111111', key_algorithm: "Rsa4096", subject: 'example', validity_days: 1 });
-      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ cert_type: "User", issuer_ca_id: '11111111-1111-4111-8111-111111111111', key_algorithm: "Rsa4096", subject: 'example', validity_days: 1 }) }]);
+      const result = await client.certificates.generate({ cert_type: "User", issuer_ca_id: '11111111-1111-4111-8111-111111111111', subject: 'example' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ cert_type: "User", issuer_ca_id: '11111111-1111-4111-8111-111111111111', subject: 'example' }) }]);
       expect(exposed(result)).toMatchObject(answer);
     });
   });
@@ -896,8 +896,8 @@ describe('certificates namespace', () => {
       const path = `/api/v1/certificates/sign-csr`;
       const answer = {"cert_type":"User","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","issuer_ca_id":"11111111-1111-4111-8111-111111111111","key_algorithm":"Rsa4096","metadata":{},"not_after":"2026-08-26T00:00:00Z","not_before":"2026-08-26T00:00:00Z","public_cert_pem":"example","status":"Active","subject":"example","tenant_id":"11111111-1111-4111-8111-111111111111"};
       const sent = mountJson(server, 'POST', path, 201, answer);
-      const result = await client.certificates.signCsr({ cert_type: "User", csr_pem: 'example', issuer_ca_id: '11111111-1111-4111-8111-111111111111', validity_days: 1 });
-      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ cert_type: "User", csr_pem: 'example', issuer_ca_id: '11111111-1111-4111-8111-111111111111', validity_days: 1 }) }]);
+      const result = await client.certificates.signCsr({ cert_type: "User", csr_pem: 'example', issuer_ca_id: '11111111-1111-4111-8111-111111111111' });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ cert_type: "User", csr_pem: 'example', issuer_ca_id: '11111111-1111-4111-8111-111111111111' }) }]);
       expect(exposed(result)).toMatchObject(answer);
     });
   });
@@ -1051,8 +1051,8 @@ describe('pgp_keys namespace', () => {
       const path = `/api/v1/pgp-keys`;
       const answer = {"algorithm":"Rsa4096","created_at":"2026-08-26T00:00:00Z","fingerprint":"example","id":"11111111-1111-4111-8111-111111111111","name":"example","public_key_armored":"example","purpose":"AuditSigning","status":"Active","tenant_id":"11111111-1111-4111-8111-111111111111"};
       const sent = mountJson(server, 'POST', path, 201, answer);
-      const result = await client.pgpKeys.generate({ algorithm: "Rsa4096", email: 'example', name: 'example', purpose: "AuditSigning" });
-      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ algorithm: "Rsa4096", email: 'example', name: 'example', purpose: "AuditSigning" }) }]);
+      const result = await client.pgpKeys.generate({ email: 'example', name: 'example', purpose: "AuditSigning" });
+      expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ email: 'example', name: 'example', purpose: "AuditSigning" }) }]);
       expect(exposed(result)).toMatchObject(answer);
     });
   });
@@ -1244,7 +1244,7 @@ describe('federation namespace', () => {
   it('federation.list_configs', async () => {
     await withServer(async (server, client) => {
       const path = `/api/v1/federation-configs`;
-      const answer = {"items":[{"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
+      const answer = {"items":[{"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"enforce_idp_issuer":true,"extra_acs_urls":[],"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"shared_callback_url":true,"shared_callback_url_available":true,"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"}],"total":1,"offset":0,"limit":50};
       const sent = mountJson(server, 'GET', path, 200, answer);
       const result = await client.federation.listConfigs({ limit: 50 });
       expect(sent).toEqual([{ method: 'GET', path, query: {"limit":"50","offset":"0"}, json: undefined }]);
@@ -1257,7 +1257,7 @@ describe('federation namespace', () => {
   it('federation.create_config', async () => {
     await withServer(async (server, client) => {
       const path = `/api/v1/federation-configs`;
-      const answer = {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"};
+      const answer = {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"enforce_idp_issuer":true,"extra_acs_urls":[],"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"shared_callback_url":true,"shared_callback_url_available":true,"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"};
       const sent = mountJson(server, 'POST', path, 201, answer);
       const result = await client.federation.createConfig({ client_id: 'example', client_secret: new Sensitive('example'), protocol: 'example', provider: 'example' });
       expect(sent).toEqual([{ method: 'POST', path, query: {}, json: exposed({ client_id: 'example', client_secret: new Sensitive('example'), protocol: 'example', provider: 'example' }) }]);
@@ -1267,7 +1267,7 @@ describe('federation namespace', () => {
   it('federation.get_config', async () => {
     await withServer(async (server, client) => {
       const path = `/api/v1/federation-configs/${EXAMPLE_ID}`;
-      const answer = {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"};
+      const answer = {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"enforce_idp_issuer":true,"extra_acs_urls":[],"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"shared_callback_url":true,"shared_callback_url_available":true,"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"};
       const sent = mountJson(server, 'GET', path, 200, answer);
       const result = await client.federation.getConfig(EXAMPLE_ID);
       expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
@@ -1277,7 +1277,7 @@ describe('federation namespace', () => {
   it('federation.update_config', async () => {
     await withServer(async (server, client) => {
       const path = `/api/v1/federation-configs/${EXAMPLE_ID}`;
-      const answer = {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"};
+      const answer = {"allow_sha1_signatures":true,"allow_tenant_inheritance":true,"allowed_algorithms":[],"allowed_issuer_tenants":[],"attribute_map":{},"client_id":"example","created_at":"2026-08-26T00:00:00Z","effective_scopes":[],"enabled":true,"enforce_idp_issuer":true,"extra_acs_urls":[],"has_bundled_mark":true,"id":"11111111-1111-4111-8111-111111111111","manages_accounts":true,"mints_client_secret":true,"native_login":{"client_ids":[],"enabled":true,"max_token_age_secs":1},"pkce_required":true,"protocol":"example","provider":"example","provider_kind":"example","scopes":[],"shared_callback_url":true,"shared_callback_url_available":true,"tenant_id":"11111111-1111-4111-8111-111111111111","token_exchange":{"accepted_audiences":[],"allowed_client_ids":[],"enabled":true,"max_token_age_secs":1,"scope_map":{},"single_use":true,"subject_mapping":"example"},"updated_at":"2026-08-26T00:00:00Z"};
       const sent = mountJson(server, 'PUT', path, 200, answer);
       const result = await client.federation.updateConfig(EXAMPLE_ID, {  });
       expect(sent).toEqual([{ method: 'PUT', path, query: {}, json: exposed({  }) }]);
@@ -2220,6 +2220,26 @@ describe('audit namespace', () => {
       expect(sent).toHaveLength(2);
     });
   });
+  it('audit.verify', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/audit-logs/verify`;
+      const answer = {"batches_verified":1,"findings":[],"rows_aged_out":1,"rows_pending":1,"rows_verified":1,"signing_enabled":true};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.audit.verify({});
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
+  it('audit.verify_system', async () => {
+    await withServer(async (server, client) => {
+      const path = `/api/v1/audit-logs/system/verify`;
+      const answer = {"batches_verified":1,"findings":[],"rows_aged_out":1,"rows_pending":1,"rows_verified":1,"signing_enabled":true};
+      const sent = mountJson(server, 'GET', path, 200, answer);
+      const result = await client.audit.verifySystem({});
+      expect(sent).toEqual([{ method: 'GET', path, query: {}, json: undefined }]);
+      expect(exposed(result)).toMatchObject(answer);
+    });
+  });
 });
 
 describe('privacy namespace', () => {
@@ -2354,6 +2374,8 @@ describe('generated surface', () => {
     const exercised = [
           "audit.list",
           "audit.list_system",
+          "audit.verify",
+          "audit.verify_system",
           "ca_certificates.generate",
           "ca_certificates.generate_signing_ca",
           "ca_certificates.get",
