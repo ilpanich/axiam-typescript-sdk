@@ -97,7 +97,6 @@ describe('a method override', () => {
   it('does not make a POST safe for the CSRF check', async () => {
     const handler = axiamMiddleware({
       jwksVerifier: createVerifier('https://127.0.0.1:9'),
-      tenantId: TENANT_ID,
       tenantHeaderValue: TENANT_ID,
       expectedAudience: 'axiam:user',
     });
