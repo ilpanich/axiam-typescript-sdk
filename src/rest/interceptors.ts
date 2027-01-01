@@ -66,7 +66,7 @@ export const SKIP_REFRESH = [
 export const NO_REFRESH_REPLAY = 'axiamNoRefreshReplay';
 
 /** The body members that are the current password or a single-use proof. */
-const SENT_ONCE_MEMBERS = ['current_password', 'step_up_token', 'totp_code', 'state_token', 'setup_token', 'state', 'token'];
+const SENT_ONCE_MEMBERS = ['current_password', 'step_up_token', 'factor_proof', 'totp_code', 'state_token', 'setup_token', 'state', 'token'];
 
 /**
  * Whether a request body carries the current password or a single-use proof (contract 1.74,

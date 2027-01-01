@@ -13,6 +13,7 @@ import {
   AuthzError,
   NetworkError,
   OAuthProtocolError,
+  SecondFactorRequired,
   type AuthzErrorDetails,
   type AxiamError,
 } from './errors.js';
@@ -307,12 +308,12 @@ export function mapHttpStatusToError(
   }
   if (status === 403 || status === 409) {
     const fromBody = extractAuthzFieldsFromBody(ctx?.body);
-    return new AuthzError(
-      message,
-      fromBody.action ?? ctx?.action,
-      fromBody.resourceId ?? ctx?.resourceId,
-      errorDetailsFromBody(ctx?.body),
-    );
+    const details = errorDetailsFromBody(ctx?.body);
+    const Type =
+      status === 403 && details.error === 'step_up_required' && details.reasonCode === 'second_factor'
+        ? SecondFactorRequired
+        : AuthzError;
+    return new Type(message, fromBody.action ?? ctx?.action, fromBody.resourceId ?? ctx?.resourceId, details);
   }
   // 400, 408, 429, 5xx, and any other status fall through to NetworkError.
   return new NetworkError(message, sanitizeAxiosError(ctx?.cause));

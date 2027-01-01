@@ -79,6 +79,8 @@ export type {
 } from './webauthnTypes.js';
 
 // §25 account lifecycle and MFA enrolment.
+export { parseMailedLink } from './accountLifecycle.js';
+export type { MailedLink } from './accountLifecycle.js';
 export type {
   MfaEnrollment,
   PasswordResetConfirmation,
@@ -88,10 +90,13 @@ export type {
 // §38 provider linking (contracts 1.74 and 1.75): the types of the
 // `AxiamClient` methods.
 export { LinkProof } from './federationLinks.js';
+export { SecondFactorProof } from './secondFactor.js';
+export type { StepUpOptions } from './secondFactor.js';
 export type {
   FirstPasswordKind,
   LinkableProvider,
   LinkedProvider,
+  CallbackReturn,
   LinkStepUpKind,
   MyProviderLinks,
   NativeProviderLinkStart,
@@ -121,6 +126,7 @@ export type { AxiamClientOptions } from '../core/index.js';
 export {
   AuthError,
   AuthzError,
+  SecondFactorRequired,
   AxiamError,
   NetworkError,
   OAuthProtocolError,

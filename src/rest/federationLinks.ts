@@ -15,6 +15,7 @@
 // business (the browser's own cookie store with credentials on the request, or
 // the Node persona's jar), not this module's.
 
+import type { SecondFactorProof } from './secondFactor.js';
 import { uuidSegment } from '../core/url.js';
 import type { AxiosRequestConfig } from 'axios';
 import {
@@ -222,6 +223,17 @@ export class LinkProof {
   }
 }
 
+/**
+ * What the browser's return at a provider's own callback address names (§12.1 rule 12e). Give
+ * both to the completion when your callback page is served at that address.
+ */
+export interface CallbackReturn {
+  /** The id of the provider whose callback address the browser came back to. */
+  callbackConfigId?: string;
+  /** The `iss` parameter of that return, as it came (RFC 9207). */
+  iss?: string;
+}
+
 /** `complete_provider_link_step_up`'s answer (`LinkStepUpResponse`). */
 export interface ProviderLinkStepUp {
   /** Give it to {@link LinkProof.stepUpToken}. Used once, and belongs to this session. */
@@ -370,8 +382,9 @@ export async function startProviderLink(
   redirectUri: string,
   currentPassword: Sensitive<string> | string,
   invitationToken?: Sensitive<string> | string,
+  factorProof?: SecondFactorProof,
 ): Promise<ProviderLinkStart> {
-  return startLink(client, 'startProviderLink', federationConfigId, redirectUri, LinkProof.password(currentPassword), invitationToken);
+  return startLink(client, 'startProviderLink', federationConfigId, redirectUri, LinkProof.password(currentPassword), invitationToken, factorProof);
 }
 
 /** `POST /api/v1/users/me/federation-links/start` with a proof of either kind (§38.1 rule 15). */
@@ -381,8 +394,9 @@ export async function startProviderLinkWithProof(
   redirectUri: string,
   proof: LinkProof,
   invitationToken?: Sensitive<string> | string,
+  factorProof?: SecondFactorProof,
 ): Promise<ProviderLinkStart> {
-  return startLink(client, 'startProviderLinkWithProof', federationConfigId, redirectUri, proof, invitationToken);
+  return startLink(client, 'startProviderLinkWithProof', federationConfigId, redirectUri, proof, invitationToken, factorProof);
 }
 
 async function startLink(
@@ -392,13 +406,15 @@ async function startLink(
   redirectUri: string,
   proof: LinkProof,
   invitationToken: Sensitive<string> | string | undefined,
+  factorProof: SecondFactorProof | undefined,
 ): Promise<ProviderLinkStart> {
   client.ensureOpen();
-  const body: Record<string, string> = {
+  const body: Record<string, unknown> = {
     federation_config_id: federationConfigId,
     // §38.1 rule 11: verbatim — never normalised or validated here.
     redirect_uri: redirectUri,
     ...proof.toBodyMember(),
+    ...factorMember(factorProof),
   };
   // §38.5 test 1: omitted, never `null`, when not given.
   if (invitationToken !== undefined) body.invitation_token = expose(invitationToken);
@@ -434,12 +450,13 @@ export async function completeProviderLinkStepUp(
   client: AxiamClient,
   state: string,
   code: Sensitive<string> | string,
+  callback?: CallbackReturn,
 ): Promise<ProviderLinkStepUp> {
   client.ensureOpen();
   const wire = await send<StepUpWire>(client, 'completeProviderLinkStepUp', {
     method: 'POST',
     url: STEP_UP_COMPLETE,
-    data: { state, code: expose(code) },
+    data: { state, code: expose(code), ...callbackMembers(callback) },
     withCredentials: true,
     [NO_REFRESH_REPLAY]: true,
   });
@@ -452,12 +469,13 @@ export async function completeProviderLink(
   client: AxiamClient,
   state: string,
   code: Sensitive<string> | string,
+  callback?: CallbackReturn,
 ): Promise<ProviderLinkResult> {
   client.ensureOpen();
   const wire = await send<ResultWire>(client, 'completeProviderLink', {
     method: 'POST',
     url: LINK_COMPLETE,
-    data: { state, code: expose(code) },
+    data: { state, code: expose(code), ...callbackMembers(callback) },
     // §38.1 rule 10: refused `401` without the cookie `start` set.
     withCredentials: true,
   });
@@ -469,21 +487,28 @@ export async function unlinkProvider(
   client: AxiamClient,
   linkId: string,
   currentPassword: Sensitive<string> | string,
+  factorProof?: SecondFactorProof,
 ): Promise<void> {
-  return unlink(client, 'unlinkProvider', linkId, LinkProof.password(currentPassword));
+  return unlink(client, 'unlinkProvider', linkId, LinkProof.password(currentPassword), factorProof);
 }
 
 /** `DELETE /api/v1/users/me/federation-links/{link_id}` with a proof of either kind (§38.1 rule 15). */
-export async function unlinkProviderWithProof(client: AxiamClient, linkId: string, proof: LinkProof): Promise<void> {
-  return unlink(client, 'unlinkProviderWithProof', linkId, proof);
+export async function unlinkProviderWithProof(
+  client: AxiamClient, linkId: string, proof: LinkProof,
+  factorProof?: SecondFactorProof,
+): Promise<void> {
+  return unlink(client, 'unlinkProviderWithProof', linkId, proof, factorProof);
 }
 
-async function unlink(client: AxiamClient, operation: string, linkId: string, proof: LinkProof): Promise<void> {
+async function unlink(
+  client: AxiamClient, operation: string, linkId: string, proof: LinkProof,
+  factorProof: SecondFactorProof | undefined,
+): Promise<void> {
   client.ensureOpen();
   await send<void>(client, operation, {
     method: 'DELETE',
     url: `${LINKS}/${uuidSegment(linkId, 'linkId', operation)}`,
-    data: proof.toBodyMember(),
+    data: { ...proof.toBodyMember(), ...factorMember(factorProof) },
     headers: { 'Content-Type': 'application/json' },
     [NO_REFRESH_REPLAY]: true,
   });
@@ -496,8 +521,9 @@ export async function linkProviderIdToken(
   idToken: Sensitive<string> | string,
   nonce: RawProviderNonce,
   currentPassword: Sensitive<string> | string,
+  factorProof?: SecondFactorProof,
 ): Promise<ProviderLinkResult> {
-  return linkIdToken(client, 'linkProviderIdToken', provider, idToken, nonce, LinkProof.password(currentPassword));
+  return linkIdToken(client, 'linkProviderIdToken', provider, idToken, nonce, LinkProof.password(currentPassword), undefined, factorProof);
 }
 
 /** `POST /api/v1/users/me/federation-links/native/start` (§38.1 rule 16). */
@@ -526,8 +552,9 @@ export async function linkProviderIdTokenWithProof(
   nonce: RawProviderNonce,
   proof: LinkProof,
   state?: string,
+  factorProof?: SecondFactorProof,
 ): Promise<ProviderLinkResult> {
-  return linkIdToken(client, 'linkProviderIdTokenWithProof', provider, idToken, nonce, proof, state);
+  return linkIdToken(client, 'linkProviderIdTokenWithProof', provider, idToken, nonce, proof, state, factorProof);
 }
 
 async function linkIdToken(
@@ -538,6 +565,7 @@ async function linkIdToken(
   nonce: RawProviderNonce,
   proof: LinkProof,
   state?: string,
+  factorProof?: SecondFactorProof,
 ): Promise<ProviderLinkResult> {
   client.ensureOpen();
   const wire = await send<ResultWire>(client, operation, {
@@ -551,6 +579,7 @@ async function linkIdToken(
       nonce: expose(rawNonce(nonce)),
       ...proof.toBodyMember(),
       ...(state === undefined ? {} : { state }),
+      ...factorMember(factorProof),
     },
     [NO_REFRESH_REPLAY]: true,
   });
@@ -608,12 +637,13 @@ export async function acceptProviderLinkOffer(
   client: AxiamClient,
   offer: Sensitive<string> | string,
   proof?: LinkProof,
+  factorProof?: SecondFactorProof,
 ): Promise<ProviderLinkResult> {
   client.ensureOpen();
   const wire = await send<ResultWire>(client, 'acceptProviderLinkOffer', {
     method: 'POST',
     url: OFFER_COMPLETE,
-    data: { offer: expose(offer), ...proof?.toBodyMember() },
+    data: { offer: expose(offer), ...proof?.toBodyMember(), ...factorMember(factorProof) },
     withCredentials: true,
     [NO_REFRESH_REPLAY]: true,
   });
@@ -623,6 +653,18 @@ export async function acceptProviderLinkOffer(
 // ---------------------------------------------------------------------------
 // Internals
 // ---------------------------------------------------------------------------
+
+function factorMember(factorProof: SecondFactorProof | undefined): Record<string, unknown> {
+  return factorProof === undefined ? {} : { factor_proof: factorProof.toWire() };
+}
+
+/** @internal §12.1 rule 12e: passed through unchanged, omitted when not given. */
+export function callbackMembers(callback: CallbackReturn = {}): Record<string, string> {
+  return {
+    ...(callback.callbackConfigId === undefined ? {} : { callback_config_id: callback.callbackConfigId }),
+    ...(callback.iss === undefined ? {} : { iss: callback.iss }),
+  };
+}
 
 function expose(value: Sensitive<string> | string): string {
   return typeof value === 'string' ? value : value.expose();

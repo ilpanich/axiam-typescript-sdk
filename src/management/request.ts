@@ -10,6 +10,7 @@
  * opportunities to forget one.
  */
 
+import { stepUpMembers, type StepUpOptions } from '../rest/secondFactor.js';
 import type { AxiosResponse } from 'axios';
 
 import { AuthError, AxiamError, errorDetailsFromBody, mapHttpStatusToError } from '../core/index.js';
@@ -61,13 +62,13 @@ export interface ManagementCall {
 
 /**
  * The optional step-up body of `users.delete_mfa_method` / `users.reset_mfa`
- * (§27.16 (d)): exactly `{ "current_password": … }` when a password is given,
- * no body at all otherwise.
+ * (§27.16 (d), §5.2 rule 4): the proofs given and nothing else, no body at all when there is none.
  *
  * @internal — reached through the generated namespace handles.
  */
-export function stepUpBody(currentPassword: Sensitive<string> | undefined): unknown {
-  return currentPassword === undefined ? undefined : { current_password: currentPassword.expose() };
+export function stepUpBody(currentPassword: Sensitive<string> | undefined, more?: StepUpOptions): unknown {
+  const proofs = stepUpMembers(currentPassword, more);
+  return Object.keys(proofs).length > 0 ? proofs : undefined;
 }
 
 /**

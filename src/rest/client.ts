@@ -6,6 +6,7 @@
 // refresh/logout/checkAccess/can/batchCheck) are added by Task 2's
 // auth.ts/authz.ts, which extend this class's prototype.
 
+import type { SecondFactorProof, StepUpOptions } from './secondFactor.js';
 import type { AxiamClientOptions } from '../core/index.js';
 import { AuthzError, NetworkError } from '../core/index.js';
 import type { DecisionMemo } from '../core/decisionMemo.js';
@@ -550,8 +551,24 @@ export class AxiamClient {
     credentialName: string,
     response: WebauthnRegistrationResponse | string,
     currentPassword?: Sensitive<string> | string,
+    more?: StepUpOptions,
   ): Promise<WebauthnCredential> {
-    return webauthnMethods.webauthnRegisterFinish(this, stateToken, credentialName, response, currentPassword);
+    return webauthnMethods.webauthnRegisterFinish(
+      this,
+      stateToken,
+      credentialName,
+      response,
+      currentPassword,
+      more,
+    );
+  }
+
+  /**
+   * `POST /api/v1/auth/webauthn/step-up/start` (§24.1, contract 1.77): the challenge for
+   * `SecondFactorProof.passkey`. It signs nobody in and changes no session.
+   */
+  webauthnStepUpStart(): Promise<webauthnMethods.WebauthnAuthenticationChallenge> {
+    return webauthnMethods.webauthnStepUpStart(this);
   }
 
   /** `POST /api/v1/auth/webauthn/authenticate/start` (§24.1) — passkey as a second factor. */
@@ -728,8 +745,12 @@ export class AxiamClient {
    * wrong); omitted from the body when not given. Not re-sent by the §9
    * refresh guard after a `401`.
    */
-  mfaConfirm(totpCode: string, currentPassword?: Sensitive<string> | string): Promise<boolean> {
-    return accountMethods.mfaConfirm(this, totpCode, currentPassword);
+  mfaConfirm(
+    totpCode: string,
+    currentPassword?: Sensitive<string> | string,
+    more?: StepUpOptions,
+  ): Promise<boolean> {
+    return accountMethods.mfaConfirm(this, totpCode, currentPassword, more);
   }
 
   /** `POST /api/v1/auth/mfa/setup/enroll` (§25.1) — start the enrolment a `login()` demanded. */
@@ -848,8 +869,9 @@ export class AxiamClient {
     redirectUri: string,
     currentPassword: Sensitive<string> | string,
     invitationToken?: Sensitive<string> | string,
+    factorProof?: SecondFactorProof,
   ): Promise<linkMethods.ProviderLinkStart> {
-    return linkMethods.startProviderLink(this, federationConfigId, redirectUri, currentPassword, invitationToken);
+    return linkMethods.startProviderLink(this, federationConfigId, redirectUri, currentPassword, invitationToken, factorProof);
   }
 
   /**
@@ -864,8 +886,11 @@ export class AxiamClient {
    * not authenticate the user again; `409` when the identity is linked to
    * another account — never turn that into an unlink and re-link.
    */
-  completeProviderLink(state: string, code: Sensitive<string> | string): Promise<linkMethods.ProviderLinkResult> {
-    return linkMethods.completeProviderLink(this, state, code);
+  completeProviderLink(
+    state: string, code: Sensitive<string> | string,
+    callback?: linkMethods.CallbackReturn,
+  ): Promise<linkMethods.ProviderLinkResult> {
+    return linkMethods.completeProviderLink(this, state, code, callback);
   }
 
   /**
@@ -877,8 +902,11 @@ export class AxiamClient {
    * other link, no directory binding, no passkey); `404` for a link that is
    * not the caller's.
    */
-  unlinkProvider(linkId: string, currentPassword: Sensitive<string> | string): Promise<void> {
-    return linkMethods.unlinkProvider(this, linkId, currentPassword);
+  unlinkProvider(
+    linkId: string, currentPassword: Sensitive<string> | string,
+    factorProof?: SecondFactorProof,
+  ): Promise<void> {
+    return linkMethods.unlinkProvider(this, linkId, currentPassword, factorProof);
   }
 
   /**
@@ -905,8 +933,9 @@ export class AxiamClient {
     idToken: Sensitive<string> | string,
     nonce: linkMethods.RawProviderNonce,
     currentPassword: Sensitive<string> | string,
+    factorProof?: SecondFactorProof,
   ): Promise<linkMethods.ProviderLinkResult> {
-    return linkMethods.linkProviderIdToken(this, provider, idToken, nonce, currentPassword);
+    return linkMethods.linkProviderIdToken(this, provider, idToken, nonce, currentPassword, factorProof);
   }
 
   // §38.1 rules 14-18 (contract 1.75). Every one is sent once: a `401` starts
@@ -943,8 +972,11 @@ export class AxiamClient {
    * for the first, use another linked provider or a password. `401` when the
    * person signed in with another identity, or on another client.
    */
-  completeProviderLinkStepUp(state: string, code: Sensitive<string> | string): Promise<linkMethods.ProviderLinkStepUp> {
-    return linkMethods.completeProviderLinkStepUp(this, state, code);
+  completeProviderLinkStepUp(
+    state: string, code: Sensitive<string> | string,
+    callback?: linkMethods.CallbackReturn,
+  ): Promise<linkMethods.ProviderLinkStepUp> {
+    return linkMethods.completeProviderLinkStepUp(this, state, code, callback);
   }
 
   /**
@@ -963,13 +995,17 @@ export class AxiamClient {
     redirectUri: string,
     proof: linkMethods.LinkProof,
     invitationToken?: Sensitive<string> | string,
+    factorProof?: SecondFactorProof,
   ): Promise<linkMethods.ProviderLinkStart> {
-    return linkMethods.startProviderLinkWithProof(this, federationConfigId, redirectUri, proof, invitationToken);
+    return linkMethods.startProviderLinkWithProof(this, federationConfigId, redirectUri, proof, invitationToken, factorProof);
   }
 
   /** {@link unlinkProvider} with a proof of either kind (§38.1 rule 15); `403` as in {@link startProviderLinkWithProof}. */
-  unlinkProviderWithProof(linkId: string, proof: linkMethods.LinkProof): Promise<void> {
-    return linkMethods.unlinkProviderWithProof(this, linkId, proof);
+  unlinkProviderWithProof(
+    linkId: string, proof: linkMethods.LinkProof,
+    factorProof?: SecondFactorProof,
+  ): Promise<void> {
+    return linkMethods.unlinkProviderWithProof(this, linkId, proof, factorProof);
   }
 
   /**
@@ -994,8 +1030,9 @@ export class AxiamClient {
     nonce: linkMethods.RawProviderNonce,
     proof: linkMethods.LinkProof,
     state?: string,
+    factorProof?: SecondFactorProof,
   ): Promise<linkMethods.ProviderLinkResult> {
-    return linkMethods.linkProviderIdTokenWithProof(this, provider, idToken, nonce, proof, state);
+    return linkMethods.linkProviderIdTokenWithProof(this, provider, idToken, nonce, proof, state, factorProof);
   }
 
   /**
@@ -1032,8 +1069,9 @@ export class AxiamClient {
   acceptProviderLinkOffer(
     offer: Sensitive<string> | string,
     proof?: linkMethods.LinkProof,
+    factorProof?: SecondFactorProof,
   ): Promise<linkMethods.ProviderLinkResult> {
-    return linkMethods.acceptProviderLinkOffer(this, offer, proof);
+    return linkMethods.acceptProviderLinkOffer(this, offer, proof, factorProof);
   }
 }
 

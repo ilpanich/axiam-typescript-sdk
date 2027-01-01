@@ -195,6 +195,21 @@ export class AuthzError extends AxiamError {
 entryClass(AuthzError, 'AuthzError');
 
 /**
+ * A change on the caller's own account needs a proof of a second factor (contract 1.77, §2): `403`
+ * with `error` `step_up_required` and `reason_code` `second_factor`. The sign-in is kept and
+ * nothing was spent: ask the person, then repeat the call with a `SecondFactorProof` **and** the
+ * first proof.
+ */
+export class SecondFactorRequired extends AuthzError {
+  constructor(message: string, action?: string, resourceId?: string, details: AuthzErrorDetails = {}) {
+    super(message, action, resourceId, details);
+    this.name = 'SecondFactorRequired';
+    Object.setPrototypeOf(this, SecondFactorRequired.prototype);
+  }
+}
+entryClass(SecondFactorRequired, 'SecondFactorRequired');
+
+/**
  * Transport-level failure (CONTRACT.md §2): connection refused, timeout, TLS
  * or DNS error, a malformed request (`400`), rate limiting (`429`), or a `5xx`
  * server error.

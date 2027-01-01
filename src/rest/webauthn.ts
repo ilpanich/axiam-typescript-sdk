@@ -11,6 +11,7 @@
 // It does not default a field, does not normalize one, and does not re-encode
 // a buffer.
 
+import { stepUpMembers, type StepUpOptions } from './secondFactor.js';
 import type { AxiosRequestConfig } from 'axios';
 import { AxiamError, mapHttpStatusToError, NetworkError, Sensitive, sanitizeAxiosError } from '../core/index.js';
 import { noRefreshReplay } from './interceptors.js';
@@ -29,6 +30,7 @@ import type {
 
 const REGISTER_START = '/api/v1/auth/webauthn/register/start';
 const REGISTER_FINISH = '/api/v1/auth/webauthn/register/finish';
+const STEP_UP_START = '/api/v1/auth/webauthn/step-up/start';
 const AUTH_START = '/api/v1/auth/webauthn/authenticate/start';
 const AUTH_FINISH = '/api/v1/auth/webauthn/authenticate/finish';
 const DISCOVERABLE_START = '/api/v1/auth/webauthn/authenticate/discoverable/start';
@@ -154,24 +156,26 @@ export async function webauthnRegisterFinish(
   credentialName: string,
   response: WebauthnRegistrationResponse | string,
   currentPassword?: Sensitive<string> | string,
+  more?: StepUpOptions,
 ): Promise<WebauthnCredential> {
   client.ensureOpen();
   requireSession(client, 'webauthnRegisterFinish');
 
-  const body: Record<string, unknown> = {
+  // §5.2 rule 4 (contract 1.74): a proof is omitted, not sent as null, when not given.
+  const proofs = stepUpMembers(currentPassword, more);
+  const body = {
     state_token: expose(stateToken),
     credential_name: credentialName,
     response: asResponse(response, 'webauthnRegisterFinish'),
+    ...proofs,
   };
-  // §5.2 rule 4 (contract 1.74): omitted, not sent as null, when not given.
-  if (currentPassword !== undefined) body.current_password = expose(currentPassword);
 
   const wire = await post<CredentialWire>(
     client,
     REGISTER_FINISH,
     body,
     'webauthnRegisterFinish',
-    currentPassword !== undefined ? noRefreshReplay() : undefined,
+    Object.keys(proofs).length > 0 ? noRefreshReplay() : undefined,
   );
 
   return {
@@ -318,6 +322,18 @@ export async function webauthnAuthenticateStart(
     { challenge_token: expose(challengeToken) },
     'webauthnAuthenticateStart',
   );
+  return { challenge: wire.challenge, stateToken: new Sensitive(wire.state_token) };
+}
+
+/**
+ * `POST /api/v1/auth/webauthn/step-up/start` (§24.1, contract 1.77) — a challenge for a passkey or
+ * security key of the caller's own account. It signs nobody in: give the answer, with the
+ * `stateToken`, to `SecondFactorProof.passkey` for the next change.
+ */
+export async function webauthnStepUpStart(client: AxiamClient): Promise<WebauthnAuthenticationChallenge> {
+  client.ensureOpen();
+  requireSession(client, 'webauthnStepUpStart');
+  const wire = await post<StartAuthenticationWire>(client, STEP_UP_START, undefined, 'webauthnStepUpStart');
   return { challenge: wire.challenge, stateToken: new Sensitive(wire.state_token) };
 }
 
@@ -595,7 +611,8 @@ async function post<T>(
     if (err instanceof AxiamError) throw err;
     const status = axiosStatus(err);
     if (status !== undefined) {
-      throw mapHttpStatusToError(status, serverMessage(err) ?? `${operation} failed`, { cause: err });
+      const body = (err as { response?: { data?: unknown } }).response?.data;
+      throw mapHttpStatusToError(status, serverMessage(err) ?? `${operation} failed`, { cause: err, body });
     }
     throw new NetworkError(`${operation} request failed`, sanitizeAxiosError(err));
   }

@@ -2323,13 +2323,48 @@ export interface EncryptedExport {
 export interface FactorProof {
   /** The authenticator's answer to that challenge. */
   response?: Record<string, unknown> | null;
-  /** The `state_token` of `POST /api/v1/auth/webauthn/step-up/start`. */
-  state_token?: string | null;
+  /**
+   * The `state_token` of `POST /api/v1/auth/webauthn/step-up/start`.
+   *
+   * **Secret.** Redacted from every string, log and JSON rendering; call
+   * `.expose()` to read it.
+   */
+  state_token?: Sensitive<string> | null;
   /**
    * A code of the account's authenticator app. Each works once, so the one
    * used to sign in does not.
+   *
+   * **Secret.** Redacted from every string, log and JSON rendering; call
+   * `.expose()` to read it.
    */
+  totp_code?: Sensitive<string> | null;
+}
+
+/**
+ * Wire twin of {@link FactorProof} — plain strings, never logged.
+ *
+ * @internal — it exists because `Sensitive` cannot be serialized, not
+ * because a consumer should read it.
+ */
+export interface FactorProofWire {
+  response?: Record<string, unknown> | null;
+  state_token?: string | null;
   totp_code?: string | null;
+}
+
+/**
+ * Unwrap a `FactorProof` for the wire.
+ *
+ * One of the two places a §27 secret is unwrapped, so that "put a secret on
+ * the socket" stays a single greppable call rather than fourteen (§7 rule
+ * 4).
+ */
+export function factorProofToWire(v: FactorProof): FactorProofWire {
+  return {
+    ...v,
+    state_token: v.state_token == null ? v.state_token : v.state_token.expose(),
+    totp_code: v.totp_code == null ? v.totp_code : v.totp_code.expose(),
+  };
 }
 
 /**
@@ -3794,7 +3829,7 @@ export interface OidcAuthorizeRequest {
 export interface OidcAuthorizeRequestWire {
   config_id: string;
   current_password?: string;
-  factor_proof?: FactorProof | null;
+  factor_proof?: FactorProofWire | null;
   nonce: string;
   redirect_uri: string;
   state?: string;
@@ -3811,6 +3846,7 @@ export function oidcAuthorizeRequestToWire(v: OidcAuthorizeRequest): OidcAuthori
   return {
     ...v,
     current_password: v.current_password === undefined ? undefined : v.current_password.expose(),
+    factor_proof: v.factor_proof == null ? v.factor_proof : factorProofToWire(v.factor_proof),
   };
 }
 

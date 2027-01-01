@@ -26,6 +26,7 @@
 //   * §12.4 signature verification            → node/jwks.ts's verifier;
 //   * §7/§12.5 redaction                      → core/sensitive.ts.
 
+import { callbackMembers } from '../rest/federationLinks.js';
 import { createHash, randomBytes, timingSafeEqual, type KeyObject } from 'node:crypto';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 import {
@@ -43,7 +44,7 @@ import { assertSecureUrl, uuidSegment } from '../core/url.js';
 import { assertFiniteOption } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import { retryAfterMs, retryableNetworkError, statusIsRetryable } from '../rest/bareTransport.js';
-import { isOAuth2Endpoint } from '../rest/interceptors.js';
+import { isOAuth2Endpoint, NO_REFRESH_REPLAY } from '../rest/interceptors.js';
 import { withRetry } from '../rest/retry.js';
 import { nodeTlsOptionsOf, type SharedSession } from '../rest/session.js';
 import { createJwksVerifier, type JwksVerifier } from './jwks.js';
@@ -1546,7 +1547,7 @@ export class OidcClient {
     return this.#session.changeCredentials(async (signIn) => {
       const response = await this.#postJson<SsoLoginSuccessResponseWire>(
         SSO_CALLBACK_PATH,
-        { state: params.state, code: params.code },
+        { state: params.state, code: params.code, ...callbackMembers(params) },
         'ssoComplete request failed',
         this.#session.signInConfig(signIn, 'session_id'),
       );
@@ -1702,7 +1703,7 @@ export class OidcClient {
   async ssoCompleteOauth2(params: SsoCompleteOauth2Params): Promise<SsoCompleteResult> {
     return this.#completeFederationSession(
       SSO_OAUTH2_CALLBACK_PATH,
-      { state: params.state, code: params.code },
+      { state: params.state, code: params.code, ...callbackMembers(params) },
       'ssoCompleteOauth2 request failed',
     );
   }
@@ -2346,9 +2347,14 @@ export class OidcClient {
     pat: Sensitive<string> | string,
     body?: unknown,
   ): Promise<T> {
-    const config: AxiosRequestConfig = {
+    // §20.2 rule 1: the PAT is the only credential on the request. No session cookie, CSRF token
+    // or bearer of the session is added, and a `401` starts no refresh.
+    const config = {
+      ...this.#session.noCredentialsConfig(),
       headers: { Authorization: `Bearer ${exposeSecret(pat)}` },
-    };
+      axiamDetached: true,
+      [NO_REFRESH_REPLAY]: true,
+    } as AxiosRequestConfig;
     try {
       const response =
         method === 'get' || method === 'delete'

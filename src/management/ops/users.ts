@@ -16,6 +16,7 @@ import { collectPages, pageQuery } from '../page.js';
 import type { Sensitive } from '../../core/sensitive.js';
 import { sendManagement, stepUpBody } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
+import type { StepUpOptions } from '../../rest/secondFactor.js';
 import { pathSegment, uuidSegment } from '../../core/url.js';
 
 /**
@@ -164,14 +165,14 @@ export class UsersApi {
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
-  async deleteMfaMethod(userId: string, methodId: string, currentPassword?: Sensitive<string>): Promise<void> {
+  async deleteMfaMethod(userId: string, methodId: string, currentPassword?: Sensitive<string>, more?: StepUpOptions): Promise<void> {
     await sendManagement<void>(this.#client, {
       operation: 'users.delete_mfa_method',
       method: 'DELETE',
       pathTemplate: '/api/v1/users/{user_id}/mfa-methods/{method_id}',
       path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.delete_mfa_method')}/mfa-methods/${pathSegment(methodId, 'method_id', 'users.delete_mfa_method')}`,
-      body: stepUpBody(currentPassword),
-      stepUp: currentPassword !== undefined,
+      body: stepUpBody(currentPassword, more),
+      stepUp: currentPassword !== undefined || more !== undefined,
     });
   }
 
@@ -189,14 +190,14 @@ export class UsersApi {
    * Not retried on failure (§27.4 rule 8): every write on this surface is
    * issued exactly once, including the ones that look idempotent.
    */
-  async resetMfa(userId: string, currentPassword?: Sensitive<string>): Promise<void> {
+  async resetMfa(userId: string, currentPassword?: Sensitive<string>, more?: StepUpOptions): Promise<void> {
     await sendManagement<void>(this.#client, {
       operation: 'users.reset_mfa',
       method: 'POST',
       pathTemplate: '/api/v1/users/{user_id}/reset-mfa',
       path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.reset_mfa')}/reset-mfa`,
-      body: stepUpBody(currentPassword),
-      stepUp: currentPassword !== undefined,
+      body: stepUpBody(currentPassword, more),
+      stepUp: currentPassword !== undefined || more !== undefined,
     });
   }
 

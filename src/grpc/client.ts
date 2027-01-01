@@ -98,6 +98,7 @@ export interface WireGetUserInfoResponse {
   // carried the gating scope ("email" / "profile" respectively).
   email?: string;
   preferred_username?: string;
+  email_verified?: boolean;
 }
 
 type UnaryCallback<T> = (error: grpc.ServiceError | null, response?: T) => void;
@@ -200,6 +201,11 @@ export interface UserInfo {
   orgId: string;
   /** User email — present only with the `email` scope. */
   email?: string;
+  /**
+   * Whether {@link email} is verified (contract 1.77). Where it is `false` or absent the address
+   * may be no more than what the account's holder entered: do not recognise a person by it.
+   */
+  emailVerified?: boolean;
   /** Preferred username — present only with the `profile` scope. */
   preferredUsername?: string;
 }
@@ -213,6 +219,10 @@ function fromWireUserInfo(resp: WireGetUserInfoResponse): UserInfo {
     // than becoming an empty string.
     email: resp.email ? resp.email : undefined,
     preferredUsername: resp.preferred_username ? resp.preferred_username : undefined,
+    // Absent and `false` stay apart.
+    ...(resp.email_verified === undefined || resp.email_verified === null
+      ? {}
+      : { emailVerified: resp.email_verified }),
   };
 }
 

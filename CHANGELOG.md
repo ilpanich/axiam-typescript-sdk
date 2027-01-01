@@ -31,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the UMA resource registry and on `federationLinks.delete` (contract 1.77, §27.4 rule 2). `kind`,
   `clientId`, `methodId` and `token` stay text.
 - `listAll` ends with a `NetworkError` on a page whose `items` is not a list; it did not end before.
+- `SecondFactorRequired` (a sub-class of `AuthzError`), `webauthnStepUpStart`, `SecondFactorProof`,
+  and the optional `stepUpToken` / `factorProof` inputs of the operations that change the caller's
+  own factors and provider links (contract 1.77, §5.2 rule 4, §38.1 rule 20). The `totp_code` and
+  `state_token` of the generated `FactorProof` are `Sensitive`.
+- `403` answers of the self-service and passkey operations carry `error` and `reasonCode`.
+- `callbackConfigId` and `iss` on `ssoComplete`, `ssoCompleteOauth2` and the link completions (§12.1
+  rule 12e); `parseMailedLink` reads a mailed token from the fragment, or the query of an older
+  link (§25.4); `emailVerified` on gRPC `UserInfo` (§1.1).
+- A Protection API call carries the PAT as its only credential: no session cookie or CSRF token,
+  and a `401` starts no refresh (§20.2 rule 1).
 - The MCP guard exempts only a well-known resource-metadata path, not whatever path
   `resourceMetadataUrl` names.
 - **Breaking.** `reactorServe` reconnects when the AMQP connection or channel errors or closes; it

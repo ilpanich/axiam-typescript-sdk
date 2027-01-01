@@ -2,7 +2,11 @@
 // resource-metadata URL is served without a token.
 
 import * as grpc from '@grpc/grpc-js';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
+
+import { createOidcClient } from '../src/node/index.js';
+import { BASE_URL, managementClient, mockServer } from './managementSupport.js';
 
 import { AuthzGrpcClient, buildAuthorizationServiceClient } from '../src/grpc/client.js';
 import { isMetadataDocumentRequest, mcpGuardChallenges } from '../src/middleware/mcpCore.js';
@@ -58,5 +62,31 @@ describe('listAll', () => {
     await expect(
       collectPages({}, () => Promise.resolve({ items: 'abc', total: 10, offset: 0, limit: 3 } as never)),
     ).rejects.toThrow('no item list');
+  });
+});
+
+describe('the Protection API', () => {
+  it('sends the PAT as the only credential of a signed-in client, and refreshes nothing on 401', async () => {
+    const seen: Array<Record<string, string | null>> = [];
+    let refreshes = 0;
+    mockServer().use(
+      http.post(`${BASE_URL}/api/v1/auth/refresh`, () => {
+        refreshes += 1;
+        return HttpResponse.json({});
+      }),
+      http.get(`${BASE_URL}/uma2/rreg/resource_set`, ({ request }) => {
+        const header = (name: string) => request.headers.get(name);
+        seen.push({
+          authorization: header('authorization'),
+          cookie: header('cookie'),
+          csrf: header('x-csrf-token'),
+        });
+        return new HttpResponse(null, { status: 401 });
+      }),
+    );
+    const client = managementClient();
+    await expect(createOidcClient(client.session, { clientId: 'c' }).umaListResources('the-pat')).rejects.toThrow();
+    expect(seen).toEqual([{ authorization: 'Bearer the-pat', cookie: null, csrf: null }]);
+    expect(refreshes).toBe(0);
   });
 });

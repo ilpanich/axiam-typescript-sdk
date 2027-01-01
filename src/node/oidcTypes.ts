@@ -581,6 +581,10 @@ export interface SsoCompleteParams {
   state: string;
   /** The authorization code the IdP redirected back with. */
   code: string;
+  /** The id of the provider whose callback address the browser came back to (§12.1 rule 12e). */
+  callbackConfigId?: string;
+  /** The `iss` parameter of that return, as it came (RFC 9207). */
+  iss?: string;
 }
 
 /**
@@ -767,6 +771,10 @@ export interface SsoCompleteOauth2Params {
   state: string;
   /** The authorization code the provider redirected back with. */
   code: string;
+  /** The id of the provider whose callback address the browser came back to (§12.1 rule 12e). */
+  callbackConfigId?: string;
+  /** The `iss` parameter of that return, as it came (RFC 9207). */
+  iss?: string;
 }
 
 /**
