@@ -45,20 +45,20 @@ MIIBUjCB+aADAgECAgEBMAoGCCqGSM49BAMCMA==
   });
 
   it('accepts a grpcs:// target (also treated as secure)', () => {
-    const session = buildSession('grpcs://axiam-grpc.test');
+    const session = buildSession('https://axiam-grpc.test');
     const client = new AuthzGrpcClient(session, { baseUrl: 'grpcs://axiam-grpc.test' });
     client.close();
     expect(client).toBeInstanceOf(AuthzGrpcClient);
   });
 
-  it('refuses a plaintext (http://) target without allowInsecure', () => {
-    const session = buildSession('http://axiam-grpc.test');
+  it('refuses a plaintext (http://) target off loopback', () => {
+    const session = buildSession('https://axiam-grpc.test');
     expect(() => new AuthzGrpcClient(session, { baseUrl: 'http://axiam-grpc.test' })).toThrow(
-      /refuses to open an insecure/,
+      /must be an https URL/,
     );
   });
 
-  it('opens an insecure channel with allowInsecure and warns', () => {
+  it('opens a plaintext channel to loopback and warns, whatever allowInsecure says', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const session = buildSession('http://localhost:50051');
     const client = new AuthzGrpcClient(session, {

@@ -22,6 +22,7 @@
 // module-load time — this keeps `require('axiam-sdk/grpc')` (or any other
 // CJS entry that reaches this module) from throwing at import time.
 
+import { assertSecureUrl } from '../core/url.js';
 import { AuthError } from '../core/index.js';
 import {
   assertAudiencePolicy,
@@ -783,6 +784,7 @@ export function createVerifier(baseUrl: string, tlsOptions?: JwksTlsOptions): Jw
  * different origin than the client's base URL, a direct caller must do the same.
  */
 export function createJwksVerifier(jwksUri: string, tlsOptions?: JwksTlsOptions): JwksVerifier {
+  assertSecureUrl('jwksUri', jwksUri);
   // Lazily-resolved singleton so repeated verifyAccessToken() calls reuse
   // one cache instead of rebuilding it per call.
   //

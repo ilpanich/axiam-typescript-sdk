@@ -39,7 +39,7 @@ import {
   sanitizeAxiosError,
   Sensitive,
 } from '../core/index.js';
-import { pathSegment } from '../core/url.js';
+import { assertSecureUrl, pathSegment } from '../core/url.js';
 import { assertFiniteOption } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import { retryAfterMs, retryableNetworkError, statusIsRetryable } from '../rest/bareTransport.js';
@@ -1089,7 +1089,7 @@ export class OidcClient {
     const codeChallenge = computeCodeChallenge(codeVerifier.expose());
 
     const scope = normalizeScope(params.scope);
-    const target = new URL(params.configuration.authorization_endpoint);
+    const target = assertSecureUrl('authorization_endpoint', params.configuration.authorization_endpoint);
     const query = new URLSearchParams(target.search);
 
     for (const [key, value] of Object.entries(params.extraParams ?? {})) {
@@ -1902,7 +1902,7 @@ export class OidcClient {
     // where parameter confusion lives: an attacker supplies the inline value
     // they want and lets the pushed copy satisfy whichever check reads the
     // other one. Re-adding them "for compatibility" restores the attack.
-    const target = new URL(configuration.authorization_endpoint);
+    const target = assertSecureUrl('authorization_endpoint', configuration.authorization_endpoint);
     const query = new URLSearchParams();
     query.set('client_id', this.#options.clientId);
     query.set('request_uri', data.request_uri);
@@ -2383,7 +2383,7 @@ export class OidcClient {
       );
     }
 
-    const url = new URL(endpoint);
+    const url = assertSecureUrl('end_session_endpoint', endpoint);
     url.searchParams.set('id_token_hint', exposeSecret(params.idToken));
     if (params.postLogoutRedirectUri !== undefined) {
       url.searchParams.set('post_logout_redirect_uri', params.postLogoutRedirectUri);
@@ -3050,7 +3050,9 @@ export class OidcClient {
     configuration: OidcConfiguration,
     name: 'token_endpoint' | 'userinfo_endpoint' | 'revocation_endpoint' | 'introspection_endpoint',
   ): string {
-    return this.#aliasFor(configuration, name, configuration[name]) ?? configuration[name];
+    const endpoint = this.#aliasFor(configuration, name, configuration[name]) ?? configuration[name];
+    assertSecureUrl(name, endpoint);
+    return endpoint;
   }
 
   /**
@@ -3065,7 +3067,9 @@ export class OidcClient {
       | 'pushed_authorization_request_endpoint'
       | 'backchannel_authentication_endpoint',
   ): string | undefined {
-    return this.#aliasFor(configuration, name, configuration[name]) ?? configuration[name];
+    const endpoint = this.#aliasFor(configuration, name, configuration[name]) ?? configuration[name];
+    if (endpoint !== undefined) assertSecureUrl(name, endpoint);
+    return endpoint;
   }
 
   /**

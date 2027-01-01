@@ -761,8 +761,8 @@ describe('discovery and push codes', () => {
     expect(err).toBeInstanceOf(NetworkError);
     expect(err).not.toBeInstanceOf(SetRefusedError);
 
-    const plain = receiver({ jwksUri: 'http://jwks.example.test/keys' });
-    await expect(plain.verifySet(signSet(key, claims()))).rejects.toBeInstanceOf(NetworkError);
+    // A configured address is refused when the receiver is built (§6).
+    expect(() => receiver({ jwksUri: 'http://jwks.example.test/keys' })).toThrow(NetworkError);
   });
 
   it('push codes are RFC 8935 codes', () => {

@@ -174,11 +174,10 @@ describe('§28.12.6 (1) — a URI at another origin is refused locally', () => {
     expect(err).toBeInstanceOf(ValidationError);
     expect((err as ValidationError).status).toBe(400);
 
-    // http is refused even at the same origin unless that origin is loopback.
-    const plainHttp = new AxiamClient({ baseUrl: 'http://iam.example.test', tenantId: TENANT });
-    await expect(
-      plainHttp.readClientRegistration('http://iam.example.test/oauth2/register/x', token),
-    ).rejects.toBeInstanceOf(ValidationError);
+    // A client for a plain-http origin that is not loopback cannot be built at all (§6).
+    expect(() => new AxiamClient({ baseUrl: 'http://iam.example.test', tenantId: TENANT })).toThrow(
+      'https',
+    );
 
     expect(seen).toHaveLength(0);
   });

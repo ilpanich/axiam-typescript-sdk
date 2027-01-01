@@ -31,3 +31,32 @@ export function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   return host === 'localhost' || host === '[::1]' || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host);
 }
+
+/**
+ * CONTRACT.md §6 (contract 1.77): every address a request goes to is `https`, or `http` on a
+ * loopback host. There is no opt-out.
+ *
+ * @param name the option or discovery member the address came from, named in the refusal.
+ * @param also a further TLS scheme the caller's transport speaks (`grpcs`), with its plaintext
+ *   twin (`grpc`) under the same loopback rule.
+ * @throws NetworkError for any other address, one that does not parse or has no host included.
+ */
+export function assertSecureUrl(name: string, raw: string, also?: 'grpc'): URL {
+  let url: URL | undefined;
+  // `URL` reads `https:///base` as the host `base`, so an empty authority is refused first.
+  if (typeof raw === 'string' && /^[a-z]+:\/\/(?![/\\])/i.test(raw)) {
+    try {
+      url = new URL(raw);
+    } catch {
+      url = undefined;
+    }
+  }
+  if (url && url.hostname !== '') {
+    const tls = url.protocol === 'https:' || (also !== undefined && url.protocol === `${also}s:`);
+    const plain = url.protocol === 'http:' || (also !== undefined && url.protocol === `${also}:`);
+    if (tls || (plain && isLoopbackHost(url.hostname))) return url;
+  }
+  throw new NetworkError(
+    `${name} must be an https URL (http only on a loopback host: localhost, 127.0.0.0/8, [::1]) (CONTRACT.md §6)`,
+  );
+}

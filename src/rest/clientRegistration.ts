@@ -20,6 +20,7 @@
 //   4. Neither write is retried; the read follows §16, but never on a 4xx
 //      other than 408 / 429.
 
+import { isLoopbackHost } from '../core/url.js';
 import type { AxiosResponse } from 'axios';
 import {
   mapHttpStatusToError,
@@ -211,7 +212,6 @@ export function clientRegistrationUpdateBody(metadata: ClientRegistration): Reco
   return body;
 }
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 /** `(scheme, host, port)` as compared for "same origin": lower-cased, port made explicit. */
 function originOf(url: URL): string {
@@ -259,7 +259,7 @@ export function checkRegistrationUri(baseUrl: string, uri: string, operation: st
       'is not at the configured AXIAM origin (scheme, host and port must match the client base URL)',
     );
   }
-  if (scheme === 'http' && !LOOPBACK_HOSTS.has(base.hostname.toLowerCase())) {
+  if (scheme === 'http' && !isLoopbackHost(base.hostname)) {
     return refuse('must be https unless the base URL is http on a loopback host');
   }
   return parsed;

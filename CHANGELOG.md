@@ -17,7 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each bound to its key type, and by `verifyDpopProof` for a P-384 proof key (contract 1.77).
 - `verifyDpopProof` refuses a `jti` longer than 256 bytes and keeps its record 5 s past the window.
   `InMemoryJtiStore` sweeps at intervals instead of on every claim.
-- **Breaking.** `RevocationFeed` refuses a base URL that is not `https`, loopback excepted (§6).
+- **Breaking.** `https` only (contract 1.77, §6): the client, gRPC clients, JWKS verifiers, the
+  revocation feed, the SSF receiver and every discovered endpoint refuse a non-loopback `http`
+  (`grpc`) address, one without a host included. `allowInsecure` is deprecated and has no effect;
+  a loopback plaintext gRPC target no longer needs it.
+- A `customCa` given to a gRPC client, and an AMQP `caCert`, are added to the default trust store
+  instead of replacing it.
 - **Breaking.** `reactorServe` reconnects when the AMQP connection or channel errors or closes; it
   used to resolve. It now resolves only when `signal` aborts (contract 1.77, §22.10).
 - Reactor: one unsigned message could end the Node process (a deeply nested body threw outside any

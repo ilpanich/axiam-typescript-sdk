@@ -709,6 +709,19 @@ const client = new AxiamClient({
 });
 ```
 
+### `https` only, and what a custom CA does (§6, contract 1.77)
+
+Every address the SDK sends a request to must be `https`: `baseUrl`, the gRPC target (`https` or
+`grpcs`), `jwksUri`, the revocation feed, the SSF addresses and every endpoint a discovery document
+names. `http` (`grpc`) is accepted only for a loopback host: `localhost`, `127.0.0.0/8` or `[::1]`.
+There is no opt-out; `allowInsecure` no longer has an effect. A configured address is refused when
+the client, verifier or feed is built, a discovered one before the first request to it.
+
+`customCa` (AMQP: `caCert`) **adds** its certificates to the trust store Node would use anyway
+(`NODE_EXTRA_CA_CERTS` and `--use-openssl-ca` included), on REST, JWKS, gRPC, AMQP and the feed. It
+changes nothing else: the host name is still checked. In a browser the platform owns TLS and
+`customCa` has no effect. A `fetchImpl` you give `RevocationFeed` answers for its own TLS.
+
 ### mTLS / client certificates (Node only)
 
 For IoT devices and service accounts authenticated by **mutual TLS** (CONTRACT.md §6.1),
@@ -722,8 +735,8 @@ passed to the gRPC client win:
 
 - `clientCert` and `clientKey` are replaced as a pair. Passing only one of them throws; it is
   never completed from the session.
-- A session's `customCa` is added to the default trust roots, as on REST. A `customCa` passed
-  to the gRPC client replaces the default roots of that channel.
+- A `customCa`, the session's or one passed to the gRPC client, is added to the default trust
+  roots, as on REST.
 
 The session's identity is presented to the gRPC client's `baseUrl`, whatever its host and port.
 

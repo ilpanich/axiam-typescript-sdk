@@ -8,6 +8,7 @@
 // independent AxiamClient/NodeSession instances never cross-wire refreshes).
 // One login() drives all transports for a given session.
 
+import { assertSecureUrl } from '../core/url.js';
 import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios';
 import { AuthError, NetworkError } from '../core/errors.js';
 import type { SessionRefreshGuard } from '../core/singleFlightRefresh.js';
@@ -1056,6 +1057,7 @@ function maybeBuildHttpsAgent(
 /** Build the axios instance + SharedSession for an AxiamClient (D-13/D-25). */
 export function createSession(options: AxiamClientOptions): SharedSession {
   const tenantHeaderValue = resolveTenantHeaderValue(options);
+  assertSecureUrl('baseUrl', options.baseUrl);
 
   // customCa is validated (PEM-shape) even when running in an environment
   // that will end up ignoring it (browser), so construction fails fast and

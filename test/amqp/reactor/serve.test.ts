@@ -5,6 +5,7 @@
 //
 // `amqplib` is mocked, so nothing here touches a broker.
 
+import { selfSigned } from '../testPki.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -430,11 +431,10 @@ describe('reactorServe', () => {
 // implementation that dialled first and complained second.
 
 describe('reactorServe transport security (§8b)', () => {
-  const CA_PEM = '-----BEGIN CERTIFICATE-----\nZmFrZS1jYQ==\n-----END CERTIFICATE-----\n';
-  const CLIENT_CERT_PEM =
-    '-----BEGIN CERTIFICATE-----\nZmFrZS1jbGllbnQ=\n-----END CERTIFICATE-----\n';
-  const CLIENT_KEY_PEM =
-    '-----BEGIN PRIVATE KEY-----\nZmFrZS1rZXk=\n-----END PRIVATE KEY-----\n';
+  const PKI = selfSigned();
+  const CA_PEM = PKI.cert;
+  const CLIENT_CERT_PEM = PKI.cert;
+  const CLIENT_KEY_PEM = PKI.key;
 
   // This describe needs its own fixture: the one above lives inside its own
   // `describe`, so nothing here would reset `connectMock` between cases and the
@@ -489,7 +489,10 @@ describe('reactorServe transport security (§8b)', () => {
 
   it('passes a private-CA bundle to the TLS socket (rule 2)', async () => {
     await serve('amqps://broker.example.com:5671', { caCert: CA_PEM });
-    expect(connectMock).toHaveBeenCalledWith('amqps://broker.example.com:5671', { ca: CA_PEM, ...PQ });
+    // §6: added to the default trust store, so inside a secure context with the TLS floor.
+    expect(connectMock).toHaveBeenCalledWith('amqps://broker.example.com:5671', {
+      secureContext: expect.anything(),
+    });
   });
 
   it('carries a client identity for mutual TLS, and nothing else (rules 3 and 4)', async () => {
@@ -501,7 +504,7 @@ describe('reactorServe transport security (§8b)', () => {
     const [, socketOptions] = connectMock.mock.calls[0];
     // Rule 4 is an assertion about what is ABSENT: no key here may weaken
     // verification, under this or any other name.
-    expect(Object.keys(socketOptions).sort()).toEqual(['ca', 'cert', 'key', ...Object.keys(PQ)].sort());
+    expect(Object.keys(socketOptions)).toEqual(['secureContext']);
   });
 
   it('rejects half a client identity before dialling (rule 3)', async () => {

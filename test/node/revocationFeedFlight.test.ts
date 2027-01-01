@@ -102,7 +102,7 @@ describe('§10.4 rule 2: one flight in the background', () => {
 
   it('refuses a feed that is not https, loopback excepted', () => {
     expect(() => new RevocationFeed('http://feed.test')).toThrow('https');
-    expect(() => new RevocationFeed('not a url')).toThrow('absolute');
+    expect(() => new RevocationFeed('not a url')).toThrow('https');
     for (const ok of ['http://localhost:8080', 'http://127.8.0.1', 'http://[::1]:1']) {
       expect(() => new RevocationFeed(ok)).not.toThrow();
     }
@@ -110,7 +110,7 @@ describe('§10.4 rule 2: one flight in the background', () => {
 });
 
 describe('§10.4 rule 2: the caller\'s CA', () => {
-  it('loads a feed behind a private CA given as customCa', async () => {
+  it('loads a feed behind a private CA given as customCa', { timeout: 30_000 }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'axiam-feed-ca-'));
     const openssl = (...args: string[]) => void execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
     const read = (f: string) => readFileSync(join(dir, f), 'utf8');

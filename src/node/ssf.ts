@@ -25,7 +25,7 @@ import type { AxiosResponse } from 'axios';
 import { entryClass } from '../core/entryClass.js';
 import { hasValidTimeClaims } from '../core/guardPolicy.js';
 import { AuthError, AxiamError, mapHttpStatusToError, NetworkError } from '../core/index.js';
-import { pathSegment, trimTrailingSlashes } from '../core/url.js';
+import { assertSecureUrl, pathSegment, trimTrailingSlashes } from '../core/url.js';
 import type { SsfUnjudgedCategory } from '../core/telemetry.js';
 import type { Sensitive } from '../core/index.js';
 import { ConflictError, NotFoundError, ValidationError, parseFieldErrors } from '../management/errors.js';
@@ -295,8 +295,6 @@ export interface SsfPollResult {
   unjudged: string[];
 }
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-
 /** One `poll` batch's state: whether the replay store has failed in it (§34.2 P1, contract 1.60). */
 interface PollBatch {
   storeFailed: boolean;
@@ -319,19 +317,6 @@ function refuseConfig(field: string, message: string): never {
   throw new ValidationError('ssf.receiver', 400, `ssf.receiver: ${field}: ${message} (CONTRACT.md §32.7)`, [
     { field, message },
   ]);
-}
-
-/** `https`, or `http` on a loopback host only (§6). */
-function secureUrl(label: string, raw: string): string {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new NetworkError(`${label} is not an absolute URL`);
-  }
-  if (url.protocol === 'https:') return raw;
-  if (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) return raw;
-  throw new NetworkError(`${label} must be https (http only on a loopback host) (CONTRACT.md §6)`);
 }
 
 function decodeJsonObject(part: string): Record<string, unknown> | undefined {
@@ -416,6 +401,8 @@ export class SsfReceiver {
     if ((config.jwksUri === undefined) === (config.discoveryUrl === undefined)) {
       refuseConfig('jwksUri', 'set exactly one of jwksUri and discoveryUrl');
     }
+    if (config.jwksUri !== undefined) assertSecureUrl('jwksUri', config.jwksUri);
+    if (config.discoveryUrl !== undefined) assertSecureUrl('discoveryUrl', config.discoveryUrl);
     this.#client = client;
     this.#issuer = config.issuer;
     this.#audience = config.audience;
@@ -815,9 +802,9 @@ export class SsfReceiver {
   }
 
   #jwksUriResolved(): Promise<string> {
-    if (this.#jwksUri !== undefined) return Promise.resolve(secureUrl('jwksUri', this.#jwksUri));
+    if (this.#jwksUri !== undefined) return Promise.resolve(this.#jwksUri);
     this.#resolvedJwksUri ??= (async () => {
-      const url = secureUrl('discoveryUrl', this.#discoveryUrl!);
+      const url = this.#discoveryUrl!;
       const response = await bareRequest(this.#client.session, 'ssf.discovery', {
         method: 'GET',
         url,
@@ -833,7 +820,8 @@ export class SsfReceiver {
       if (typeof doc.jwks_uri !== 'string') {
         throw new NetworkError('the SSF configuration carries no jwks_uri');
       }
-      return secureUrl('jwks_uri', doc.jwks_uri);
+      assertSecureUrl('jwks_uri', doc.jwks_uri);
+      return doc.jwks_uri;
     })().catch((err: unknown) => {
       this.#resolvedJwksUri = undefined;
       throw err;

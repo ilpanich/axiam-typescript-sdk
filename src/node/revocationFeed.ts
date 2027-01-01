@@ -31,8 +31,7 @@
 //     instead would match nothing while looking like it worked.
 
 import { mayFollow } from '../core/redirectPolicy.js';
-import { NetworkError } from '../core/errors.js';
-import { isLoopbackHost } from '../core/url.js';
+import { assertSecureUrl } from '../core/url.js';
 import { createHash } from 'node:crypto';
 import { assertFiniteOption } from '../core/guardPolicy.js';
 import { fetchWithTls } from './jwks.js';
@@ -153,17 +152,8 @@ export class RevocationFeed {
    * loopback host (§6).
    */
   constructor(baseUrl: string, options: RevocationFeedOptions = {}) {
-    let url: URL;
-    try {
-      url = new URL('/oauth2/revocations', baseUrl);
-    } catch {
-      throw new NetworkError('RevocationFeed: baseUrl is not an absolute URL');
-    }
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) {
-      throw new NetworkError(
-        'RevocationFeed: baseUrl must be https (http only on a loopback host) (CONTRACT.md §6)',
-      );
-    }
+    assertSecureUrl('RevocationFeed: baseUrl', baseUrl);
+    const url = new URL('/oauth2/revocations', baseUrl);
     this.#feedUrl = url.toString();
     assertFiniteOption('RevocationFeed', 'pollIntervalMs', options.pollIntervalMs);
     this.#pollIntervalMs = Math.max(

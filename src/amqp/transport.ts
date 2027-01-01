@@ -28,7 +28,7 @@
 // states: it reads as a guarantee at review time and behaves as an invitation
 // at runtime.
 
-import type { ConnectionOptions as TlsConnectionOptions } from 'node:tls';
+import { createSecureContext, type ConnectionOptions as TlsConnectionOptions } from 'node:tls';
 import { NetworkError } from '../core/errors.js';
 import { resolveClientIdentity } from '../core/config.js';
 import { sdkTlsOptions } from '../rest/pqKex.js';
@@ -176,13 +176,15 @@ export function buildAmqpConnectOptions(
 
   // §6.3: TLS 1.3 minimum; §6.2: X25519MLKEM768 first where the runtime's
   // OpenSSL has it. Per-connection `tls.connect` options, never global state.
-  // Without `caCert` Node's bundled roots apply, verification on — the right
-  // trust for a publicly-issued broker certificate.
-  return {
-    ...(tls.caCert !== undefined ? { ca: tls.caCert } : {}),
-    ...(identity !== undefined
-      ? { cert: identity.cert, key: identity.key.expose() }
-      : {}),
+  // A `caCert` is added to the default trust store (§6), with verification on.
+  const options = {
+    ...(identity !== undefined ? { cert: identity.cert, key: identity.key.expose() } : {}),
     ...sdkTlsOptions(tls.preferStrongestKex),
   };
+  if (tls.caCert === undefined) return options;
+  // With a `secureContext`, `tls.connect` ignores the TLS members beside it: they all go into it.
+  const secureContext = createSecureContext(options);
+  // `addCACert` is not in the public typings; it is what `ca` itself calls after clearing the store.
+  (secureContext as unknown as { context: { addCACert(pem: string): void } }).context.addCACert(tls.caCert);
+  return { secureContext };
 }
