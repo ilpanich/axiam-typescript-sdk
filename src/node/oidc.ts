@@ -1397,6 +1397,17 @@ export class OidcClient {
       ...(wire.token_type != null ? { tokenType: wire.token_type } : {}),
       ...(wire.exp != null ? { exp: wire.exp } : {}),
       ...(wire.iat != null ? { iat: wire.iat } : {}),
+      ...(wire.cnf != null ? { cnf: wire.cnf } : {}),
+      ...(wire.aud != null ? { aud: wire.aud } : {}),
+      ...(wire.permissions != null
+        ? {
+            permissions: wire.permissions.map((p) => ({
+              resourceId: p.resource_id,
+              resourceScopes: p.resource_scopes,
+              exp: p.exp,
+            })),
+          }
+        : {}),
     };
   }
 

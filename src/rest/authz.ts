@@ -118,7 +118,12 @@ export async function batchCheck(client: AxiamClient, checks: AccessCheck[]): Pr
         headers: client.actingTenantHeaders(),
       });
       done(response.status, 'success');
-      return response.data.results.map(fromWireDecision);
+      // A shorter or longer answer cannot be matched to the checks (§1).
+      const { results } = response.data;
+      if (results.length !== checks.length) {
+        throw new NetworkError(`batchCheck: ${checks.length} checks got ${results.length} results`);
+      }
+      return results.map(fromWireDecision);
     } catch (err) {
       done(statusOf(err), 'failure');
       throw mapAuthzError(err);

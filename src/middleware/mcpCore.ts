@@ -620,7 +620,13 @@ export function mcpGuardChallenges(
           }),
         }
       : {}),
-    metadataPath: parsed.path === '' ? '/' : parsed.path,
+    // Only the RFC 9728 well-known path is served without a token. Any other path in the URL is a
+    // route of the application like every other and stays guarded.
+    metadataPath:
+      parsed.path === PROTECTED_RESOURCE_METADATA_PREFIX ||
+      parsed.path.startsWith(`${PROTECTED_RESOURCE_METADATA_PREFIX}/`)
+        ? parsed.path
+        : '',
   });
 }
 

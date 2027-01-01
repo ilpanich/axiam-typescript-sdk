@@ -10,8 +10,9 @@ import { assertSecureUrl } from '../core/url.js';
 import { readFileSync } from 'node:fs';
 import { createSecureContext, type SecureContextOptions } from 'node:tls';
 import * as grpc from '@grpc/grpc-js';
+import { assertFiniteOption } from '../core/guardPolicy.js';
 import type { AccessDecision, ClientIdentity } from '../core/index.js';
-import { AuthError, resolveClientIdentity, Sensitive } from '../core/index.js';
+import { AuthError, NetworkError, resolveClientIdentity, Sensitive } from '../core/index.js';
 import type { CnfClaim } from '../node/jwks.js';
 import type { NodeSession } from '../node/session.js';
 import { nodeTlsOptionsOf } from '../rest/session.js';
@@ -315,8 +316,9 @@ function fromWireCnf(wire: WireCnfClaim | undefined): CnfClaim | undefined {
  * `valid: true` means the signature, expiry and tenant check out — it does
  * **not** mean the token is usable by whoever presented it (§10.3 rule 2).
  * When {@link cnf} is present, verify possession against **this caller's
- * own** connection before treating the token as usable — e.g.
- * `verifyTokenBinding({ cnf: result.cnf }, presentedProofs)` from
+ * own** connection before treating the token as usable — and only for a
+ * valid one, e.g.
+ * `if (result.valid) verifyTokenBinding({ cnf: result.cnf }, presentedProofs)` from
  * `node/jwks.ts` (or `middleware/index.ts`'s re-export of it), the same
  * function the REST §10 guard applies. `token_type` alone does not tell you
  * whether a token is bound (§10.3 rule 4 / §1.1.1 rule 5): a
@@ -487,6 +489,19 @@ interface GrpcClientOptions {
   allowInsecure?: boolean;
   clientCert?: string;
   clientKey?: string;
+  callTimeoutMs?: number;
+}
+
+/**
+ * The interceptors of a client: authentication, and the deadline of each call — `callTimeoutMs`, or
+ * the session's REST request timeout. `0` sets none.
+ */
+function callInterceptors(session: NodeSession, options: GrpcClientOptions): grpc.Interceptor[] {
+  assertFiniteOption('gRPC client', 'callTimeoutMs', options.callTimeoutMs);
+  const timeoutMs = options.callTimeoutMs ?? session.axios.defaults.timeout ?? 0;
+  const deadline: grpc.Interceptor = (callOptions, nextCall) =>
+    new grpc.InterceptingCall(nextCall({ ...callOptions, deadline: Date.now() + timeoutMs }));
+  return timeoutMs > 0 ? [deadline, authInterceptor(session)] : [authInterceptor(session)];
 }
 
 /**
@@ -627,12 +642,14 @@ export class AuthzGrpcClient {
       clientCert?: string;
       /** PEM private key for mutual TLS (§6.1); pair with `clientCert`. Secret (§7). */
       clientKey?: string;
+      /** Deadline of each call, ms. Default: the session's `requestTimeoutMs` (30 s). `0` sets none. */
+      callTimeoutMs?: number;
     },
     clientFactory: AuthorizationServiceClientFactory = buildAuthorizationServiceClient,
   ) {
     this.#session = session;
     const credentials = sessionCredentials(session, options);
-    this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
+    this.#inner = clientFactory(options.baseUrl, credentials, callInterceptors(session, options));
   }
 
   /** `CheckAccess` over gRPC (SC#2 Node half). UNAUTHENTICATED triggers exactly one shared-guard refresh + one retry (§9.3). */
@@ -650,6 +667,12 @@ export class AuthzGrpcClient {
     const response = await callWithRefresh(this.#session, () =>
       promisifyUnary(this.#inner.batchCheckAccess.bind(this.#inner), wireRequest),
     );
+    // A shorter or longer answer cannot be matched to the checks (§1).
+    if (response.results.length !== requests.length) {
+      throw new NetworkError(
+        `batchCheck: ${requests.length} checks got ${response.results.length} results`,
+      );
+    }
     return response.results.map(fromWireResponse);
   }
 
@@ -687,12 +710,14 @@ export class UserInfoGrpcClient {
       clientCert?: string;
       /** PEM private key for mutual TLS (§6.1); pair with `clientCert`. Secret (§7). */
       clientKey?: string;
+      /** Deadline of each call, ms. Default: the session's `requestTimeoutMs` (30 s). `0` sets none. */
+      callTimeoutMs?: number;
     },
     clientFactory: UserInfoServiceClientFactory = buildUserInfoServiceClient,
   ) {
     this.#session = session;
     const credentials = sessionCredentials(session, options);
-    this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
+    this.#inner = clientFactory(options.baseUrl, credentials, callInterceptors(session, options));
   }
 
   /**
@@ -751,12 +776,14 @@ export class TokenGrpcClient {
       clientCert?: string;
       /** PEM private key for mutual TLS (§6.1); pair with `clientCert`. Secret (§7). */
       clientKey?: string;
+      /** Deadline of each call, ms. Default: the session's `requestTimeoutMs` (30 s). `0` sets none. */
+      callTimeoutMs?: number;
     },
     clientFactory: TokenServiceClientFactory = buildTokenServiceClient,
   ) {
     this.#session = session;
     const credentials = sessionCredentials(session, options);
-    this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
+    this.#inner = clientFactory(options.baseUrl, credentials, callInterceptors(session, options));
   }
 
   /**

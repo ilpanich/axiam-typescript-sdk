@@ -740,6 +740,9 @@ passed to the gRPC client win:
 
 The session's identity is presented to the gRPC client's `baseUrl`, whatever its host and port.
 
+Each gRPC call has a deadline: `callTimeoutMs` of the client, by default the session's
+`requestTimeoutMs` (30 s). `0` sets none.
+
 ```typescript
 import { readFileSync } from 'node:fs';
 import { AxiamClient } from 'axiam-sdk';

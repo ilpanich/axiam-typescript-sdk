@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a loopback plaintext gRPC target no longer needs it.
 - A `customCa` given to a gRPC client, and an AMQP `caCert`, are added to the default trust store
   instead of replacing it.
+- REST `introspect` returns `cnf`, `aud` and `permissions`: a certificate- or key-bound token no
+  longer reads as a bearer token (contract 1.77, §12.1).
+- `batchCheck` (REST and gRPC) refuses an answer whose number of results differs from the checks.
+- gRPC calls have a deadline: the new `callTimeoutMs`, by default the session's request timeout.
+- The MCP guard exempts only a well-known resource-metadata path, not whatever path
+  `resourceMetadataUrl` names.
 - **Breaking.** `reactorServe` reconnects when the AMQP connection or channel errors or closes; it
   used to resolve. It now resolves only when `signal` aborts (contract 1.77, §22.10).
 - Reactor: one unsigned message could end the Node process (a deeply nested body threw outside any
