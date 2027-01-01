@@ -132,7 +132,8 @@ export async function mfaEnroll(client: AxiamClient): Promise<MfaEnrollment> {
  * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
  * the account already has a confirmed factor (`400` without it, `401` when
  * wrong — counted against the lockout policy). Omitted from the body when not
- * given, which is right for the account's first factor. A request carrying it
+ * given, which is right for the account's first factor — except on a directory (LDAP, Active
+ * Directory) account, which sends its directory password for every factor. A request carrying it
  * is not re-sent by the §9 refresh guard after a `401`.
  */
 export async function mfaConfirm(

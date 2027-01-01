@@ -1272,6 +1272,12 @@ with graceful shutdown and a telemetry hook.
 | `user.pre_update` | yes | `username`, `email`, `metadata.` | `fail_closed` |
 | `grant.pre_assign` | no | — (veto only) | `fail_closed` |
 
+A `grant.pre_assign` payload names the change in `grantee_kind` (`user`, `service_account`,
+`group`, and since AXIAM 1.10.0 `role`, `group_members`, `role_scope`, `deny_removal`,
+`permission_action`, `resource_parent`, `scope_name`). **Answer `deny` for a value you do not
+know**, as [`examples/reactor`](examples/reactor/index.ts) does; otherwise a handler can approve a
+change it did not understand.
+
 An entry ending in `.` is a **namespace prefix** and needs at least one character after the
 dot: `ext.` admits `ext.department` and `ext.a.b.c`, and refuses `ext.` itself, `ext`, `extra`,
 `external_id` and `evil.ext.department`. So a reactor can never reach `sub`, `aud`, `exp`,

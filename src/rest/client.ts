@@ -543,8 +543,9 @@ export class AxiamClient {
    *
    * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
    * the account already has a confirmed factor (`400` without it, `401` when
-   * wrong); omitted from the body when not given. Not re-sent by the §9
-   * refresh guard after a `401`.
+   * wrong); omitted from the body when not given. A directory (LDAP, Active
+   * Directory) account sends its directory password for every factor, the first included. Not
+   * re-sent by the §9 refresh guard after a `401`.
    */
   webauthnRegisterFinish(
     stateToken: Sensitive<string> | string,
@@ -742,8 +743,9 @@ export class AxiamClient {
    *
    * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
    * the account already has a confirmed factor (`400` without it, `401` when
-   * wrong); omitted from the body when not given. Not re-sent by the §9
-   * refresh guard after a `401`.
+   * wrong); omitted from the body when not given. A directory (LDAP, Active
+   * Directory) account sends its directory password for every factor, the first included. Not
+   * re-sent by the §9 refresh guard after a `401`.
    */
   mfaConfirm(
     totpCode: string,

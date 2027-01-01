@@ -200,16 +200,32 @@ function screenLogin(event: ReactorEvent): ReactorDecision {
   return allow();
 }
 
+/** The values of `grantee_kind` this reactor knows (CONTRACT.md §22.5). */
+const GRANTEE_KINDS = new Set([
+  'user',
+  'service_account',
+  'group',
+  'role',
+  'group_members',
+  'role_scope',
+  'deny_removal',
+  'permission_action',
+  'resource_parent',
+  'scope_name',
+]);
+
 /**
- * `grant.pre_assign` is veto-only: it can refuse a role assignment, and it
- * cannot rewrite one.
+ * `grant.pre_assign` is veto-only: it can refuse a change, and it cannot rewrite one.
+ * `grantee_kind` says which change is asked about; one this code does not know is refused,
+ * because approving it would approve something it did not understand.
  */
 function fourEyes(event: ReactorEvent): ReactorDecision {
-  const actor = event.payload.actor_id;
-  const subject = event.payload.subject_id;
-  const role = event.payload.role;
+  const { grantee_kind: kind, actor_id: actor, user_id: user, role_id: role } = event.payload;
 
-  if (role === 'admin' && typeof actor === 'string' && actor === subject) {
+  if (typeof kind !== 'string' || !GRANTEE_KINDS.has(kind)) {
+    return deny('unknown kind of change');
+  }
+  if (kind === 'user' && role === process.env.ADMIN_ROLE_ID && actor === user) {
     return deny('admin cannot be self-granted; needs a second approver');
   }
   return allow();
