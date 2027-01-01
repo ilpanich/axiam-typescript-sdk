@@ -41,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   link (§25.4); `emailVerified` on gRPC `UserInfo` (§1.1).
 - A Protection API call carries the PAT as its only credential: no session cookie or CSRF token,
   and a `401` starts no refresh (§20.2 rule 1).
+- `batchCheck` (REST and gRPC) refuses more than 100 checks, and every check (AMQP too) an `action`
+  or `scope` over 256 bytes of UTF-8, with `ValidationError` before any request (§11.2 rule 15).
+- **Breaking.** `requireAccess` and `requireAccessHook` (and the other guards that resolve a
+  resource) answer `400` `invalid_request` for a resource id that is not a UUID, without a check
+  (§11 rule 3, §11.2 rule 16). Such an id never passed the server.
+- The CSRF check of the Express and Fastify middleware decides from the method on the wire: a method
+  override does not make a request safe (§3 rule 2).
 - The MCP guard exempts only a well-known resource-metadata path, not whatever path
   `resourceMetadataUrl` names.
 - **Breaking.** `reactorServe` reconnects when the AMQP connection or channel errors or closes; it

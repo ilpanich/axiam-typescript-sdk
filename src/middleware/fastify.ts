@@ -124,7 +124,9 @@ function buildAuthHook(session: VerifiableSession, operation: string): PreHandle
       return;
     }
 
-    if (credential.source === 'cookie' && !isSafeMethod(request.method)) {
+    if (credential.source === 'cookie' &&
+      // §3 rule 2: the method on the wire decides; a method override keeps it in `originalMethod`.
+      !(isSafeMethod(request.method) && isSafeMethod((request.raw as { originalMethod?: string } | undefined)?.originalMethod ?? request.method))) {
       const csrfHeader = request.headers[CSRF_HEADER_NAME];
       const csrfValue = Array.isArray(csrfHeader) ? csrfHeader[0] : csrfHeader;
       if (!isCsrfValid(request.headers.cookie, csrfValue)) {

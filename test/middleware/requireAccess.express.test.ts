@@ -72,12 +72,12 @@ function client(): AxiamClient {
 describe('requireAccess (Express)', () => {
   it('throws synchronously at construction if session.authzClient is not configured', () => {
     const session = sessionWith(undefined);
-    expect(() => requireAccess(session, 'read', 'doc-1')).toThrow(/authzClient/);
+    expect(() => requireAccess(session, 'read', 'd0c00000-0000-4000-8000-000000000001')).toThrow(/authzClient/);
   });
 
   it('401s when req.axiamUser is absent (never performs its own token extraction)', async () => {
     const session = sessionWith(client());
-    const handler = requireAccess(session, 'read', 'doc-1');
+    const handler = requireAccess(session, 'read', 'd0c00000-0000-4000-8000-000000000001');
     const req = fakeReq();
     const res = fakeRes();
     const next = vi.fn();
@@ -92,12 +92,12 @@ describe('requireAccess (Express)', () => {
   it('allow: calls next() and sends subjectId = axiamUser.userId on the wire (literal resource)', async () => {
     mockCheck((body) => {
       expect(body.subject_id).toBe('user-1');
-      expect(body.resource_id).toBe('doc-1');
+      expect(body.resource_id).toBe('d0c00000-0000-4000-8000-000000000001');
       expect(body.action).toBe('read');
       return { status: 200, body: { allowed: true } };
     });
     const session = sessionWith(client());
-    const handler = requireAccess(session, 'read', 'doc-1');
+    const handler = requireAccess(session, 'read', 'd0c00000-0000-4000-8000-000000000001');
     const req = fakeReq({ axiamUser: AXIAM_USER });
     const res = fakeRes();
     const next = vi.fn();
@@ -111,12 +111,12 @@ describe('requireAccess (Express)', () => {
 
   it('resolves the resource id from fromParam(name)', async () => {
     mockCheck((body) => {
-      expect(body.resource_id).toBe('param-resource-42');
+      expect(body.resource_id).toBe('d0c00000-0000-4000-8000-000000000042');
       return { status: 200, body: { allowed: true } };
     });
     const session = sessionWith(client());
     const handler = requireAccess(session, 'read', fromParam('id'));
-    const req = fakeReq({ axiamUser: AXIAM_USER, params: { id: 'param-resource-42' } } as Partial<AxiamRequest>);
+    const req = fakeReq({ axiamUser: AXIAM_USER, params: { id: 'd0c00000-0000-4000-8000-000000000042' } } as Partial<AxiamRequest>);
     const res = fakeRes();
     const next = vi.fn();
 
@@ -127,12 +127,12 @@ describe('requireAccess (Express)', () => {
 
   it('resolves the resource id from a (req) => string resolver', async () => {
     mockCheck((body) => {
-      expect(body.resource_id).toBe('resolved-from-body');
+      expect(body.resource_id).toBe('d0c00000-0000-4000-8000-000000000007');
       return { status: 200, body: { allowed: true } };
     });
     const session = sessionWith(client());
     const handler = requireAccess(session, 'read', (r: Request) => (r as unknown as { body: { docId: string } }).body.docId);
-    const req = fakeReq({ axiamUser: AXIAM_USER, body: { docId: 'resolved-from-body' } } as Partial<AxiamRequest>);
+    const req = fakeReq({ axiamUser: AXIAM_USER, body: { docId: 'd0c00000-0000-4000-8000-000000000007' } } as Partial<AxiamRequest>);
     const res = fakeRes();
     const next = vi.fn();
 
@@ -147,7 +147,7 @@ describe('requireAccess (Express)', () => {
       return { status: 200, body: { allowed: true } };
     });
     const session = sessionWith(client());
-    const handler = requireAccess(session, 'read', 'doc-1', { scope: 'sub-resource-scope' });
+    const handler = requireAccess(session, 'read', 'd0c00000-0000-4000-8000-000000000001', { scope: 'sub-resource-scope' });
     const req = fakeReq({ axiamUser: AXIAM_USER });
     const res = fakeRes();
     const next = vi.fn();
@@ -160,7 +160,7 @@ describe('requireAccess (Express)', () => {
   it('deny (allowed: false) -> 403 authorization_denied, next() not called', async () => {
     mockCheck(() => ({ status: 200, body: { allowed: false, reason: 'not enough privilege' } }));
     const session = sessionWith(client());
-    const handler = requireAccess(session, 'write', 'doc-1');
+    const handler = requireAccess(session, 'write', 'd0c00000-0000-4000-8000-000000000001');
     const req = fakeReq({ axiamUser: AXIAM_USER });
     const res = fakeRes();
     const next = vi.fn();
@@ -177,7 +177,7 @@ describe('requireAccess (Express)', () => {
   it('server 403 -> 403 authorization_denied', async () => {
     mockCheck(() => ({ status: 403, body: { error: 'authorization_denied', message: 'denied server-side' } }));
     const session = sessionWith(client());
-    const handler = requireAccess(session, 'write', 'doc-1');
+    const handler = requireAccess(session, 'write', 'd0c00000-0000-4000-8000-000000000001');
     const req = fakeReq({ axiamUser: AXIAM_USER });
     const res = fakeRes();
     const next = vi.fn();
@@ -219,7 +219,7 @@ describe('requireAccess (Express)', () => {
   it('network failure while calling authz endpoint -> 503 authz_unavailable, fail closed (never allow)', async () => {
     server.use(http.post(CHECK_PATH, () => HttpResponse.error()));
     const session = sessionWith(client());
-    const handler = requireAccess(session, 'read', 'doc-1');
+    const handler = requireAccess(session, 'read', 'd0c00000-0000-4000-8000-000000000001');
     const req = fakeReq({ axiamUser: AXIAM_USER });
     const res = fakeRes();
     const next = vi.fn();
@@ -240,7 +240,7 @@ describe('requireAccess (Express)', () => {
         checkAccess: () => Promise.reject(new Error('boom')),
       },
     };
-    const handler = requireAccess(session, 'read', 'doc-1');
+    const handler = requireAccess(session, 'read', 'd0c00000-0000-4000-8000-000000000001');
     const req = fakeReq({ axiamUser: AXIAM_USER });
     const res = fakeRes();
     const next = vi.fn();
@@ -255,7 +255,7 @@ describe('requireAccess (Express)', () => {
   it('5xx from the authz endpoint (NetworkError per §2) -> 503 authz_unavailable, fail closed', async () => {
     mockCheck(() => ({ status: 500, body: { message: 'boom' } }));
     const session = sessionWith(client());
-    const handler = requireAccess(session, 'read', 'doc-1');
+    const handler = requireAccess(session, 'read', 'd0c00000-0000-4000-8000-000000000001');
     const req = fakeReq({ axiamUser: AXIAM_USER });
     const res = fakeRes();
     const next = vi.fn();
@@ -270,7 +270,7 @@ describe('requireAccess (Express)', () => {
     mockCheck(() => ({ status: 200, body: { allowed: false, reason: 'nope' } }));
     const session = sessionWith(client());
     const logger = { debug: vi.fn() };
-    const handler = requireAccess(session, 'delete', 'doc-1', { logger });
+    const handler = requireAccess(session, 'delete', 'd0c00000-0000-4000-8000-000000000001', { logger });
     const req = fakeReq({ axiamUser: AXIAM_USER });
     const res = fakeRes();
     const next = vi.fn();
@@ -280,7 +280,7 @@ describe('requireAccess (Express)', () => {
     expect(logger.debug).toHaveBeenCalledWith(
       'axiam_sdk.authz',
       'access denied',
-      expect.objectContaining({ action: 'delete', resourceId: 'doc-1', reason: 'nope' }),
+      expect.objectContaining({ action: 'delete', resourceId: 'd0c00000-0000-4000-8000-000000000001', reason: 'nope' }),
     );
   });
 });
@@ -344,23 +344,17 @@ describe('requireRole (Express)', () => {
     expect(res.status).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['denied', { status: 200, body: { allowed: false, reason: 'no' } }],
-    ['unavailable', { status: 500, body: {} }],
-  ])('writes a %s resource id to the log as one line', async (_what, answer) => {
-    mockCheck(() => answer);
+  it('refuses a resource id with a line break before any check or log', async () => {
     const debug = vi.fn();
     const session = sessionWith(client());
     const handler = requireAccess(session, 'read', () => 'a\nforged line', {
       logger: { debug } as never,
     });
+    const res = fakeRes();
 
-    await handler(fakeReq({ axiamUser: AXIAM_USER }), fakeRes(), vi.fn());
+    await handler(fakeReq({ axiamUser: AXIAM_USER }), res, vi.fn());
 
-    expect(debug).toHaveBeenCalledWith(
-      'axiam_sdk.authz',
-      expect.any(String),
-      expect.objectContaining({ resourceId: 'a\\u000aforged line' }),
-    );
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(debug).not.toHaveBeenCalled();
   });
 });

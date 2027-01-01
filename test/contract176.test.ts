@@ -350,7 +350,7 @@ describe('§12.8 rule 6: what a failed callback says', () => {
         authzClient: { checkAccess: () => Promise.resolve({ allowed: false, reason: 'no\r\nforged' }) },
       } as unknown as Parameters<typeof requireAccess>[0],
       'read',
-      'doc-1',
+      'd0c00000-0000-4000-8000-000000000001',
       { logger: { debug } },
     );
     const res = { status: () => res, json: vi.fn(), setHeader: () => undefined };

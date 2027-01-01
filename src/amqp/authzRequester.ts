@@ -12,6 +12,7 @@
 // The same rule as the verifier: verify the received bytes and deliver the
 // same bytes. Mirrors the Go SDK's `amqp/authz_requester.go`.
 
+import { assertCheckNames } from '../core/checkLimits.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import amqp from 'amqplib';
 import type { ConsumeMessage } from 'amqplib';
@@ -282,6 +283,7 @@ export class AuthzRequester {
     if (this.#closed) {
       throw new AuthzRequesterClosedError();
     }
+    assertCheckNames('AuthzRequester.check', input);
     const correlationId = randomUUID(); // CSPRNG: unpredictable
     const nonce = randomUUID();
     const body = buildAuthzRequest(this.#options.subkey.expose(), {

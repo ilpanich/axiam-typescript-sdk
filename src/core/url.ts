@@ -28,6 +28,11 @@ export function pathSegment(value: string, parameter: string, operation: string)
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Whether the whole value is a UUID in the hyphenated form. */
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && value.length === 36 && UUID.test(value);
+}
+
 /**
  * A path segment that is a UUID (CONTRACT.md §27.4 rule 2): the whole value in the hyphenated
  * form, neither trimmed nor repaired.
@@ -35,7 +40,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * @internal
  */
 export function uuidSegment(value: string, parameter: string, operation: string): string {
-  if (typeof value !== 'string' || value.length !== 36 || !UUID.test(value)) {
+  if (!isUuid(value)) {
     throw new NetworkError(`${operation}: ${parameter} must be a UUID`);
   }
   return value;

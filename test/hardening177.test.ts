@@ -6,7 +6,9 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 
 import { createOidcClient } from '../src/node/index.js';
-import { BASE_URL, managementClient, mockServer } from './managementSupport.js';
+import { BASE_URL, managementClient, mockServer, TENANT_ID } from './managementSupport.js';
+import { axiamMiddleware } from '../src/middleware/express.js';
+import { createVerifier } from '../src/node/jwks.js';
 
 import { AuthzGrpcClient, buildAuthorizationServiceClient } from '../src/grpc/client.js';
 import { isMetadataDocumentRequest, mcpGuardChallenges } from '../src/middleware/mcpCore.js';
@@ -88,5 +90,24 @@ describe('the Protection API', () => {
     await expect(createOidcClient(client.session, { clientId: 'c' }).umaListResources('the-pat')).rejects.toThrow();
     expect(seen).toEqual([{ authorization: 'Bearer the-pat', cookie: null, csrf: null }]);
     expect(refreshes).toBe(0);
+  });
+});
+
+describe('a method override', () => {
+  it('does not make a POST safe for the CSRF check', async () => {
+    const handler = axiamMiddleware({
+      jwksVerifier: createVerifier('https://127.0.0.1:9'),
+      tenantId: TENANT_ID,
+      tenantHeaderValue: TENANT_ID,
+      expectedAudience: 'axiam:user',
+    });
+    let status = 0;
+    const res = { status: (s: number) => ((status = s), res), json: () => res, setHeader: () => res };
+    await handler(
+      { method: 'GET', originalMethod: 'POST', url: '/', headers: { cookie: 'axiam_access=x' }, socket: {} } as never,
+      res as never,
+      () => {},
+    );
+    expect(status).toBe(403);
   });
 });

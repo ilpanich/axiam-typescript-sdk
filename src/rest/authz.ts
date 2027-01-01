@@ -7,6 +7,7 @@
 // interceptor on every call). No client-side cache (D-08) — plain stateless
 // async functions.
 
+import { assertBatchLimits, assertCheckNames } from '../core/checkLimits.js';
 import { AxiamError, mapHttpStatusToError, NetworkError, sanitizeAxiosError } from '../core/index.js';
 import { memoKey } from '../core/decisionMemo.js';
 import { withRetry } from './retry.js';
@@ -48,6 +49,7 @@ function fromWireDecision(wire: CheckAccessResponseWire): AccessDecision {
  */
 export async function checkAccess(client: AxiamClient, check: AccessCheck): Promise<AccessDecision> {
   client.ensureOpen();
+  assertCheckNames('checkAccess', check);
 
   // §17: consult the decision memo first. Disabled by default, in which case
   // this is one map lookup that always misses. §5.2 rule 1 (C-12): the acting
@@ -105,9 +107,13 @@ export async function can(client: AxiamClient, action: string, resourceId: strin
 /**
  * `POST /api/v1/authz/check/batch` (§1). Results are returned in the same
  * order as the input `checks` array (server-guaranteed ordering).
+ *
+ * One call takes at most 100 checks: a longer list is refused with `ValidationError` before any
+ * request, and so is an `action` or `scope` over 256 bytes of UTF-8 (§11.2 rule 15).
  */
 export async function batchCheck(client: AxiamClient, checks: AccessCheck[]): Promise<AccessDecision[]> {
   client.ensureOpen();
+  assertBatchLimits(checks);
   const body: BatchCheckAccessBodyWire = { checks: checks.map(toWireBody) };
   const epoch = client.session.credentialEpoch;
   return withRetry(async (attempt) => {

@@ -6,6 +6,7 @@
 // and decode the protobuf binary format. The exported `Wire*` types below keep
 // the field names of the .proto files, which the generated messages have too.
 
+import { assertBatchLimits, assertCheckNames } from '../core/checkLimits.js';
 import { assertSecureUrl } from '../core/url.js';
 import { readFileSync } from 'node:fs';
 import { createSecureContext, type SecureContextOptions } from 'node:tls';
@@ -664,6 +665,7 @@ export class AuthzGrpcClient {
 
   /** `CheckAccess` over gRPC (SC#2 Node half). UNAUTHENTICATED triggers exactly one shared-guard refresh + one retry (§9.3). */
   async checkAccess(request: CheckAccessRequest): Promise<AccessDecision> {
+    assertCheckNames('checkAccess', request);
     const wireRequest = toWireRequest(request);
     const response = await callWithRefresh(this.#session, () =>
       promisifyUnary(this.#inner.checkAccess.bind(this.#inner), wireRequest),
@@ -671,8 +673,12 @@ export class AuthzGrpcClient {
     return fromWireResponse(response);
   }
 
-  /** `BatchCheckAccess` over gRPC — results preserve input order (§1). */
+  /**
+   * `BatchCheckAccess` over gRPC — results preserve input order (§1). At most 100 checks: a longer
+   * list is refused before any request (§11.2 rule 15).
+   */
   async batchCheck(requests: CheckAccessRequest[]): Promise<AccessDecision[]> {
+    assertBatchLimits(requests);
     const wireRequest: WireBatchCheckAccessRequest = { requests: requests.map(toWireRequest) };
     const response = await callWithRefresh(this.#session, () =>
       promisifyUnary(this.#inner.batchCheckAccess.bind(this.#inner), wireRequest),
