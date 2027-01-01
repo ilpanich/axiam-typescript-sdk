@@ -14,7 +14,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { pathSegment, uuidSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -55,7 +55,7 @@ export class EmailTemplatesApi {
       operation: 'email_templates.list_org',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/email-templates',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'email_templates.list_org')}/email-templates`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'email_templates.list_org')}/email-templates`,
     });
     return wire;
   }
@@ -67,7 +67,7 @@ export class EmailTemplatesApi {
       operation: 'email_templates.get_org',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/email-templates/{kind}',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'email_templates.get_org')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.get_org')}`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'email_templates.get_org')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.get_org')}`,
     });
     return wire;
   }
@@ -89,7 +89,7 @@ export class EmailTemplatesApi {
       operation: 'email_templates.set_org',
       method: 'PUT',
       pathTemplate: '/api/v1/organizations/{org_id}/email-templates/{kind}',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'email_templates.set_org')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.set_org')}`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'email_templates.set_org')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.set_org')}`,
       body: body,
     });
     return wire;
@@ -107,7 +107,7 @@ export class EmailTemplatesApi {
       operation: 'email_templates.delete_org',
       method: 'DELETE',
       pathTemplate: '/api/v1/organizations/{org_id}/email-templates/{kind}',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'email_templates.delete_org')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.delete_org')}`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'email_templates.delete_org')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.delete_org')}`,
     });
   }
 
@@ -117,7 +117,7 @@ export class EmailTemplatesApi {
       operation: 'email_templates.list_tenant',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/email-templates',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'email_templates.list_tenant')}/email-templates`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'email_templates.list_tenant')}/email-templates`,
     });
     return wire;
   }
@@ -128,7 +128,7 @@ export class EmailTemplatesApi {
       operation: 'email_templates.get_tenant',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/email-templates/{kind}',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'email_templates.get_tenant')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.get_tenant')}`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'email_templates.get_tenant')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.get_tenant')}`,
     });
     return wire;
   }
@@ -149,7 +149,7 @@ export class EmailTemplatesApi {
       operation: 'email_templates.set_tenant',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/email-templates/{kind}',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'email_templates.set_tenant')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.set_tenant')}`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'email_templates.set_tenant')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.set_tenant')}`,
       body: body,
     });
     return wire;
@@ -166,7 +166,7 @@ export class EmailTemplatesApi {
       operation: 'email_templates.delete_tenant',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/email-templates/{kind}',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'email_templates.delete_tenant')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.delete_tenant')}`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'email_templates.delete_tenant')}/email-templates/${pathSegment(kind, 'kind', 'email_templates.delete_tenant')}`,
     });
   }
 

@@ -1291,8 +1291,9 @@ function emitNamespace(namespace, nsdef, secrets) {
   imports.push(`import { ${requestValues.join(', ')} } from '../request.js';`);
   imports.push("import type { NamespaceScope } from '../scope.js';");
   if (/\bchecks\./.test(rendered)) imports.push("import * as checks from '../checks.js';");
-  if (/pathSegment\(/.test(rendered)) {
-    imports.push("import { pathSegment } from '../../core/url.js';");
+  const segments = ['pathSegment', 'uuidSegment'].filter((f) => rendered.includes(`${f}(`));
+  if (segments.length) {
+    imports.push(`import { ${segments.join(', ')} } from '../../core/url.js';`);
   }
   if (/resolveOrg|resolveTenant/.test(rendered)) {
     imports.push("import { resolveOrg, resolveTenant } from '../scope.js';");
@@ -1389,9 +1390,16 @@ function emitFilters(namespace, nsdef) {
   return out.join('\n');
 }
 
+/**
+ * The path parameters that are text (§27.4 rule 2, contract 1.76): `openapi.json` declares them
+ * without `format: uuid`. Every other one is a UUID and is refused when it is not.
+ */
+const TEXT_PATH_PARAMETERS = new Set(['client_id', 'kind', 'method_id', 'token']);
+
 /** A path parameter in the route template: exactly one segment (see `pathSegment`). */
 function pathArgument(local, name, canonical) {
-  return `\${pathSegment(${local}, '${name}', '${canonical}')}`;
+  const segment = TEXT_PATH_PARAMETERS.has(name) ? 'pathSegment' : 'uuidSegment';
+  return `\${${segment}(${local}, '${name}', '${canonical}')}`;
 }
 
 function emitOperation(namespace, opname, op, secrets) {

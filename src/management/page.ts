@@ -9,6 +9,7 @@
  * the moment a caller relies on `total`.
  */
 
+import { NetworkError } from '../core/errors.js';
 /**
  * Where a paginated read starts, and how much of it to take.
  *
@@ -119,6 +120,8 @@ export async function collectPages<T>(
   for (;;) {
     if (epoch !== undefined) session?.requireCurrent(epoch);
     const page = await fetch(request);
+    // A string has a length and spreads too, which made a malformed answer walk without end.
+    if (!Array.isArray(page.items)) throw new NetworkError('listAll: a page carries no item list');
     out.push(...page.items);
     const next = page.offset + page.items.length;
     if (page.items.length === 0 || next >= page.total) return out;

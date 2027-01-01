@@ -14,7 +14,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `notification_rules` namespace handle.
@@ -80,7 +80,7 @@ export class NotificationRulesApi {
       operation: 'notification_rules.get',
       method: 'GET',
       pathTemplate: '/api/v1/notification-rules/{id}',
-      path: `/api/v1/notification-rules/${pathSegment(id, 'id', 'notification_rules.get')}`,
+      path: `/api/v1/notification-rules/${uuidSegment(id, 'id', 'notification_rules.get')}`,
     });
     return wire;
   }
@@ -96,7 +96,7 @@ export class NotificationRulesApi {
       operation: 'notification_rules.update',
       method: 'PUT',
       pathTemplate: '/api/v1/notification-rules/{id}',
-      path: `/api/v1/notification-rules/${pathSegment(id, 'id', 'notification_rules.update')}`,
+      path: `/api/v1/notification-rules/${uuidSegment(id, 'id', 'notification_rules.update')}`,
       body: body,
     });
     return wire;
@@ -113,7 +113,7 @@ export class NotificationRulesApi {
       operation: 'notification_rules.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/notification-rules/{id}',
-      path: `/api/v1/notification-rules/${pathSegment(id, 'id', 'notification_rules.delete')}`,
+      path: `/api/v1/notification-rules/${uuidSegment(id, 'id', 'notification_rules.delete')}`,
     });
   }
 

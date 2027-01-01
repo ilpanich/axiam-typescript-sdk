@@ -16,7 +16,7 @@ import { collectPages, pageQuery } from '../page.js';
 import type { Sensitive } from '../../core/sensitive.js';
 import { sendManagement, stepUpBody } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { pathSegment, uuidSegment } from '../../core/url.js';
 
 /**
  * The `users` namespace handle.
@@ -83,7 +83,7 @@ export class UsersApi {
       operation: 'users.get',
       method: 'GET',
       pathTemplate: '/api/v1/users/{user_id}',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.get')}`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.get')}`,
     });
     return wire;
   }
@@ -113,7 +113,7 @@ export class UsersApi {
       operation: 'users.update',
       method: 'PUT',
       pathTemplate: '/api/v1/users/{user_id}',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.update')}`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.update')}`,
       body: models.updateUserRequestToWire(body),
       stepUp: body.current_password !== undefined,
     });
@@ -134,7 +134,7 @@ export class UsersApi {
       operation: 'users.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/users/{user_id}',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.delete')}`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.delete')}`,
     });
   }
 
@@ -144,7 +144,7 @@ export class UsersApi {
       operation: 'users.list_mfa_methods',
       method: 'GET',
       pathTemplate: '/api/v1/users/{user_id}/mfa-methods',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.list_mfa_methods')}/mfa-methods`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.list_mfa_methods')}/mfa-methods`,
     });
     return wire;
   }
@@ -169,7 +169,7 @@ export class UsersApi {
       operation: 'users.delete_mfa_method',
       method: 'DELETE',
       pathTemplate: '/api/v1/users/{user_id}/mfa-methods/{method_id}',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.delete_mfa_method')}/mfa-methods/${pathSegment(methodId, 'method_id', 'users.delete_mfa_method')}`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.delete_mfa_method')}/mfa-methods/${pathSegment(methodId, 'method_id', 'users.delete_mfa_method')}`,
       body: stepUpBody(currentPassword),
       stepUp: currentPassword !== undefined,
     });
@@ -194,7 +194,7 @@ export class UsersApi {
       operation: 'users.reset_mfa',
       method: 'POST',
       pathTemplate: '/api/v1/users/{user_id}/reset-mfa',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.reset_mfa')}/reset-mfa`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.reset_mfa')}/reset-mfa`,
       body: stepUpBody(currentPassword),
       stepUp: currentPassword !== undefined,
     });
@@ -216,7 +216,7 @@ export class UsersApi {
       operation: 'users.unlock',
       method: 'POST',
       pathTemplate: '/api/v1/users/{user_id}/unlock',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.unlock')}/unlock`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.unlock')}/unlock`,
     });
     return wire;
   }
@@ -227,7 +227,7 @@ export class UsersApi {
       operation: 'users.list_roles',
       method: 'GET',
       pathTemplate: '/api/v1/users/{user_id}/roles',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.list_roles')}/roles`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.list_roles')}/roles`,
     });
     return wire;
   }
@@ -238,7 +238,7 @@ export class UsersApi {
       operation: 'users.list_sessions',
       method: 'GET',
       pathTemplate: '/api/v1/users/{user_id}/sessions',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.list_sessions')}/sessions`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.list_sessions')}/sessions`,
     });
     return wire;
   }
@@ -272,7 +272,7 @@ export class UsersApi {
       operation: 'users.get_lock_report',
       method: 'GET',
       pathTemplate: '/api/v1/account-lock-reports/{report_id}',
-      path: `/api/v1/account-lock-reports/${pathSegment(reportId, 'report_id', 'users.get_lock_report')}`,
+      path: `/api/v1/account-lock-reports/${uuidSegment(reportId, 'report_id', 'users.get_lock_report')}`,
     });
     return models.withAccountLockReportDefaults(wire);
   }
@@ -294,7 +294,7 @@ export class UsersApi {
       operation: 'users.resolve_lock_report',
       method: 'POST',
       pathTemplate: '/api/v1/account-lock-reports/{report_id}/unlock',
-      path: `/api/v1/account-lock-reports/${pathSegment(reportId, 'report_id', 'users.resolve_lock_report')}/unlock`,
+      path: `/api/v1/account-lock-reports/${uuidSegment(reportId, 'report_id', 'users.resolve_lock_report')}/unlock`,
       body: body,
     });
     return wire;
@@ -316,7 +316,7 @@ export class UsersApi {
       operation: 'users.invite_provider_link',
       method: 'POST',
       pathTemplate: '/api/v1/users/{user_id}/federation-link-invitations',
-      path: `/api/v1/users/${pathSegment(userId, 'user_id', 'users.invite_provider_link')}/federation-link-invitations`,
+      path: `/api/v1/users/${uuidSegment(userId, 'user_id', 'users.invite_provider_link')}/federation-link-invitations`,
       body: body,
     });
     return wire;

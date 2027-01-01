@@ -14,7 +14,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `pgp_keys` namespace handle.
@@ -85,7 +85,7 @@ export class PgpKeysApi {
       operation: 'pgp_keys.get',
       method: 'GET',
       pathTemplate: '/api/v1/pgp-keys/{id}',
-      path: `/api/v1/pgp-keys/${pathSegment(id, 'id', 'pgp_keys.get')}`,
+      path: `/api/v1/pgp-keys/${uuidSegment(id, 'id', 'pgp_keys.get')}`,
     });
     return wire;
   }
@@ -101,7 +101,7 @@ export class PgpKeysApi {
       operation: 'pgp_keys.revoke',
       method: 'POST',
       pathTemplate: '/api/v1/pgp-keys/{id}/revoke',
-      path: `/api/v1/pgp-keys/${pathSegment(id, 'id', 'pgp_keys.revoke')}/revoke`,
+      path: `/api/v1/pgp-keys/${uuidSegment(id, 'id', 'pgp_keys.revoke')}/revoke`,
     });
   }
 
@@ -116,7 +116,7 @@ export class PgpKeysApi {
       operation: 'pgp_keys.encrypt',
       method: 'POST',
       pathTemplate: '/api/v1/pgp-keys/{id}/encrypt',
-      path: `/api/v1/pgp-keys/${pathSegment(id, 'id', 'pgp_keys.encrypt')}/encrypt`,
+      path: `/api/v1/pgp-keys/${uuidSegment(id, 'id', 'pgp_keys.encrypt')}/encrypt`,
       body: body,
     });
     return wire;

@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer reads as a bearer token (contract 1.77, §12.1).
 - `batchCheck` (REST and gRPC) refuses an answer whose number of results differs from the checks.
 - gRPC calls have a deadline: the new `callTimeoutMs`, by default the session's request timeout.
+- **Breaking.** An id that is not a UUID is refused without a request, on every management path, on
+  the UMA resource registry and on `federationLinks.delete` (contract 1.77, §27.4 rule 2). `kind`,
+  `clientId`, `methodId` and `token` stay text.
+- `listAll` ends with a `NetworkError` on a page whose `items` is not a list; it did not end before.
 - The MCP guard exempts only a well-known resource-metadata path, not whatever path
   `resourceMetadataUrl` names.
 - **Breaking.** `reactorServe` reconnects when the AMQP connection or channel errors or closes; it

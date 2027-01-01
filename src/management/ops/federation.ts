@@ -14,7 +14,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `federation` namespace handle.
@@ -80,7 +80,7 @@ export class FederationApi {
       operation: 'federation.get_config',
       method: 'GET',
       pathTemplate: '/api/v1/federation-configs/{id}',
-      path: `/api/v1/federation-configs/${pathSegment(id, 'id', 'federation.get_config')}`,
+      path: `/api/v1/federation-configs/${uuidSegment(id, 'id', 'federation.get_config')}`,
     });
     return models.withFederationConfigResponseDefaults(wire);
   }
@@ -99,7 +99,7 @@ export class FederationApi {
       operation: 'federation.update_config',
       method: 'PUT',
       pathTemplate: '/api/v1/federation-configs/{id}',
-      path: `/api/v1/federation-configs/${pathSegment(id, 'id', 'federation.update_config')}`,
+      path: `/api/v1/federation-configs/${uuidSegment(id, 'id', 'federation.update_config')}`,
       body: models.updateFederationConfigRequestToWire(body),
     });
     return models.withFederationConfigResponseDefaults(wire);
@@ -116,7 +116,7 @@ export class FederationApi {
       operation: 'federation.delete_config',
       method: 'DELETE',
       pathTemplate: '/api/v1/federation-configs/{id}',
-      path: `/api/v1/federation-configs/${pathSegment(id, 'id', 'federation.delete_config')}`,
+      path: `/api/v1/federation-configs/${uuidSegment(id, 'id', 'federation.delete_config')}`,
     });
   }
 
@@ -126,7 +126,7 @@ export class FederationApi {
       operation: 'federation.list_user_links',
       method: 'GET',
       pathTemplate: '/api/v1/federation-links/user/{user_id}',
-      path: `/api/v1/federation-links/user/${pathSegment(userId, 'user_id', 'federation.list_user_links')}`,
+      path: `/api/v1/federation-links/user/${uuidSegment(userId, 'user_id', 'federation.list_user_links')}`,
     });
     return wire;
   }
@@ -142,7 +142,7 @@ export class FederationApi {
       operation: 'federation.delete_link',
       method: 'DELETE',
       pathTemplate: '/api/v1/federation-links/{id}',
-      path: `/api/v1/federation-links/${pathSegment(id, 'id', 'federation.delete_link')}`,
+      path: `/api/v1/federation-links/${uuidSegment(id, 'id', 'federation.delete_link')}`,
     });
   }
 

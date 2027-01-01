@@ -14,7 +14,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -53,7 +53,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.list',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/ca-certificates',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.list')}/ca-certificates`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.list')}/ca-certificates`,
       query: { ...pageQuery(page) },
     });
     return wire;
@@ -87,7 +87,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.generate',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/ca-certificates',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.generate')}/ca-certificates`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.generate')}/ca-certificates`,
       body: body,
     });
     return models.generatedCaCertificateFromWire(wire);
@@ -105,7 +105,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.import_ca',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/ca-certificates/import',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.import_ca')}/ca-certificates/import`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.import_ca')}/ca-certificates/import`,
       body: models.importCaCertificateRequestToWire(body),
     });
     return wire;
@@ -118,7 +118,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.get',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/ca-certificates/{id}',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.get')}/ca-certificates/${pathSegment(id, 'id', 'ca_certificates.get')}`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.get')}/ca-certificates/${uuidSegment(id, 'id', 'ca_certificates.get')}`,
     });
     return wire;
   }
@@ -135,7 +135,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.revoke',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/ca-certificates/{id}/revoke',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.revoke')}/ca-certificates/${pathSegment(id, 'id', 'ca_certificates.revoke')}/revoke`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.revoke')}/ca-certificates/${uuidSegment(id, 'id', 'ca_certificates.revoke')}/revoke`,
     });
   }
 
@@ -151,7 +151,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.migrate_custody',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/ca-certificates/{id}/migrate-custody',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.migrate_custody')}/ca-certificates/${pathSegment(id, 'id', 'ca_certificates.migrate_custody')}/migrate-custody`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.migrate_custody')}/ca-certificates/${uuidSegment(id, 'id', 'ca_certificates.migrate_custody')}/migrate-custody`,
     });
     return wire;
   }
@@ -174,7 +174,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.set_mtls_trust_anchor',
       method: 'PUT',
       pathTemplate: '/api/v1/organizations/{org_id}/ca-certificates/{id}/mtls-trust-anchor',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.set_mtls_trust_anchor')}/ca-certificates/${pathSegment(id, 'id', 'ca_certificates.set_mtls_trust_anchor')}/mtls-trust-anchor`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.set_mtls_trust_anchor')}/ca-certificates/${uuidSegment(id, 'id', 'ca_certificates.set_mtls_trust_anchor')}/mtls-trust-anchor`,
       body: body,
     });
     return wire;
@@ -192,7 +192,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.list_signing_cas',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.list_signing_cas')}/tenants/${pathSegment(tenantId, 'tenant_id', 'ca_certificates.list_signing_cas')}/signing-cas`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.list_signing_cas')}/tenants/${uuidSegment(tenantId, 'tenant_id', 'ca_certificates.list_signing_cas')}/signing-cas`,
       query: { ...pageQuery(page) },
     });
     return wire;
@@ -227,7 +227,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.generate_signing_ca',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.generate_signing_ca')}/tenants/${pathSegment(tenantId, 'tenant_id', 'ca_certificates.generate_signing_ca')}/signing-cas`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.generate_signing_ca')}/tenants/${uuidSegment(tenantId, 'tenant_id', 'ca_certificates.generate_signing_ca')}/signing-cas`,
       body: body,
     });
     return models.generatedCaCertificateFromWire(wire);
@@ -246,7 +246,7 @@ export class CaCertificatesApi {
       operation: 'ca_certificates.sign_signing_ca_csr',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas/sign-csr',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'ca_certificates.sign_signing_ca_csr')}/tenants/${pathSegment(tenantId, 'tenant_id', 'ca_certificates.sign_signing_ca_csr')}/signing-cas/sign-csr`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'ca_certificates.sign_signing_ca_csr')}/tenants/${uuidSegment(tenantId, 'tenant_id', 'ca_certificates.sign_signing_ca_csr')}/signing-cas/sign-csr`,
       body: body,
     });
     return wire;

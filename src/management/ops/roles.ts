@@ -15,7 +15,7 @@ import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
 import * as checks from '../checks.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `roles` namespace handle.
@@ -81,7 +81,7 @@ export class RolesApi {
       operation: 'roles.get',
       method: 'GET',
       pathTemplate: '/api/v1/roles/{role_id}',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.get')}`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.get')}`,
     });
     return wire;
   }
@@ -97,7 +97,7 @@ export class RolesApi {
       operation: 'roles.update',
       method: 'PUT',
       pathTemplate: '/api/v1/roles/{role_id}',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.update')}`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.update')}`,
       body: body,
     });
     return wire;
@@ -114,7 +114,7 @@ export class RolesApi {
       operation: 'roles.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/roles/{role_id}',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.delete')}`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.delete')}`,
     });
   }
 
@@ -124,7 +124,7 @@ export class RolesApi {
       operation: 'roles.list_users',
       method: 'GET',
       pathTemplate: '/api/v1/roles/{role_id}/users',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.list_users')}/users`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.list_users')}/users`,
     });
     return wire;
   }
@@ -141,7 +141,7 @@ export class RolesApi {
       operation: 'roles.assign_to_user',
       method: 'POST',
       pathTemplate: '/api/v1/roles/{role_id}/users',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.assign_to_user')}/users`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.assign_to_user')}/users`,
       body: body,
     });
   }
@@ -157,7 +157,7 @@ export class RolesApi {
       operation: 'roles.unassign_from_user',
       method: 'DELETE',
       pathTemplate: '/api/v1/roles/{role_id}/users/{user_id}',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.unassign_from_user')}/users/${pathSegment(userId, 'user_id', 'roles.unassign_from_user')}`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.unassign_from_user')}/users/${uuidSegment(userId, 'user_id', 'roles.unassign_from_user')}`,
       query: { 'resource_id': resourceId },
     });
   }
@@ -168,7 +168,7 @@ export class RolesApi {
       operation: 'roles.list_groups',
       method: 'GET',
       pathTemplate: '/api/v1/roles/{role_id}/groups',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.list_groups')}/groups`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.list_groups')}/groups`,
     });
     return wire;
   }
@@ -185,7 +185,7 @@ export class RolesApi {
       operation: 'roles.assign_to_group',
       method: 'POST',
       pathTemplate: '/api/v1/roles/{role_id}/groups',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.assign_to_group')}/groups`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.assign_to_group')}/groups`,
       body: body,
     });
   }
@@ -201,7 +201,7 @@ export class RolesApi {
       operation: 'roles.unassign_from_group',
       method: 'DELETE',
       pathTemplate: '/api/v1/roles/{role_id}/groups/{group_id}',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.unassign_from_group')}/groups/${pathSegment(groupId, 'group_id', 'roles.unassign_from_group')}`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.unassign_from_group')}/groups/${uuidSegment(groupId, 'group_id', 'roles.unassign_from_group')}`,
       query: { 'resource_id': resourceId },
     });
   }
@@ -212,7 +212,7 @@ export class RolesApi {
       operation: 'roles.list_permissions',
       method: 'GET',
       pathTemplate: '/api/v1/roles/{role_id}/permissions',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.list_permissions')}/permissions`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.list_permissions')}/permissions`,
     });
     return wire;
   }
@@ -228,7 +228,7 @@ export class RolesApi {
       operation: 'roles.grant_permission',
       method: 'POST',
       pathTemplate: '/api/v1/roles/{role_id}/permissions',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.grant_permission')}/permissions`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.grant_permission')}/permissions`,
       body: body,
     });
   }
@@ -244,7 +244,7 @@ export class RolesApi {
       operation: 'roles.revoke_permission',
       method: 'DELETE',
       pathTemplate: '/api/v1/roles/{role_id}/permissions/{permission_id}',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.revoke_permission')}/permissions/${pathSegment(permissionId, 'permission_id', 'roles.revoke_permission')}`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.revoke_permission')}/permissions/${uuidSegment(permissionId, 'permission_id', 'roles.revoke_permission')}`,
     });
   }
 
@@ -254,7 +254,7 @@ export class RolesApi {
       operation: 'roles.list_service_accounts',
       method: 'GET',
       pathTemplate: '/api/v1/roles/{role_id}/service-accounts',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.list_service_accounts')}/service-accounts`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.list_service_accounts')}/service-accounts`,
     });
     return wire;
   }
@@ -271,7 +271,7 @@ export class RolesApi {
       operation: 'roles.assign_to_service_account',
       method: 'POST',
       pathTemplate: '/api/v1/roles/{role_id}/service-accounts',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.assign_to_service_account')}/service-accounts`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.assign_to_service_account')}/service-accounts`,
       body: body,
     });
   }
@@ -287,7 +287,7 @@ export class RolesApi {
       operation: 'roles.unassign_from_service_account',
       method: 'DELETE',
       pathTemplate: '/api/v1/roles/{role_id}/service-accounts/{service_account_id}',
-      path: `/api/v1/roles/${pathSegment(roleId, 'role_id', 'roles.unassign_from_service_account')}/service-accounts/${pathSegment(serviceAccountId, 'service_account_id', 'roles.unassign_from_service_account')}`,
+      path: `/api/v1/roles/${uuidSegment(roleId, 'role_id', 'roles.unassign_from_service_account')}/service-accounts/${uuidSegment(serviceAccountId, 'service_account_id', 'roles.unassign_from_service_account')}`,
       query: { 'resource_id': resourceId },
     });
   }

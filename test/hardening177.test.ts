@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AuthzGrpcClient, buildAuthorizationServiceClient } from '../src/grpc/client.js';
 import { isMetadataDocumentRequest, mcpGuardChallenges } from '../src/middleware/mcpCore.js';
+import { collectPages } from '../src/management/page.js';
 import { createNodeSession } from '../src/node/session.js';
 
 const BASE = 'https://axiam.test';
@@ -49,5 +50,13 @@ describe('the MCP metadata exemption', () => {
       'requireAuth',
     );
     expect(isMetadataDocumentRequest(challenges, 'GET', path)).toBe(exempt);
+  });
+});
+
+describe('listAll', () => {
+  it('ends with an error when a page carries no item list', async () => {
+    await expect(
+      collectPages({}, () => Promise.resolve({ items: 'abc', total: 10, offset: 0, limit: 3 } as never)),
+    ).rejects.toThrow('no item list');
   });
 });

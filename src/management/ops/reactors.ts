@@ -15,7 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `reactors` namespace handle.
@@ -82,7 +82,7 @@ export class ReactorsApi {
       operation: 'reactors.get',
       method: 'GET',
       pathTemplate: '/api/v1/reactors/{id}',
-      path: `/api/v1/reactors/${pathSegment(id, 'id', 'reactors.get')}`,
+      path: `/api/v1/reactors/${uuidSegment(id, 'id', 'reactors.get')}`,
     });
     return wire;
   }
@@ -98,7 +98,7 @@ export class ReactorsApi {
       operation: 'reactors.update',
       method: 'PUT',
       pathTemplate: '/api/v1/reactors/{id}',
-      path: `/api/v1/reactors/${pathSegment(id, 'id', 'reactors.update')}`,
+      path: `/api/v1/reactors/${uuidSegment(id, 'id', 'reactors.update')}`,
       body: body,
     });
     return wire;
@@ -115,7 +115,7 @@ export class ReactorsApi {
       operation: 'reactors.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/reactors/{id}',
-      path: `/api/v1/reactors/${pathSegment(id, 'id', 'reactors.delete')}`,
+      path: `/api/v1/reactors/${uuidSegment(id, 'id', 'reactors.delete')}`,
     });
   }
 

@@ -15,7 +15,7 @@
 // business (the browser's own cookie store with credentials on the request, or
 // the Node persona's jar), not this module's.
 
-import { pathSegment } from '../core/url.js';
+import { uuidSegment } from '../core/url.js';
 import type { AxiosRequestConfig } from 'axios';
 import {
   AxiamError,
@@ -482,7 +482,7 @@ async function unlink(client: AxiamClient, operation: string, linkId: string, pr
   client.ensureOpen();
   await send<void>(client, operation, {
     method: 'DELETE',
-    url: `${LINKS}/${pathSegment(linkId, 'linkId', operation)}`,
+    url: `${LINKS}/${uuidSegment(linkId, 'linkId', operation)}`,
     data: proof.toBodyMember(),
     headers: { 'Content-Type': 'application/json' },
     [NO_REFRESH_REPLAY]: true,

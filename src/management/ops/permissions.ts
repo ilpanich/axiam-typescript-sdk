@@ -14,7 +14,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `permissions` namespace handle.
@@ -80,7 +80,7 @@ export class PermissionsApi {
       operation: 'permissions.get',
       method: 'GET',
       pathTemplate: '/api/v1/permissions/{permission_id}',
-      path: `/api/v1/permissions/${pathSegment(permissionId, 'permission_id', 'permissions.get')}`,
+      path: `/api/v1/permissions/${uuidSegment(permissionId, 'permission_id', 'permissions.get')}`,
     });
     return wire;
   }
@@ -96,7 +96,7 @@ export class PermissionsApi {
       operation: 'permissions.update',
       method: 'PUT',
       pathTemplate: '/api/v1/permissions/{permission_id}',
-      path: `/api/v1/permissions/${pathSegment(permissionId, 'permission_id', 'permissions.update')}`,
+      path: `/api/v1/permissions/${uuidSegment(permissionId, 'permission_id', 'permissions.update')}`,
       body: body,
     });
     return wire;
@@ -113,7 +113,7 @@ export class PermissionsApi {
       operation: 'permissions.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/permissions/{permission_id}',
-      path: `/api/v1/permissions/${pathSegment(permissionId, 'permission_id', 'permissions.delete')}`,
+      path: `/api/v1/permissions/${uuidSegment(permissionId, 'permission_id', 'permissions.delete')}`,
     });
   }
 

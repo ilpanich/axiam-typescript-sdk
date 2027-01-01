@@ -39,7 +39,7 @@ import {
   sanitizeAxiosError,
   Sensitive,
 } from '../core/index.js';
-import { assertSecureUrl, pathSegment } from '../core/url.js';
+import { assertSecureUrl, uuidSegment } from '../core/url.js';
 import { assertFiniteOption } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import { retryAfterMs, retryableNetworkError, statusIsRetryable } from '../rest/bareTransport.js';
@@ -2195,7 +2195,7 @@ export class OidcClient {
   async umaReadResource(pat: Sensitive<string> | string, id: string): Promise<ResourceSet> {
     const wire = await this.#umaProtection<ResourceSetWire>(
       'get',
-      `/uma2/rreg/resource_set/${pathSegment(id, 'id', 'umaReadResource')}`,
+      `/uma2/rreg/resource_set/${uuidSegment(id, 'id', 'umaReadResource')}`,
       pat,
     );
     return fromResourceSetWire(wire);
@@ -2217,7 +2217,7 @@ export class OidcClient {
   ): Promise<ResourceSet> {
     const wire = await this.#umaProtection<ResourceSetWire>(
       'put',
-      `/uma2/rreg/resource_set/${pathSegment(id, 'id', 'umaUpdateResource')}`,
+      `/uma2/rreg/resource_set/${uuidSegment(id, 'id', 'umaUpdateResource')}`,
       pat,
       toResourceSetWire(resource),
     );
@@ -2228,7 +2228,7 @@ export class OidcClient {
   async umaDeleteResource(pat: Sensitive<string> | string, id: string): Promise<void> {
     await this.#umaProtection<void>(
       'delete',
-      `/uma2/rreg/resource_set/${pathSegment(id, 'id', 'umaDeleteResource')}`,
+      `/uma2/rreg/resource_set/${uuidSegment(id, 'id', 'umaDeleteResource')}`,
       pat,
     );
   }

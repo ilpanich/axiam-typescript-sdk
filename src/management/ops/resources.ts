@@ -14,7 +14,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `resources` namespace handle.
@@ -80,7 +80,7 @@ export class ResourcesApi {
       operation: 'resources.get',
       method: 'GET',
       pathTemplate: '/api/v1/resources/{resource_id}',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'resources.get')}`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'resources.get')}`,
     });
     return wire;
   }
@@ -96,7 +96,7 @@ export class ResourcesApi {
       operation: 'resources.update',
       method: 'PUT',
       pathTemplate: '/api/v1/resources/{resource_id}',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'resources.update')}`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'resources.update')}`,
       body: body,
     });
     return wire;
@@ -113,7 +113,7 @@ export class ResourcesApi {
       operation: 'resources.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/resources/{resource_id}',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'resources.delete')}`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'resources.delete')}`,
     });
   }
 
@@ -123,7 +123,7 @@ export class ResourcesApi {
       operation: 'resources.list_children',
       method: 'GET',
       pathTemplate: '/api/v1/resources/{resource_id}/children',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'resources.list_children')}/children`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'resources.list_children')}/children`,
     });
     return wire;
   }
@@ -134,7 +134,7 @@ export class ResourcesApi {
       operation: 'resources.list_ancestors',
       method: 'GET',
       pathTemplate: '/api/v1/resources/{resource_id}/ancestors',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'resources.list_ancestors')}/ancestors`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'resources.list_ancestors')}/ancestors`,
     });
     return wire;
   }

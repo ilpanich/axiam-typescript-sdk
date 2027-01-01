@@ -26,6 +26,21 @@ export function pathSegment(value: string, parameter: string, operation: string)
   return encodeURIComponent(value);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A path segment that is a UUID (CONTRACT.md §27.4 rule 2): the whole value in the hyphenated
+ * form, neither trimmed nor repaired.
+ *
+ * @internal
+ */
+export function uuidSegment(value: string, parameter: string, operation: string): string {
+  if (typeof value !== 'string' || value.length !== 36 || !UUID.test(value)) {
+    throw new NetworkError(`${operation}: ${parameter} must be a UUID`);
+  }
+  return value;
+}
+
 /** Whether `hostname` (as `URL` gives it) is loopback: `localhost`, `127.0.0.0/8` or `[::1]`. */
 export function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase();

@@ -17,7 +17,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `scim_targets` namespace handle.
@@ -91,7 +91,7 @@ export class ScimTargetsApi {
       operation: 'scim_targets.get',
       method: 'GET',
       pathTemplate: '/api/v1/scim-targets/{id}',
-      path: `/api/v1/scim-targets/${pathSegment(id, 'id', 'scim_targets.get')}`,
+      path: `/api/v1/scim-targets/${uuidSegment(id, 'id', 'scim_targets.get')}`,
     });
     return models.scrubScimTargetResponse(wire);
   }
@@ -128,7 +128,7 @@ export class ScimTargetsApi {
       operation: 'scim_targets.update',
       method: 'PUT',
       pathTemplate: '/api/v1/scim-targets/{id}',
-      path: `/api/v1/scim-targets/${pathSegment(id, 'id', 'scim_targets.update')}`,
+      path: `/api/v1/scim-targets/${uuidSegment(id, 'id', 'scim_targets.update')}`,
       body: models.omitNullMembers(models.scimTargetInputToWire(body), ["expected_updated_at"]),
     });
     return models.scrubScimTargetResponse(wire);
@@ -150,7 +150,7 @@ export class ScimTargetsApi {
       operation: 'scim_targets.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/scim-targets/{id}',
-      path: `/api/v1/scim-targets/${pathSegment(id, 'id', 'scim_targets.delete')}`,
+      path: `/api/v1/scim-targets/${uuidSegment(id, 'id', 'scim_targets.delete')}`,
     });
   }
 
@@ -169,7 +169,7 @@ export class ScimTargetsApi {
       operation: 'scim_targets.reconcile',
       method: 'POST',
       pathTemplate: '/api/v1/scim-targets/{id}/reconcile',
-      path: `/api/v1/scim-targets/${pathSegment(id, 'id', 'scim_targets.reconcile')}/reconcile`,
+      path: `/api/v1/scim-targets/${uuidSegment(id, 'id', 'scim_targets.reconcile')}/reconcile`,
     });
     return models.scrubScimReconcileAccepted(wire);
   }

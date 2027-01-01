@@ -21,7 +21,7 @@ import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
 import * as checks from '../checks.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -64,7 +64,7 @@ export class SamlApi {
       operation: 'saml.get_idp',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.get_idp')}/saml/idp`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.get_idp')}/saml/idp`,
     });
     return models.scrubSamlIdpInfo(wire);
   }
@@ -76,7 +76,7 @@ export class SamlApi {
       operation: 'saml.list_service_providers',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.list_service_providers')}/saml/service-providers`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.list_service_providers')}/saml/service-providers`,
       query: { ...pageQuery(page) },
     });
     return { items: wire.items.map(models.scrubSamlServiceProvider), total: wire.total, offset: wire.offset, limit: wire.limit };
@@ -112,7 +112,7 @@ export class SamlApi {
       operation: 'saml.create_service_provider',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.create_service_provider')}/saml/service-providers`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.create_service_provider')}/saml/service-providers`,
       body: body,
     });
     return models.scrubSamlServiceProvider(wire);
@@ -125,7 +125,7 @@ export class SamlApi {
       operation: 'saml.get_service_provider',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.get_service_provider')}/saml/service-providers/${pathSegment(spId, 'sp_id', 'saml.get_service_provider')}`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.get_service_provider')}/saml/service-providers/${uuidSegment(spId, 'sp_id', 'saml.get_service_provider')}`,
     });
     return models.scrubSamlServiceProvider(wire);
   }
@@ -157,7 +157,7 @@ export class SamlApi {
       operation: 'saml.update_service_provider',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.update_service_provider')}/saml/service-providers/${pathSegment(spId, 'sp_id', 'saml.update_service_provider')}`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.update_service_provider')}/saml/service-providers/${uuidSegment(spId, 'sp_id', 'saml.update_service_provider')}`,
       body: body,
     });
     return models.scrubSamlServiceProvider(wire);
@@ -178,7 +178,7 @@ export class SamlApi {
       operation: 'saml.delete_service_provider',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.delete_service_provider')}/saml/service-providers/${pathSegment(spId, 'sp_id', 'saml.delete_service_provider')}`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.delete_service_provider')}/saml/service-providers/${uuidSegment(spId, 'sp_id', 'saml.delete_service_provider')}`,
     });
   }
 
@@ -202,7 +202,7 @@ export class SamlApi {
       operation: 'saml.parse_sp_metadata',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/parse-sp-metadata',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.parse_sp_metadata')}/saml/parse-sp-metadata`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.parse_sp_metadata')}/saml/parse-sp-metadata`,
       body: body,
     });
     return models.scrubSamlSpMetadataDraft(wire);
@@ -215,7 +215,7 @@ export class SamlApi {
       operation: 'saml.list_idp_credentials',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp-credentials',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.list_idp_credentials')}/saml/idp-credentials`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.list_idp_credentials')}/saml/idp-credentials`,
     });
     return wire.map(models.scrubSamlIdpCredential);
   }
@@ -235,7 +235,7 @@ export class SamlApi {
       operation: 'saml.issue_idp_credential',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp-credentials',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.issue_idp_credential')}/saml/idp-credentials`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.issue_idp_credential')}/saml/idp-credentials`,
       body: body,
     });
     return models.scrubSamlIdpCredential(wire);
@@ -258,7 +258,7 @@ export class SamlApi {
       operation: 'saml.promote_idp_credential',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp-credentials/{credential_id}/promote',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.promote_idp_credential')}/saml/idp-credentials/${pathSegment(credentialId, 'credential_id', 'saml.promote_idp_credential')}/promote`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.promote_idp_credential')}/saml/idp-credentials/${uuidSegment(credentialId, 'credential_id', 'saml.promote_idp_credential')}/promote`,
     });
     return models.scrubSamlIdpCredentialPromotion(wire);
   }
@@ -282,7 +282,7 @@ export class SamlApi {
       operation: 'saml.retire_idp_credential',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp-credentials/{credential_id}/retire',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'saml.retire_idp_credential')}/saml/idp-credentials/${pathSegment(credentialId, 'credential_id', 'saml.retire_idp_credential')}/retire`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.retire_idp_credential')}/saml/idp-credentials/${uuidSegment(credentialId, 'credential_id', 'saml.retire_idp_credential')}/retire`,
     });
     return models.scrubSamlIdpCredential(wire);
   }
