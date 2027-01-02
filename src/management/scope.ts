@@ -11,6 +11,7 @@
 
 import { NetworkError } from '../core/errors.js';
 import type { AxiamClient } from '../rest/client.js';
+import type { SessionRequestMarks } from '../rest/session.js';
 
 /**
  * Per-handle overrides for the two implicit path parameters.
@@ -27,7 +28,8 @@ export interface NamespaceScope {
 }
 
 /**
- * Resolve `{org_id}`: the handle's override, else the client's.
+ * Resolve `{org_id}`: the handle's override, else the client's configured one, never the
+ * session's.
  *
  * A client built with `orgSlug` and no `orgId` fails **here**, with no wire
  * call. §27.4 rule 3 forbids resolving the slug behind the caller's back: a
@@ -52,6 +54,12 @@ export function resolveOrg(client: AxiamClient, scope: NamespaceScope, operation
   );
 }
 
+/** A tenant id, and the session it was taken from unless the handle or the configuration named it. */
+export interface ResolvedTenant {
+  readonly id: string;
+  readonly pin?: SessionRequestMarks;
+}
+
 /**
  * Resolve `{tenant_id}` where it names the *context*, not the object.
  *
@@ -61,10 +69,11 @@ export function resolveOrg(client: AxiamClient, scope: NamespaceScope, operation
  *
  * @internal
  */
-export function resolveTenant(client: AxiamClient, scope: NamespaceScope, operation: string): string {
-  if (scope.tenantId) return scope.tenantId;
-  const configured = client.session.tenantId ?? client.session.resolvedTenantId;
-  if (configured) return configured;
+export function resolveTenant(client: AxiamClient, scope: NamespaceScope, operation: string): ResolvedTenant {
+  const named = scope.tenantId || client.session.tenantId;
+  if (named) return { id: named };
+  const held = client.session.resolvedTenantId;
+  if (held) return { id: held, pin: client.session.pin() };
   throw new NetworkError(
     `${operation}: this route needs a tenant UUID, but the client was built with ` +
       `tenantSlug ${JSON.stringify(client.session.tenantSlug)}. Rebuild it with tenantId, or ` +

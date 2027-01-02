@@ -129,12 +129,13 @@ export class SettingsApi {
 
   /** `GET /api/v1/tenants/{tenant_id}/settings` */
   async getTenantOverride(): Promise<models.TenantSettingsOverride> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "settings.get_tenant_override");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "settings.get_tenant_override");
     const wire = await sendManagement<models.TenantSettingsOverride>(this.#client, {
       operation: 'settings.get_tenant_override',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/settings',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'settings.get_tenant_override')}/settings`,
+      pin,
     });
     return wire;
   }
@@ -146,12 +147,13 @@ export class SettingsApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async setTenantOverride(body: models.TenantSettingsOverride): Promise<models.TenantSettingsOverride> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "settings.set_tenant_override");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "settings.set_tenant_override");
     const wire = await sendManagement<models.TenantSettingsOverride>(this.#client, {
       operation: 'settings.set_tenant_override',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/settings',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'settings.set_tenant_override')}/settings`,
+      pin,
       body: body,
     });
     return wire;
@@ -164,12 +166,13 @@ export class SettingsApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async deleteTenantOverride(): Promise<void> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "settings.delete_tenant_override");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "settings.delete_tenant_override");
     await sendManagement<void>(this.#client, {
       operation: 'settings.delete_tenant_override',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/settings',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'settings.delete_tenant_override')}/settings`,
+      pin,
     });
   }
 

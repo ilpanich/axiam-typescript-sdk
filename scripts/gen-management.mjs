@@ -1433,10 +1433,10 @@ function emitOperation(namespace, opname, op, secrets) {
 
   for (const p of op.path_params) {
     if (implicit.has(p.name)) {
-      const fn = p.name === 'org_id' ? 'resolveOrg' : 'resolveTenant';
       const local = camel(p.name);
+      const [target, fn] = p.name === 'org_id' ? [local, 'resolveOrg'] : [`{ id: ${local}, pin }`, 'resolveTenant'];
       prelude.push(
-        `    const ${local} = ${fn}(this.#client, this.#scope, ${JSON.stringify(canonical)});`,
+        `    const ${target} = ${fn}(this.#client, this.#scope, ${JSON.stringify(canonical)});`,
       );
       route = route.replace(`{${p.name}}`, pathArgument(local, p.name, canonical));
     } else {
@@ -1531,6 +1531,7 @@ function emitOperation(namespace, opname, op, secrets) {
   lines.push(`      pathTemplate: ${q(op.path)},`);
   // A template literal with nothing to interpolate is noise.
   lines.push(`      path: ${route.includes('${') ? `\`${route}\`` : q(route)},`);
+  if (implicit.has('tenant_id')) lines.push('      pin,');
   if (queryEntries.length) lines.push(`      query: { ${queryEntries.join(', ')} },`);
   if (bodyExpr !== 'undefined') lines.push(`      body: ${bodyExpr},`);
   if (stepUpExpr) lines.push(`      stepUp: ${stepUpExpr},`);

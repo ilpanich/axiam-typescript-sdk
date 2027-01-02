@@ -18,6 +18,7 @@ import { AuthError, AxiamError, errorDetailsFromBody, mapHttpStatusToError } fro
 import type { Sensitive } from '../core/sensitive.js';
 import { noRefreshReplay } from '../rest/interceptors.js';
 import { withRetry } from '../rest/retry.js';
+import type { SessionRequestMarks } from '../rest/session.js';
 import type { AxiamClient } from '../rest/client.js';
 import { ConflictError, NotFoundError, ValidationError, parseFieldErrors } from './errors.js';
 
@@ -57,6 +58,8 @@ export interface ManagementCall {
   raw?: boolean;
   /** Never retried by §16 although it is a `GET` (§27.8: `download_export`). */
   noRetry?: boolean;
+  /** The session an id in {@link path} was taken from, if one was (§27.4 rule 3). @internal */
+  pin?: SessionRequestMarks;
   /** Needs no session (§27.4 rule 1; the registry's `authenticated: false`). */
   anonymous?: boolean;
 }
@@ -81,6 +84,7 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
   // §18.1 rule 4: use-after-close is an error, never a silent reconnect.
   client.ensureOpen();
   client.requirePinned();
+  if (call.pin) client.session.requireCurrent(call.pin.axiamEpoch!);
 
   // §27.4 rule 1: no session, no wire call. Letting the request go out trades
   // a clear local error for a 401 that then enters the §9 refresh guard and
@@ -122,6 +126,7 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
               ...(call.raw && IS_NODE ? { 'Accept-Encoding': 'gzip, deflate' } : {}),
             }
           : client.actingTenantHeaders(),
+        ...call.pin,
         ...(call.stepUp ? noRefreshReplay() : {}),
         ...(anonymous ? { ...client.session.oauth2RequestConfig(), ...noRefreshReplay(), axiamDetached: true } : {}),
         ...(call.raw

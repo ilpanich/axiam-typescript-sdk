@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A management call that takes its tenant id from the session goes out only under that session's
+  credentials, and throws `AuthError` locally if the session changed in between, or in a browser
+  while a sign-in is on the wire (contract §27.4 rule 3, R-29). `opaqueEnrollmentForSelf()` does
+  the same with the principal's tenant, which every kind of sign-in now records as its session starts.
 - A sign-in that `logout()`, `close()` or a later sign-in overtakes sends nothing more: not the
   second request of `loginOpaque()` nor the password of its fallback, no token request of a grant
   adopted as the client's credential, and, in a browser, no login that was waiting for a refresh. A

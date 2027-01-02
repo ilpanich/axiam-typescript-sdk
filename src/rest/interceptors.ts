@@ -402,9 +402,18 @@ function installWriteInterceptor(axiosInstance: AxiosInstance, session: SharedSe
   });
 }
 
+/** Sends a request that carries an id of its session only under that session (§27.4 rule 3). */
+function installPinInterceptor(axiosInstance: AxiosInstance, session: SharedSession): void {
+  axiosInstance.interceptors.request.use((config) => {
+    if ((config as RetryableRequestConfig).axiamPinned) session.attachPinned(config);
+    return config;
+  });
+}
+
 /** Install the CSRF, reactive single-flight refresh, and §6.1 device-token interceptors. */
 export function installInterceptors(axiosInstance: AxiosInstance, session: SharedSession): void {
   // Registered first, so run last: request interceptors run in reverse order.
+  installPinInterceptor(axiosInstance, session);
   installWriteInterceptor(axiosInstance, session);
   installCsrfInterceptor(axiosInstance, session);
   installResponseCommitInterceptor(axiosInstance, session);

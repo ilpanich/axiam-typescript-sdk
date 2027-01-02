@@ -59,24 +59,26 @@ export class SamlApi {
 
   /** `GET /api/v1/tenants/{tenant_id}/saml/idp` */
   async getIdp(): Promise<models.SamlIdpInfo> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.get_idp");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.get_idp");
     const wire = await sendManagement<models.SamlIdpInfo>(this.#client, {
       operation: 'saml.get_idp',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.get_idp')}/saml/idp`,
+      pin,
     });
     return models.scrubSamlIdpInfo(wire);
   }
 
   /** `GET /api/v1/tenants/{tenant_id}/saml/service-providers` */
   async listServiceProviders(page: PageRequest = {}): Promise<Page<models.SamlServiceProvider>> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.list_service_providers");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.list_service_providers");
     const wire = await sendManagement<Page<models.SamlServiceProvider>>(this.#client, {
       operation: 'saml.list_service_providers',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.list_service_providers')}/saml/service-providers`,
+      pin,
       query: { ...pageQuery(page) },
     });
     return { items: wire.items.map(models.scrubSamlServiceProvider), total: wire.total, offset: wire.offset, limit: wire.limit };
@@ -107,12 +109,13 @@ export class SamlApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async createServiceProvider(body: models.SamlServiceProviderInput): Promise<models.SamlServiceProvider> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.create_service_provider");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.create_service_provider");
     const wire = await sendManagement<models.SamlServiceProvider>(this.#client, {
       operation: 'saml.create_service_provider',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.create_service_provider')}/saml/service-providers`,
+      pin,
       body: body,
     });
     return models.scrubSamlServiceProvider(wire);
@@ -120,12 +123,13 @@ export class SamlApi {
 
   /** `GET /api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}` */
   async getServiceProvider(spId: string): Promise<models.SamlServiceProvider> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.get_service_provider");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.get_service_provider");
     const wire = await sendManagement<models.SamlServiceProvider>(this.#client, {
       operation: 'saml.get_service_provider',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.get_service_provider')}/saml/service-providers/${uuidSegment(spId, 'sp_id', 'saml.get_service_provider')}`,
+      pin,
     });
     return models.scrubSamlServiceProvider(wire);
   }
@@ -152,12 +156,13 @@ export class SamlApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async updateServiceProvider(spId: string, body: models.SamlServiceProviderInput): Promise<models.SamlServiceProvider> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.update_service_provider");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.update_service_provider");
     const wire = await sendManagement<models.SamlServiceProvider>(this.#client, {
       operation: 'saml.update_service_provider',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.update_service_provider')}/saml/service-providers/${uuidSegment(spId, 'sp_id', 'saml.update_service_provider')}`,
+      pin,
       body: body,
     });
     return models.scrubSamlServiceProvider(wire);
@@ -173,12 +178,13 @@ export class SamlApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async deleteServiceProvider(spId: string): Promise<void> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.delete_service_provider");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.delete_service_provider");
     await sendManagement<void>(this.#client, {
       operation: 'saml.delete_service_provider',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.delete_service_provider')}/saml/service-providers/${uuidSegment(spId, 'sp_id', 'saml.delete_service_provider')}`,
+      pin,
     });
   }
 
@@ -197,12 +203,13 @@ export class SamlApi {
    */
   async parseSpMetadata(body: models.ParseSamlSpMetadata): Promise<models.SamlSpMetadataDraft> {
     checks.assertParseSpMetadataExactlyOne(body);
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.parse_sp_metadata");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.parse_sp_metadata");
     const wire = await sendManagement<models.SamlSpMetadataDraft>(this.#client, {
       operation: 'saml.parse_sp_metadata',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/parse-sp-metadata',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.parse_sp_metadata')}/saml/parse-sp-metadata`,
+      pin,
       body: body,
     });
     return models.scrubSamlSpMetadataDraft(wire);
@@ -210,12 +217,13 @@ export class SamlApi {
 
   /** `GET /api/v1/tenants/{tenant_id}/saml/idp-credentials` */
   async listIdpCredentials(): Promise<models.SamlIdpCredential[]> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.list_idp_credentials");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.list_idp_credentials");
     const wire = await sendManagement<models.SamlIdpCredential[]>(this.#client, {
       operation: 'saml.list_idp_credentials',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp-credentials',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.list_idp_credentials')}/saml/idp-credentials`,
+      pin,
     });
     return wire.map(models.scrubSamlIdpCredential);
   }
@@ -230,12 +238,13 @@ export class SamlApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async issueIdpCredential(body: models.IssueSamlIdpCredential): Promise<models.SamlIdpCredential> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.issue_idp_credential");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.issue_idp_credential");
     const wire = await sendManagement<models.SamlIdpCredential>(this.#client, {
       operation: 'saml.issue_idp_credential',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp-credentials',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.issue_idp_credential')}/saml/idp-credentials`,
+      pin,
       body: body,
     });
     return models.scrubSamlIdpCredential(wire);
@@ -253,12 +262,13 @@ export class SamlApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async promoteIdpCredential(credentialId: string): Promise<models.SamlIdpCredentialPromotion> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.promote_idp_credential");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.promote_idp_credential");
     const wire = await sendManagement<models.SamlIdpCredentialPromotion>(this.#client, {
       operation: 'saml.promote_idp_credential',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp-credentials/{credential_id}/promote',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.promote_idp_credential')}/saml/idp-credentials/${uuidSegment(credentialId, 'credential_id', 'saml.promote_idp_credential')}/promote`,
+      pin,
     });
     return models.scrubSamlIdpCredentialPromotion(wire);
   }
@@ -277,12 +287,13 @@ export class SamlApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async retireIdpCredential(credentialId: string): Promise<models.SamlIdpCredential> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "saml.retire_idp_credential");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "saml.retire_idp_credential");
     const wire = await sendManagement<models.SamlIdpCredential>(this.#client, {
       operation: 'saml.retire_idp_credential',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/saml/idp-credentials/{credential_id}/retire',
       path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'saml.retire_idp_credential')}/saml/idp-credentials/${uuidSegment(credentialId, 'credential_id', 'saml.retire_idp_credential')}/retire`,
+      pin,
     });
     return models.scrubSamlIdpCredential(wire);
   }
