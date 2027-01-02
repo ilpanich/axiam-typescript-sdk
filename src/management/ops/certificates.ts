@@ -15,7 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `certificates` namespace handle.
@@ -56,7 +56,8 @@ export class CertificatesApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Certificate[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new CertificatesApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**
@@ -106,7 +107,7 @@ export class CertificatesApi {
       operation: 'certificates.get',
       method: 'GET',
       pathTemplate: '/api/v1/certificates/{id}',
-      path: `/api/v1/certificates/${pathSegment(id, 'id', 'certificates.get')}`,
+      path: `/api/v1/certificates/${uuidSegment(id, 'id', 'certificates.get')}`,
     });
     return wire;
   }
@@ -122,7 +123,7 @@ export class CertificatesApi {
       operation: 'certificates.revoke',
       method: 'POST',
       pathTemplate: '/api/v1/certificates/{id}/revoke',
-      path: `/api/v1/certificates/${pathSegment(id, 'id', 'certificates.revoke')}/revoke`,
+      path: `/api/v1/certificates/${uuidSegment(id, 'id', 'certificates.revoke')}/revoke`,
     });
   }
 

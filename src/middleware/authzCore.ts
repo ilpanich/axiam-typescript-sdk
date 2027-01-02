@@ -11,6 +11,7 @@
 // that identity is absent, the caller (express.ts/fastify.ts) responds 401
 // without ever reaching this module.
 
+import { isUuid } from '../core/url.js';
 import { logText } from '../core/logText.js';
 import { AuthzError, NetworkError, type Sensitive } from '../core/index.js';
 import { entryClass } from '../core/entryClass.js';
@@ -104,6 +105,11 @@ export function resolveResourceId<TReq>(
   if (!resourceId) {
     const label = typeof spec === 'object' ? `route param "${spec.name}"` : 'resource';
     throw new ResourceResolutionError(`unable to resolve ${label} from request`);
+  }
+  // §11 rule 3: a resource id is a UUID. Any other text, undecodable bytes included, is the
+  // caller's error (`400`) and is not sent to the server.
+  if (!isUuid(resourceId)) {
+    throw new ResourceResolutionError('the resource id is not a UUID');
   }
   return resourceId;
 }

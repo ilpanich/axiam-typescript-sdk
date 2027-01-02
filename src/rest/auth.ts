@@ -62,12 +62,6 @@ export function userInfoFromWire(user: LoginUserInfoWire): AxiamUserInfo {
 
 function loginSuccessToResult(wire: LoginSuccessResponseWire, client?: AxiamClient): LoginResult {
   const user = userInfoFromWire(wire.user);
-  // §5.2.2: remember where this principal lives, so a later
-  // `opaqueEnrollmentForSelf` seals against the account's own tenant without
-  // a second round trip.
-  if (client && user.principalTenantId) {
-    client.session.resolvedPrincipalTenantId = user.principalTenantId;
-  }
   if (client) recordPrincipalScope(client, user);
   return {
     status: 'authenticated',

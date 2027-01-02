@@ -13,7 +13,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -68,7 +68,7 @@ export class EmailConfigApi {
       operation: 'email_config.get_org',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/email-config',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'email_config.get_org')}/email-config`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'email_config.get_org')}/email-config`,
     });
     return wire;
   }
@@ -91,7 +91,7 @@ export class EmailConfigApi {
       operation: 'email_config.set_org',
       method: 'PUT',
       pathTemplate: '/api/v1/organizations/{org_id}/email-config',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'email_config.set_org')}/email-config`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'email_config.set_org')}/email-config`,
       body: body,
     });
     return wire;
@@ -109,7 +109,7 @@ export class EmailConfigApi {
       operation: 'email_config.delete_org',
       method: 'DELETE',
       pathTemplate: '/api/v1/organizations/{org_id}/email-config',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'email_config.delete_org')}/email-config`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'email_config.delete_org')}/email-config`,
     });
   }
 
@@ -125,19 +125,20 @@ export class EmailConfigApi {
       operation: 'email_config.test_org',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/email-config/test',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'email_config.test_org')}/email-config/test`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'email_config.test_org')}/email-config/test`,
     });
     return wire;
   }
 
   /** `GET /api/v1/tenants/{tenant_id}/email-config` */
   async getTenant(): Promise<models.EmailConfigOverride> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "email_config.get_tenant");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "email_config.get_tenant");
     const wire = await sendManagement<models.EmailConfigOverride>(this.#client, {
       operation: 'email_config.get_tenant',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/email-config',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'email_config.get_tenant')}/email-config`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'email_config.get_tenant')}/email-config`,
+      pin,
     });
     return wire;
   }
@@ -149,12 +150,13 @@ export class EmailConfigApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async setTenant(body: models.EmailConfigOverride): Promise<models.EmailConfigOverride> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "email_config.set_tenant");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "email_config.set_tenant");
     const wire = await sendManagement<models.EmailConfigOverride>(this.#client, {
       operation: 'email_config.set_tenant',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/email-config',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'email_config.set_tenant')}/email-config`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'email_config.set_tenant')}/email-config`,
+      pin,
       body: body,
     });
     return wire;
@@ -167,12 +169,13 @@ export class EmailConfigApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async deleteTenant(): Promise<void> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "email_config.delete_tenant");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "email_config.delete_tenant");
     await sendManagement<void>(this.#client, {
       operation: 'email_config.delete_tenant',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/email-config',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'email_config.delete_tenant')}/email-config`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'email_config.delete_tenant')}/email-config`,
+      pin,
     });
   }
 
@@ -183,12 +186,13 @@ export class EmailConfigApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async testTenant(): Promise<models.EmailTestResult> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "email_config.test_tenant");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "email_config.test_tenant");
     const wire = await sendManagement<models.EmailTestResult>(this.#client, {
       operation: 'email_config.test_tenant',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/email-config/test',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'email_config.test_tenant')}/email-config/test`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'email_config.test_tenant')}/email-config/test`,
+      pin,
     });
     return wire;
   }

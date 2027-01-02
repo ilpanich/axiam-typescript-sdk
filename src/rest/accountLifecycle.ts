@@ -7,6 +7,7 @@
 // unreachable-from-an-SDK since before §1 was written, which meant every
 // application hand-rolled a POST against a path this SDK also knew.
 
+import { stepUpMembers, type StepUpOptions } from './secondFactor.js';
 import type { AxiosRequestConfig } from 'axios';
 import { AxiamError, mapHttpStatusToError, NetworkError, Sensitive, sanitizeAxiosError } from '../core/index.js';
 import { noRefreshReplay } from './interceptors.js';
@@ -131,23 +132,25 @@ export async function mfaEnroll(client: AxiamClient): Promise<MfaEnrollment> {
  * `currentPassword` (contract 1.74, §5.2 rule 4): required by the server when
  * the account already has a confirmed factor (`400` without it, `401` when
  * wrong — counted against the lockout policy). Omitted from the body when not
- * given, which is right for the account's first factor. A request carrying it
+ * given, which is right for the account's first factor — except on a directory (LDAP, Active
+ * Directory) account, which sends its directory password for every factor. A request carrying it
  * is not re-sent by the §9 refresh guard after a `401`.
  */
 export async function mfaConfirm(
   client: AxiamClient,
   totpCode: string,
   currentPassword?: Sensitive<string> | string,
+  more?: StepUpOptions,
 ): Promise<boolean> {
   client.ensureOpen();
-  const body: Record<string, string> = { totp_code: totpCode };
-  if (currentPassword !== undefined) body.current_password = expose(currentPassword);
+  const proofs = stepUpMembers(currentPassword, more);
+  const body = { totp_code: totpCode, ...proofs };
   const wire = await post<MfaConfirmWire>(
     client,
     MFA_CONFIRM,
     body,
     'mfaConfirm',
-    currentPassword !== undefined ? noRefreshReplay() : undefined,
+    Object.keys(proofs).length > 0 ? noRefreshReplay() : undefined,
   );
   return wire.mfa_enabled;
 }
@@ -410,6 +413,7 @@ function toTaxonomyError(err: unknown, operation: string): Error {
     if (response?.status !== undefined) {
       return mapHttpStatusToError(response.status, serverMessage(response.data) ?? `${operation} failed`, {
         cause: err,
+        body: response.data,
       });
     }
   }
@@ -423,4 +427,28 @@ function serverMessage(data: unknown): string | undefined {
     if (typeof message === 'string' && message.length > 0) return message;
   }
   return undefined;
+}
+
+/** What a password-reset or address-confirmation link carries. */
+export interface MailedLink {
+  /** The `tenant_id` of the link, when it names one. */
+  tenantId?: string;
+  /** The single-use token, for `confirmPasswordReset` or `verifyEmail`. */
+  token: Sensitive<string>;
+}
+
+/**
+ * Read the link of a password-reset or address-confirmation mail (§25.4 rule 4), for an
+ * application with its own page: the token is taken from the fragment, or from the query of a
+ * link an older server mailed. Remove both from the address bar once read.
+ *
+ * @throws TypeError when `url` is no URL or carries no token. The message does not carry the URL.
+ */
+export function parseMailedLink(url: string): MailedLink {
+  if (!URL.canParse(url)) throw new TypeError('parseMailedLink: not a URL');
+  const { hash, searchParams } = new URL(url);
+  const token = new URLSearchParams(hash.slice(1)).get('token') || searchParams.get('token');
+  if (!token) throw new TypeError('parseMailedLink: the link carries no token');
+  const tenantId = searchParams.get('tenant_id');
+  return { ...(tenantId ? { tenantId } : {}), token: new Sensitive(token) };
 }

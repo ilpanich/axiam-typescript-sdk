@@ -12,7 +12,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `scopes` namespace handle.
@@ -38,7 +38,7 @@ export class ScopesApi {
       operation: 'scopes.list',
       method: 'GET',
       pathTemplate: '/api/v1/resources/{resource_id}/scopes',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'scopes.list')}/scopes`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'scopes.list')}/scopes`,
     });
     return wire;
   }
@@ -54,7 +54,7 @@ export class ScopesApi {
       operation: 'scopes.create',
       method: 'POST',
       pathTemplate: '/api/v1/resources/{resource_id}/scopes',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'scopes.create')}/scopes`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'scopes.create')}/scopes`,
       body: body,
     });
     return wire;
@@ -66,7 +66,7 @@ export class ScopesApi {
       operation: 'scopes.get',
       method: 'GET',
       pathTemplate: '/api/v1/resources/{resource_id}/scopes/{scope_id}',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'scopes.get')}/scopes/${pathSegment(scopeId, 'scope_id', 'scopes.get')}`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'scopes.get')}/scopes/${uuidSegment(scopeId, 'scope_id', 'scopes.get')}`,
     });
     return wire;
   }
@@ -82,7 +82,7 @@ export class ScopesApi {
       operation: 'scopes.update',
       method: 'PUT',
       pathTemplate: '/api/v1/resources/{resource_id}/scopes/{scope_id}',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'scopes.update')}/scopes/${pathSegment(scopeId, 'scope_id', 'scopes.update')}`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'scopes.update')}/scopes/${uuidSegment(scopeId, 'scope_id', 'scopes.update')}`,
       body: body,
     });
     return wire;
@@ -99,7 +99,7 @@ export class ScopesApi {
       operation: 'scopes.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/resources/{resource_id}/scopes/{scope_id}',
-      path: `/api/v1/resources/${pathSegment(resourceId, 'resource_id', 'scopes.delete')}/scopes/${pathSegment(scopeId, 'scope_id', 'scopes.delete')}`,
+      path: `/api/v1/resources/${uuidSegment(resourceId, 'resource_id', 'scopes.delete')}/scopes/${uuidSegment(scopeId, 'scope_id', 'scopes.delete')}`,
     });
   }
 

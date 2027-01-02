@@ -10,7 +10,7 @@
 // shared implementation and performs no I/O; this module is the HTTP calls and
 // the policy around them.
 
-import { AxiamError, NetworkError, mapHttpStatusToError, sanitizeAxiosError } from '../core/index.js';
+import { AuthError, AxiamError, NetworkError, mapHttpStatusToError, sanitizeAxiosError } from '../core/index.js';
 import {
   OpaqueUnavailableError,
   startLogin,
@@ -202,6 +202,8 @@ export async function loginOpaque(
   // deliberately allowed to propagate rather than being flattened into an
   // authentication failure.
   let ke3: string;
+  // §9 rule 9: an overtaken sign-in sends neither KE3 nor the password.
+  client.session.requireLive(signIn);
   try {
     ke3 = exchange.finish(started.ke2, started);
   } catch (err) {
@@ -344,7 +346,7 @@ export async function opaqueEnrollmentForSelf(
       + 'registration record for your own password',
     );
   }
-  return enroll(client, password, principalTenantId);
+  return enroll(client, password, principalTenantId, client.session.pin());
 }
 
 /**
@@ -355,6 +357,8 @@ async function enroll(
   client: AxiamClient,
   password: string,
   principalTenantId: string | undefined,
+  // The session the tenant was taken from, if it was.
+  pin?: SessionRequestMarks,
 ): Promise<OpaqueEnrollment> {
   client.ensureOpen();
 
@@ -379,9 +383,11 @@ async function enroll(
     const response = await client.session.axios.post<RegisterStartWire>(
       OPAQUE_REGISTER_START_PATH,
       body,
+      pin as AxiosRequestConfig | undefined,
     );
     started = response.data;
   } catch (err) {
+    if (pin !== undefined && err instanceof AuthError) throw err;
     const status = axiosStatus(err);
     if (status === 404) {
       throw new NetworkError('this tenant does not offer OPAQUE (opaque_mode is disabled)');

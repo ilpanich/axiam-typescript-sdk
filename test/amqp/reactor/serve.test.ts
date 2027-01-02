@@ -5,6 +5,7 @@
 //
 // `amqplib` is mocked, so nothing here touches a broker.
 
+import { selfSigned } from '../testPki.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -82,6 +83,20 @@ class FakeChannel {
 
   consumedQueue?: string;
 
+  private handlers = new Map<string, Array<(err?: Error) => void>>();
+
+  on(event: string, handler: (err?: Error) => void): this {
+    this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
+    return this;
+  }
+
+  /** As an EventEmitter does: an `error` nobody listens for is thrown. */
+  emit(event: string, err?: Error): void {
+    const handlers = this.handlers.get(event) ?? [];
+    if (event === 'error' && handlers.length === 0) throw err;
+    for (const handler of handlers) handler(err);
+  }
+
   ack(): void {
     this.acked += 1;
   }
@@ -112,20 +127,26 @@ class FakeChannel {
 class FakeConnection {
   readonly channel = new FakeChannel();
   closed = false;
-  private closeHandlers: Array<() => void> = [];
+  private handlers = new Map<string, Array<(err?: Error) => void>>();
 
   async createChannel(): Promise<FakeChannel> {
     return this.channel;
   }
 
-  on(event: string, handler: () => void): this {
-    if (event === 'close') this.closeHandlers.push(handler);
+  on(event: string, handler: (err?: Error) => void): this {
+    this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
     return this;
+  }
+
+  emit(event: string, err?: Error): void {
+    const handlers = this.handlers.get(event) ?? [];
+    if (event === 'error' && handlers.length === 0) throw err;
+    for (const handler of handlers) handler(err);
   }
 
   async close(): Promise<void> {
     this.closed = true;
-    for (const handler of this.closeHandlers) handler();
+    this.emit('close');
   }
 }
 
@@ -257,21 +278,39 @@ describe('reactorServe', () => {
     expect(connection.channel.nacked).toEqual([{ requeue: true }]);
   });
 
-  it('returns when the broker closes the connection', async () => {
-    const served = reactorServe(
-      {
-        amqpUrl: 'amqps://broker.example.com:5671',
-        tenantId: TENANT,
-        reactorId: REACTOR_ID,
-        signingKey: new Sensitive(SUBKEY),
-      },
-      () => allow(),
-    );
-
-    await new Promise((resolve) => setImmediate(resolve));
-    await connection.close();
-    await served;
-    expect(connection.channel.cancelled).toEqual(['fake-consumer-tag']);
+  it.each([
+    ['the connection errors', (c: FakeConnection) => c.emit('error', new Error('reset'))],
+    ['the channel errors', (c: FakeConnection) => c.channel.emit('error', new Error('406'))],
+    ['the broker closes the connection', (c: FakeConnection) => c.emit('close')],
+  ])('reconnects when %s (§22.10 rule 5)', async (_name, fail) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const controller = new AbortController();
+      const first = connection;
+      const second = new FakeConnection();
+      const served = reactorServe(
+        {
+          amqpUrl: 'amqps://broker.example.com:5671',
+          tenantId: TENANT,
+          reactorId: REACTOR_ID,
+          signingKey: new Sensitive(SUBKEY),
+          signal: controller.signal,
+        },
+        () => allow(),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      // The first attempt after the loss fails too: the runtime keeps trying.
+      connectMock.mockRejectedValueOnce(new Error('broker is down')).mockResolvedValueOnce(second);
+      fail(first);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(second.channel.consumedQueue).toBe(first.channel.consumedQueue);
+      expect(first.channel.cancelled).toEqual(['fake-consumer-tag']);
+      controller.abort();
+      await served;
+      expect(second.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('returns immediately on a signal that was already aborted', async () => {
@@ -392,11 +431,10 @@ describe('reactorServe', () => {
 // implementation that dialled first and complained second.
 
 describe('reactorServe transport security (§8b)', () => {
-  const CA_PEM = '-----BEGIN CERTIFICATE-----\nZmFrZS1jYQ==\n-----END CERTIFICATE-----\n';
-  const CLIENT_CERT_PEM =
-    '-----BEGIN CERTIFICATE-----\nZmFrZS1jbGllbnQ=\n-----END CERTIFICATE-----\n';
-  const CLIENT_KEY_PEM =
-    '-----BEGIN PRIVATE KEY-----\nZmFrZS1rZXk=\n-----END PRIVATE KEY-----\n';
+  const PKI = selfSigned();
+  const CA_PEM = PKI.cert;
+  const CLIENT_CERT_PEM = PKI.cert;
+  const CLIENT_KEY_PEM = PKI.key;
 
   // This describe needs its own fixture: the one above lives inside its own
   // `describe`, so nothing here would reset `connectMock` between cases and the
@@ -451,7 +489,10 @@ describe('reactorServe transport security (§8b)', () => {
 
   it('passes a private-CA bundle to the TLS socket (rule 2)', async () => {
     await serve('amqps://broker.example.com:5671', { caCert: CA_PEM });
-    expect(connectMock).toHaveBeenCalledWith('amqps://broker.example.com:5671', { ca: CA_PEM, ...PQ });
+    // §6: added to the default trust store, so inside a secure context with the TLS floor.
+    expect(connectMock).toHaveBeenCalledWith('amqps://broker.example.com:5671', {
+      secureContext: expect.anything(),
+    });
   });
 
   it('carries a client identity for mutual TLS, and nothing else (rules 3 and 4)', async () => {
@@ -463,7 +504,7 @@ describe('reactorServe transport security (§8b)', () => {
     const [, socketOptions] = connectMock.mock.calls[0];
     // Rule 4 is an assertion about what is ABSENT: no key here may weaken
     // verification, under this or any other name.
-    expect(Object.keys(socketOptions).sort()).toEqual(['ca', 'cert', 'key', ...Object.keys(PQ)].sort());
+    expect(Object.keys(socketOptions)).toEqual(['secureContext']);
   });
 
   it('rejects half a client identity before dialling (rule 3)', async () => {

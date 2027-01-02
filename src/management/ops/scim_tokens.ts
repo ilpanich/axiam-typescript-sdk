@@ -12,7 +12,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `scim_tokens` namespace handle.
@@ -76,7 +76,7 @@ export class ScimTokensApi {
       operation: 'scim_tokens.revoke',
       method: 'DELETE',
       pathTemplate: '/api/v1/scim-tokens/{id}',
-      path: `/api/v1/scim-tokens/${pathSegment(id, 'id', 'scim_tokens.revoke')}`,
+      path: `/api/v1/scim-tokens/${uuidSegment(id, 'id', 'scim_tokens.revoke')}`,
     });
   }
 

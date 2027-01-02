@@ -148,7 +148,7 @@ async function buildApp(
   if (session.authzClient) {
     app.get(
       '/tool',
-      requireAccess(session, 'mcp:invoke', 'tool-1', opts.scope ? { scope: opts.scope } : {}),
+      requireAccess(session, 'mcp:invoke', '70010000-0000-4000-8000-000000000001', opts.scope ? { scope: opts.scope } : {}),
       (_req, res) => {
         res.json({ ok: true });
       },
@@ -364,7 +364,7 @@ describe('§28.9 test 4 (Express) — 403 insufficient_scope', () => {
     // `error` at all when none was.
     const session = mcpSession(checker({ allowed: true }));
     const app = express();
-    app.get('/unguarded', requireAccess(session, 'mcp:invoke', 'tool-1'), (_req, res) => {
+    app.get('/unguarded', requireAccess(session, 'mcp:invoke', '70010000-0000-4000-8000-000000000001'), (_req, res) => {
       res.json({ ok: true });
     });
     const running = await start(app);

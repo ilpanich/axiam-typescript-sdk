@@ -15,7 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `webhooks` namespace handle.
@@ -56,7 +56,8 @@ export class WebhooksApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.WebhookResponse[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new WebhooksApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**
@@ -82,7 +83,7 @@ export class WebhooksApi {
       operation: 'webhooks.get',
       method: 'GET',
       pathTemplate: '/api/v1/webhooks/{id}',
-      path: `/api/v1/webhooks/${pathSegment(id, 'id', 'webhooks.get')}`,
+      path: `/api/v1/webhooks/${uuidSegment(id, 'id', 'webhooks.get')}`,
     });
     return wire;
   }
@@ -98,7 +99,7 @@ export class WebhooksApi {
       operation: 'webhooks.update',
       method: 'PUT',
       pathTemplate: '/api/v1/webhooks/{id}',
-      path: `/api/v1/webhooks/${pathSegment(id, 'id', 'webhooks.update')}`,
+      path: `/api/v1/webhooks/${uuidSegment(id, 'id', 'webhooks.update')}`,
       body: models.updateWebhookRequestToWire(body),
     });
     return wire;
@@ -115,7 +116,7 @@ export class WebhooksApi {
       operation: 'webhooks.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/webhooks/{id}',
-      path: `/api/v1/webhooks/${pathSegment(id, 'id', 'webhooks.delete')}`,
+      path: `/api/v1/webhooks/${uuidSegment(id, 'id', 'webhooks.delete')}`,
     });
   }
 

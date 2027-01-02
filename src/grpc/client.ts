@@ -6,11 +6,14 @@
 // and decode the protobuf binary format. The exported `Wire*` types below keep
 // the field names of the .proto files, which the generated messages have too.
 
+import { assertBatchLimits, assertCheckNames } from '../core/checkLimits.js';
+import { assertSecureUrl } from '../core/url.js';
 import { readFileSync } from 'node:fs';
 import { createSecureContext, type SecureContextOptions } from 'node:tls';
 import * as grpc from '@grpc/grpc-js';
+import { assertFiniteOption } from '../core/guardPolicy.js';
 import type { AccessDecision, ClientIdentity } from '../core/index.js';
-import { AuthError, resolveClientIdentity, Sensitive } from '../core/index.js';
+import { AuthError, NetworkError, resolveClientIdentity, Sensitive } from '../core/index.js';
 import type { CnfClaim } from '../node/jwks.js';
 import type { NodeSession } from '../node/session.js';
 import { nodeTlsOptionsOf } from '../rest/session.js';
@@ -96,6 +99,7 @@ export interface WireGetUserInfoResponse {
   // carried the gating scope ("email" / "profile" respectively).
   email?: string;
   preferred_username?: string;
+  email_verified?: boolean;
 }
 
 type UnaryCallback<T> = (error: grpc.ServiceError | null, response?: T) => void;
@@ -198,6 +202,11 @@ export interface UserInfo {
   orgId: string;
   /** User email — present only with the `email` scope. */
   email?: string;
+  /**
+   * Whether {@link email} is verified (contract 1.77). Where it is `false` or absent the address
+   * may be no more than what the account's holder entered: do not recognise a person by it.
+   */
+  emailVerified?: boolean;
   /** Preferred username — present only with the `profile` scope. */
   preferredUsername?: string;
 }
@@ -211,6 +220,10 @@ function fromWireUserInfo(resp: WireGetUserInfoResponse): UserInfo {
     // than becoming an empty string.
     email: resp.email ? resp.email : undefined,
     preferredUsername: resp.preferred_username ? resp.preferred_username : undefined,
+    // Absent and `false` stay apart.
+    ...(resp.email_verified === undefined || resp.email_verified === null
+      ? {}
+      : { emailVerified: resp.email_verified }),
   };
 }
 
@@ -314,8 +327,9 @@ function fromWireCnf(wire: WireCnfClaim | undefined): CnfClaim | undefined {
  * `valid: true` means the signature, expiry and tenant check out — it does
  * **not** mean the token is usable by whoever presented it (§10.3 rule 2).
  * When {@link cnf} is present, verify possession against **this caller's
- * own** connection before treating the token as usable — e.g.
- * `verifyTokenBinding({ cnf: result.cnf }, presentedProofs)` from
+ * own** connection before treating the token as usable — and only for a
+ * valid one, e.g.
+ * `if (result.valid) verifyTokenBinding({ cnf: result.cnf }, presentedProofs)` from
  * `node/jwks.ts` (or `middleware/index.ts`'s re-export of it), the same
  * function the REST §10 guard applies. `token_type` alone does not tell you
  * whether a token is bound (§10.3 rule 4 / §1.1.1 rule 5): a
@@ -438,12 +452,8 @@ function promisifyUnary<TReq, TResp>(
  * strict by default; `customCa` is the ONLY certificate escape hatch, never
  * an insecure/skip-verification surface).
  *
- * A plaintext target (`http://`/`grpc://`) is REFUSED by default (X-2): it
- * would silently drop the channel to `createInsecure()`, sending bearer tokens
- * and tenant metadata in cleartext. Callers who genuinely need a local dev
- * plaintext channel must opt in explicitly with `allowInsecure: true`, which
- * emits a `console.warn`. As a convenience the opt-in is required for ANY host
- * (including loopback) — there is no silent path to an insecure channel.
+ * A plaintext target (`http://`/`grpc://`) is accepted for a loopback host only and refused for any
+ * other, whatever the options say (CONTRACT.md §6, contract 1.77).
  *
  * When a §6.1 mTLS client identity is configured it is applied to the secure
  * channel's context (see {@link grpcSecureContextOptions}) — the SAME strict
@@ -452,36 +462,25 @@ function promisifyUnary<TReq, TResp>(
  */
 function buildCredentials(
   baseUrl: string,
-  customCa: string | undefined,
-  allowInsecure: boolean,
   identity: ClientIdentity | undefined,
   preferStrongestKex?: boolean,
   addedCa?: string,
 ): grpc.ChannelCredentials {
-  const isSecure = baseUrl.startsWith('https://') || baseUrl.startsWith('grpcs://');
-  if (!isSecure) {
-    if (!allowInsecure) {
-      throw new Error(
-        `AXIAM gRPC refuses to open an insecure (plaintext) channel to "${baseUrl}": ` +
-          'bearer tokens and tenant metadata would be sent in cleartext. Use an ' +
-          'https:// or grpcs:// target, or pass { allowInsecure: true } to opt in ' +
-          'explicitly for a trusted local/dev channel (CONTRACT.md §6).',
-      );
-    }
-    // Explicit opt-in only — never reached without allowInsecure.
+  const url = assertSecureUrl('baseUrl', baseUrl, 'grpc');
+  // Plaintext: a loopback host, which `assertSecureUrl` has just established (§6).
+  if (url.protocol === 'http:' || url.protocol === 'grpc:') {
     // eslint-disable-next-line no-console
     console.warn(
-      `AXIAM gRPC: opening an INSECURE (plaintext) channel to "${baseUrl}" because ` +
-        'allowInsecure was set. Bearer tokens and tenant metadata are transmitted in ' +
-        'cleartext — never use this outside a trusted local/dev environment.',
+      `AXIAM gRPC: opening an INSECURE (plaintext) channel to "${baseUrl}". Bearer tokens and ` +
+        'tenant metadata are transmitted in cleartext.',
     );
     return grpc.ChannelCredentials.createInsecure();
   }
   // §6.2: grpc-js's `createSsl` takes no group list, so the SDK builds the
   // secure context itself — with exactly the inputs `createSsl` would use —
   // and adds the hybrid-first groups. The context is this channel's own.
-  const secureContext = createSecureContext(grpcSecureContextOptions(customCa, identity, preferStrongestKex));
-  // An inherited customCa is an added trust anchor (§6), as on the client's REST transport, so a gRPC
+  const secureContext = createSecureContext(grpcSecureContextOptions(undefined, identity, preferStrongestKex));
+  // A customCa is an added trust anchor (§6), as on the client's REST transport, so a gRPC
   // endpoint with a publicly issued certificate still verifies.
   if (addedCa !== undefined) {
     // `addCACert` is not in the public typings; it is what `ca` itself calls after clearing the store.
@@ -497,9 +496,23 @@ function buildCredentials(
 interface GrpcClientOptions {
   baseUrl: string;
   customCa?: string;
+  /** @deprecated No effect: a plaintext target is accepted on loopback only (§6). */
   allowInsecure?: boolean;
   clientCert?: string;
   clientKey?: string;
+  callTimeoutMs?: number;
+}
+
+/**
+ * The interceptors of a client: authentication, and the deadline of each call — `callTimeoutMs`, or
+ * the session's REST request timeout. `0` sets none.
+ */
+function callInterceptors(session: NodeSession, options: GrpcClientOptions): grpc.Interceptor[] {
+  assertFiniteOption('gRPC client', 'callTimeoutMs', options.callTimeoutMs);
+  const timeoutMs = options.callTimeoutMs ?? session.axios.defaults.timeout ?? 0;
+  const deadline: grpc.Interceptor = (callOptions, nextCall) =>
+    new grpc.InterceptingCall(nextCall({ ...callOptions, deadline: Date.now() + timeoutMs }));
+  return timeoutMs > 0 ? [deadline, authInterceptor(session)] : [authInterceptor(session)];
 }
 
 /**
@@ -517,11 +530,9 @@ function sessionCredentials(session: NodeSession, options: GrpcClientOptions): g
       : undefined;
   return buildCredentials(
     options.baseUrl,
-    options.customCa,
-    options.allowInsecure ?? false,
     identity,
     inherited?.preferStrongestKex,
-    options.customCa === undefined ? inherited?.ca : undefined,
+    options.customCa ?? inherited?.ca,
   );
 }
 
@@ -634,23 +645,27 @@ export class AuthzGrpcClient {
     session: NodeSession,
     options: {
       baseUrl: string;
-      /** PEM trust anchor (§6). When omitted, the session's `customCa` is added to the default roots. */
+      /** PEM trust anchor, added to the default roots (§6). When omitted, the session's `customCa` is. */
       customCa?: string;
+      /** @deprecated No effect: a plaintext target is accepted on loopback only (§6). */
       allowInsecure?: boolean;
       /** PEM client-certificate chain for mutual TLS (§6.1); pair with `clientKey`. Default: the session's identity. */
       clientCert?: string;
       /** PEM private key for mutual TLS (§6.1); pair with `clientCert`. Secret (§7). */
       clientKey?: string;
+      /** Deadline of each call, ms. Default: the session's `requestTimeoutMs` (30 s). `0` sets none. */
+      callTimeoutMs?: number;
     },
     clientFactory: AuthorizationServiceClientFactory = buildAuthorizationServiceClient,
   ) {
     this.#session = session;
     const credentials = sessionCredentials(session, options);
-    this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
+    this.#inner = clientFactory(options.baseUrl, credentials, callInterceptors(session, options));
   }
 
   /** `CheckAccess` over gRPC (SC#2 Node half). UNAUTHENTICATED triggers exactly one shared-guard refresh + one retry (§9.3). */
   async checkAccess(request: CheckAccessRequest): Promise<AccessDecision> {
+    assertCheckNames('checkAccess', request);
     const wireRequest = toWireRequest(request);
     const response = await callWithRefresh(this.#session, () =>
       promisifyUnary(this.#inner.checkAccess.bind(this.#inner), wireRequest),
@@ -658,12 +673,22 @@ export class AuthzGrpcClient {
     return fromWireResponse(response);
   }
 
-  /** `BatchCheckAccess` over gRPC — results preserve input order (§1). */
+  /**
+   * `BatchCheckAccess` over gRPC — results preserve input order (§1). At most 100 checks: a longer
+   * list is refused before any request (§11.2 rule 15).
+   */
   async batchCheck(requests: CheckAccessRequest[]): Promise<AccessDecision[]> {
+    assertBatchLimits(requests);
     const wireRequest: WireBatchCheckAccessRequest = { requests: requests.map(toWireRequest) };
     const response = await callWithRefresh(this.#session, () =>
       promisifyUnary(this.#inner.batchCheckAccess.bind(this.#inner), wireRequest),
     );
+    // A shorter or longer answer cannot be matched to the checks (§1).
+    if (response.results.length !== requests.length) {
+      throw new NetworkError(
+        `batchCheck: ${requests.length} checks got ${response.results.length} results`,
+      );
+    }
     return response.results.map(fromWireResponse);
   }
 
@@ -693,19 +718,22 @@ export class UserInfoGrpcClient {
     session: NodeSession,
     options: {
       baseUrl: string;
-      /** PEM trust anchor (§6). When omitted, the session's `customCa` is added to the default roots. */
+      /** PEM trust anchor, added to the default roots (§6). When omitted, the session's `customCa` is. */
       customCa?: string;
+      /** @deprecated No effect: a plaintext target is accepted on loopback only (§6). */
       allowInsecure?: boolean;
       /** PEM client-certificate chain for mutual TLS (§6.1); pair with `clientKey`. Default: the session's identity. */
       clientCert?: string;
       /** PEM private key for mutual TLS (§6.1); pair with `clientCert`. Secret (§7). */
       clientKey?: string;
+      /** Deadline of each call, ms. Default: the session's `requestTimeoutMs` (30 s). `0` sets none. */
+      callTimeoutMs?: number;
     },
     clientFactory: UserInfoServiceClientFactory = buildUserInfoServiceClient,
   ) {
     this.#session = session;
     const credentials = sessionCredentials(session, options);
-    this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
+    this.#inner = clientFactory(options.baseUrl, credentials, callInterceptors(session, options));
   }
 
   /**
@@ -756,19 +784,22 @@ export class TokenGrpcClient {
     session: NodeSession,
     options: {
       baseUrl: string;
-      /** PEM trust anchor (§6). When omitted, the session's `customCa` is added to the default roots. */
+      /** PEM trust anchor, added to the default roots (§6). When omitted, the session's `customCa` is. */
       customCa?: string;
+      /** @deprecated No effect: a plaintext target is accepted on loopback only (§6). */
       allowInsecure?: boolean;
       /** PEM client-certificate chain for mutual TLS (§6.1); pair with `clientKey`. Default: the session's identity. */
       clientCert?: string;
       /** PEM private key for mutual TLS (§6.1); pair with `clientCert`. Secret (§7). */
       clientKey?: string;
+      /** Deadline of each call, ms. Default: the session's `requestTimeoutMs` (30 s). `0` sets none. */
+      callTimeoutMs?: number;
     },
     clientFactory: TokenServiceClientFactory = buildTokenServiceClient,
   ) {
     this.#session = session;
     const credentials = sessionCredentials(session, options);
-    this.#inner = clientFactory(options.baseUrl, credentials, [authInterceptor(session)]);
+    this.#inner = clientFactory(options.baseUrl, credentials, callInterceptors(session, options));
   }
 
   /**

@@ -34,7 +34,7 @@ import {
   buildReactorReply,
   reactorQueueName,
   signReactorReply,
-  verifyEvent,
+  verifyEventBytes,
   type ReactorEvent,
 } from './protocol.js';
 import { assertSigningKey, assertSkew } from '../guards.js';
@@ -42,6 +42,10 @@ import { REACTOR_EVENTS, eventSpec, type ReactorMode } from './registry.js';
 
 /** Telemetry operation name for one reactor dispatch (§19.1). */
 const TELEMETRY_OPERATION = 'reactorDispatch';
+
+/** The first and the longest wait before a lost broker connection is opened again. */
+const RECONNECT_FIRST_MS = 1_000;
+const RECONNECT_MAX_MS = 30_000;
 
 // ---------------------------------------------------------------------------
 // The handler's answer
@@ -188,6 +192,9 @@ export interface ReactorDispatchContext {
 /**
  * Verify one delivery, dispatch it to `handler`, and publish the answer.
  *
+ * **Every delivery is settled, whatever it holds** (§22.3, contract 1.77): a refusal or an error at
+ * any step is a nack without requeue, and nothing is thrown to the caller.
+ *
  * Every path that cannot produce a **usable** reply publishes nothing at all,
  * which is what hands the decision to the registration's `failure_policy`
  * (§22.8) rather than to this library.
@@ -202,32 +209,33 @@ export async function dispatchReactorDelivery(
   ctx: ReactorDispatchContext,
   handler: ReactorHandler,
 ): Promise<void> {
-  let body: Record<string, unknown>;
   try {
-    body = JSON.parse(msg.content.toString('utf8')) as Record<string, unknown>;
-  } catch {
-    reject(channel, msg, ctx, 'malformed', 'reactor delivery body failed JSON parse');
-    return;
+    await handleDelivery(channel, msg, ctx, handler);
+  } catch (err) {
+    try {
+      ctx.logger?.warn('axiam_sdk.reactor', 'a delivery failed; nacking without requeue', {
+        error: err instanceof Error ? err.name : 'unknown',
+      });
+      channel.nack(msg, false, false);
+    } catch {
+      // The channel is gone: the broker redelivers what was not settled.
+    }
   }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    reject(channel, msg, ctx, 'malformed', 'reactor delivery body is not a JSON object');
-    return;
-  }
+}
 
-  // §22.3, in order: key_version, MAC, freshness. Only then is anything in the
-  // payload looked at.
-  const verified = verifyEvent(body, ctx.signingKey, Date.now(), ctx.skewMs);
+async function handleDelivery(
+  channel: ReactorChannel,
+  msg: ConsumeMessage,
+  ctx: ReactorDispatchContext,
+  handler: ReactorHandler,
+): Promise<void> {
+  // §22.3: limits, then the MAC over the received bytes, then one decoding.
+  const verified = verifyEventBytes(msg.content, ctx.signingKey, Date.now(), ctx.skewMs);
   if (!verified.ok) {
     reject(channel, msg, ctx, verified.rejection, 'reactor event failed §8 v2 verification');
     return;
   }
   const event = verified.event;
-
-  // The fourth §22.3 check: the nonce seen-set.
-  if (ctx.nonceStore.checkAndRecord(event.nonce, ctx.skewMs * 2 + 1000)) {
-    reject(channel, msg, ctx, 'replayed_nonce', 'reactor event nonce was already seen');
-    return;
-  }
 
   // A queue is per-tenant and the subkey is per-tenant, so this can only fire on
   // a misconfiguration — but a reactor answering for a tenant it was not
@@ -240,6 +248,12 @@ export async function dispatchReactorDelivery(
       'malformed',
       'reactor event names a different tenant than this reactor is configured for',
     );
+    return;
+  }
+
+  // The last §22.3 check: the nonce seen-set.
+  if (ctx.nonceStore.checkAndRecord(event.nonce, ctx.skewMs * 2 + 1000)) {
+    reject(channel, msg, ctx, 'replayed_nonce', 'reactor event nonce was already seen');
     return;
   }
 
@@ -517,7 +531,8 @@ export interface ReactorConfig {
    * Deterministic shutdown (§18). Aborting it cancels the consumer, waits for
    * every in-flight dispatch to finish — handler, signature and publish — and
    * only then closes the channel and connection. Shutdown drains rather than
-   * truncates.
+   * truncates. Without a signal, {@link reactorServe} does not return once it
+   * has connected.
    */
   readonly signal?: AbortSignal;
 }
@@ -530,8 +545,10 @@ export interface ReactorConfig {
  * and nonce have all passed. It returns one of {@link ReactorDecision}'s three
  * answers, or {@link abstain} to publish nothing.
  *
- * Resolves when `signal` aborts (after the drain) or when the broker closes the
- * connection.
+ * A lost connection or channel is opened again, waiting 1 s and then up to 30 s
+ * (§22.10, contract 1.77). Resolves when `signal` aborts, after the drain; without
+ * a signal it runs for the life of the process. Rejects when the first connection
+ * fails.
  *
  * @example
  * ```ts
@@ -592,64 +609,118 @@ export async function reactorServe(config: ReactorConfig, handler: ReactorHandle
     config.tls,
     'reactorServe() amqpUrl',
   );
-  const connection = await amqp.connect(config.amqpUrl, socketOptions);
-  const channel: Channel = await connection.createChannel();
-
   // NOTE: there is no assertQueue / assertExchange / bindQueue here, and there
   // must never be one. §22.1: the server declares the exchange, the queue and
   // the bindings; actors consume.
-  const inFlight = new Set<Promise<void>>();
-  let stopped = false;
+  const aborted = new Promise<void>((resolve) => {
+    const signal = config.signal;
+    if (signal?.aborted) resolve();
+    else signal?.addEventListener('abort', () => resolve(), { once: true });
+  });
 
-  const { consumerTag } = await channel.consume(queue, (msg) => {
-    if (!msg) return;
-    // A delivery that arrives after the signal is nacked back rather than
-    // half-processed: §18's drain covers what is already in flight, not what
-    // the broker pushed afterwards.
-    if (stopped) {
-      channel.nack(msg, false, true);
-      return;
-    }
-    const work = dispatchReactorDelivery(channel, msg, ctx, handler).finally(() => {
-      inFlight.delete(work);
+  /** Connect and consume. `lost` settles when the connection or the channel is gone. */
+  const open = async (): Promise<{ lost: Promise<void>; close: () => Promise<void> }> => {
+    const connection = await amqp.connect(config.amqpUrl, socketOptions);
+    let markLost: () => void = () => {};
+    const lost = new Promise<void>((resolve) => {
+      markLost = resolve;
     });
-    inFlight.add(work);
-  });
+    // An `error` event without a listener ends the process (§22.10 rule 5). The error is not
+    // logged: it can repeat the broker URL, which holds the password.
+    const watch = (
+      source: { on(event: string, listener: () => void): unknown },
+      what: string,
+    ): void => {
+      source.on('error', () => {
+        ctx.logger?.warn('axiam_sdk.reactor', `the AMQP ${what} failed`);
+        markLost();
+      });
+      source.on('close', () => markLost());
+    };
+    watch(connection, 'connection');
 
-  const closed = new Promise<void>((resolve) => {
-    connection.on('close', () => resolve());
-  });
-
-  const aborted = config.signal
-    ? new Promise<void>((resolve) => {
-        const signal = config.signal as AbortSignal;
-        if (signal.aborted) {
-          resolve();
+    const inFlight = new Set<Promise<void>>();
+    let stopped = false;
+    let channel: Channel;
+    let consumerTag: string;
+    try {
+      channel = await connection.createChannel();
+      watch(channel, 'channel');
+      ({ consumerTag } = await channel.consume(queue, (msg) => {
+        if (!msg) return;
+        // A delivery that arrives after the signal is nacked back rather than
+        // half-processed: §18's drain covers what is already in flight, not what
+        // the broker pushed afterwards.
+        if (stopped) {
+          channel.nack(msg, false, true);
           return;
         }
-        signal.addEventListener('abort', () => resolve(), { once: true });
-      })
-    : new Promise<void>(() => {
-        /* never resolves; only the connection closing ends the run */
-      });
+        const work: Promise<void> = dispatchReactorDelivery(channel, msg, ctx, handler).finally(() => {
+          inFlight.delete(work);
+        });
+        inFlight.add(work);
+      }));
+    } catch (err) {
+      await connection.close().catch(() => undefined);
+      throw err;
+    }
 
-  await Promise.race([closed, aborted]);
-  stopped = true;
+    return {
+      lost,
+      // Drain (§18): stop taking new deliveries, then let every dispatch already
+      // running finish — handler, signature, publish — before tearing down.
+      close: async () => {
+        stopped = true;
+        try {
+          await channel.cancel(consumerTag);
+        } catch {
+          // The channel may already be gone; the drain below is what matters.
+        }
+        await Promise.allSettled([...inFlight]);
+        try {
+          await channel.close();
+        } catch {
+          // Closing what is already closed is the state the caller asked for.
+        }
+        try {
+          await connection.close();
+        } catch {
+          // The same.
+        }
+      },
+    };
+  };
 
-  // Drain (§18): stop taking new deliveries, then let every dispatch already
-  // running finish — handler, signature, publish — before tearing down.
-  try {
-    await channel.cancel(consumerTag);
-  } catch {
-    // The channel may already be gone if the connection closed on us; the
-    // drain below is what matters.
+  // The first connection fails loudly; a lost one is opened again until the signal aborts.
+  let run = await open();
+  for (;;) {
+    await Promise.race([run.lost, aborted]);
+    await run.close();
+    let delay = RECONNECT_FIRST_MS;
+    for (;;) {
+      if (config.signal?.aborted) return;
+      await waitOrAbort(delay, config.signal);
+      if (config.signal?.aborted) return;
+      try {
+        run = await open();
+        break;
+      } catch {
+        ctx.logger?.warn('axiam_sdk.reactor', 'could not reconnect to the broker; trying again');
+        delay = Math.min(delay * 2, RECONNECT_MAX_MS);
+      }
+    }
   }
-  await Promise.allSettled([...inFlight]);
-  try {
-    await channel.close();
-    await connection.close();
-  } catch {
-    // Idempotent teardown: closing an already-closed channel or connection is
-    // the state the caller asked for, not an error to surface.
-  }
+}
+
+/** Resolve after `ms`, or as soon as `signal` aborts. */
+function waitOrAbort(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
 }

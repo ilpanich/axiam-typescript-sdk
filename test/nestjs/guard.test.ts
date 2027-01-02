@@ -18,7 +18,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { AxiamClient } from '../../src/rest/client.js';
 import { createVerifier } from '../../src/node/jwks.js';
 import { AxiamGuard } from '../../src/nestjs/guard.js';
-import { RequireAccess, RequireAuth, RequireRole } from '../../src/nestjs/decorators.js';
+import { RequireAccess, RequireAuth, RequireRole, RequireScope } from '../../src/nestjs/decorators.js';
 import type { AuthzVerifiableSession } from '../../src/middleware/authzCore.js';
 
 const BASE_URL = 'https://axiam-nestjs-guard.test';
@@ -46,13 +46,13 @@ function applyMethodDecorator(decorator: MethodDecorator, methodName: keyof Test
 }
 
 applyMethodDecorator(RequireAuth(), 'authOnly');
-applyMethodDecorator(RequireAccess('read', 'doc-1'), 'accessLiteral');
+applyMethodDecorator(RequireAccess('read', '11111111-1111-4111-8111-111111111111'), 'accessLiteral');
 applyMethodDecorator(RequireAccess('read', { param: 'id' }), 'accessParam');
 applyMethodDecorator(
   RequireAccess('read', (req: unknown) => (req as { body?: { docId?: string } }).body?.docId ?? ''),
   'accessResolver',
 );
-applyMethodDecorator(RequireAccess('read', 'doc-1', { scope: 'field-x' }), 'accessScoped');
+applyMethodDecorator(RequireAccess('read', '11111111-1111-4111-8111-111111111111', { scope: 'field-x' }), 'accessScoped');
 applyMethodDecorator(RequireRole('admin', 'superuser'), 'roleRoute');
 
 function contextFor(handlerName: keyof TestController, request: unknown): ExecutionContext {
@@ -164,7 +164,7 @@ describe('AxiamGuard', () => {
     it('allow: returns true and sends subjectId = axiamUser.userId on the wire (literal resource)', async () => {
       mockCheck((body) => {
         expect(body.subject_id).toBe('user-1');
-        expect(body.resource_id).toBe('doc-1');
+        expect(body.resource_id).toBe('11111111-1111-4111-8111-111111111111');
         expect(body.action).toBe('read');
         return { status: 200, body: { allowed: true } };
       });
@@ -176,24 +176,24 @@ describe('AxiamGuard', () => {
 
     it('resolves the resource id from { param: name }', async () => {
       mockCheck((body) => {
-        expect(body.resource_id).toBe('param-42');
+        expect(body.resource_id).toBe('22222222-2222-4222-8222-222222222222');
         return { status: 200, body: { allowed: true } };
       });
       const guard = new AxiamGuard(new Reflector(), sessionWith(client()));
       const allowed = await guard.canActivate(
-        contextFor('accessParam', { axiamUser: AXIAM_USER, params: { id: 'param-42' } }),
+        contextFor('accessParam', { axiamUser: AXIAM_USER, params: { id: '22222222-2222-4222-8222-222222222222' } }),
       );
       expect(allowed).toBe(true);
     });
 
     it('resolves the resource id from a (request) => string resolver', async () => {
       mockCheck((body) => {
-        expect(body.resource_id).toBe('resolved-42');
+        expect(body.resource_id).toBe('33333333-3333-4333-8333-333333333333');
         return { status: 200, body: { allowed: true } };
       });
       const guard = new AxiamGuard(new Reflector(), sessionWith(client()));
       const allowed = await guard.canActivate(
-        contextFor('accessResolver', { axiamUser: AXIAM_USER, body: { docId: 'resolved-42' } }),
+        contextFor('accessResolver', { axiamUser: AXIAM_USER, body: { docId: '33333333-3333-4333-8333-333333333333' } }),
       );
       expect(allowed).toBe(true);
     });
@@ -217,6 +217,15 @@ describe('AxiamGuard', () => {
         response: { error: 'authorization_denied', message: 'access denied' },
         status: 403,
       });
+    });
+
+    it('a resource id that is not a UUID -> 400, and nothing is asked', async () => {
+      const checkAccess = vi.fn();
+      const guard = new AxiamGuard(new Reflector(), sessionWith({ checkAccess } as never));
+      await expect(
+        guard.canActivate(contextFor('accessParam', { axiamUser: AXIAM_USER, params: { id: 'doc-1' } })),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(checkAccess).not.toHaveBeenCalled();
     });
 
     it('unresolvable resource (missing route param) -> rejects with a 400-shaped exception, never a silent allow', async () => {
@@ -253,7 +262,7 @@ describe('AxiamGuard', () => {
     it('invokes the optional debug logger on deny with action/resourceId, never the token', async () => {
       mockCheck(() => ({ status: 200, body: { allowed: false, reason: 'nope' } }));
       const logger = { debug: vi.fn() };
-      applyMethodDecorator(RequireAccess('delete', 'doc-1', { logger }), 'accessLogged');
+      applyMethodDecorator(RequireAccess('delete', '11111111-1111-4111-8111-111111111111', { logger }), 'accessLogged');
       const guard = new AxiamGuard(new Reflector(), sessionWith(client()));
 
       await expect(guard.canActivate(contextFor('accessLogged', { axiamUser: AXIAM_USER }))).rejects.toBeDefined();
@@ -261,8 +270,63 @@ describe('AxiamGuard', () => {
       expect(logger.debug).toHaveBeenCalledWith(
         'axiam_sdk.authz',
         'access denied',
-        expect.objectContaining({ action: 'delete', resourceId: 'doc-1', reason: 'nope' }),
+        expect.objectContaining({ action: 'delete', resourceId: '11111111-1111-4111-8111-111111111111', reason: 'nope' }),
       );
     });
+  });
+});
+
+describe('AxiamGuard on a method that overrides a guarded one (§11.2 rule 14)', () => {
+  const READER = { userId: 'user-1', tenantId: 'tenant-1', roles: ['reader'], scopes: [] };
+  const ADMIN = { ...READER, roles: ['admin'] };
+  const decorate = (type: { prototype: object }, decorator: MethodDecorator): void => {
+    decorator(type.prototype, 'get', Object.getOwnPropertyDescriptor(type.prototype, 'get')!);
+  };
+  const call = (type: { prototype: { get(): void } }, axiamUser?: unknown): Promise<boolean> =>
+    new AxiamGuard(new Reflector(), sessionWith({ checkAccess: () => Promise.resolve({ allowed: false }) } as never)).canActivate({
+      getHandler: () => type.prototype.get,
+      getClass: () => type,
+      switchToHttp: () => ({ getRequest: () => ({ axiamUser }) }),
+    } as unknown as ExecutionContext);
+
+  it.each([
+    ['RequireAuth', RequireAuth(), undefined, 401],
+    ['RequireRole', RequireRole('admin'), READER, 403],
+    ['RequireScope', RequireScope('admin'), READER, 403],
+    ['RequireAccess', RequireAccess('read', '11111111-1111-4111-8111-111111111111'), READER, 403],
+  ])('%s is inherited at any depth', async (_name, decorator, user, status) => {
+    class Base {
+      get(): void {}
+    }
+    class Middle extends Base {}
+    class Child extends Middle {
+      override get(): void {}
+    }
+    class GrandChild extends Child {
+      override get(): void {}
+    }
+    decorate(Base, decorator as MethodDecorator);
+    for (const type of [Base, Middle, Child, GrandChild]) {
+      await expect(call(type, user)).rejects.toMatchObject({ status });
+    }
+  });
+
+  it('the nearest declaration of a decorator decides, and another method lends nothing', async () => {
+    class Base {
+      get(): void {}
+      list(): void {}
+    }
+    class Child extends Base {
+      override get(): void {}
+    }
+    class Other extends Base {
+      override get(): void {}
+    }
+    decorate(Base, RequireRole('reader'));
+    decorate(Child, RequireRole('admin'));
+    RequireRole('nobody')(Base.prototype, 'list', Object.getOwnPropertyDescriptor(Base.prototype, 'list')!);
+    await expect(call(Child, READER)).rejects.toMatchObject({ status: 403 });
+    await expect(call(Child, ADMIN)).resolves.toBe(true);
+    await expect(call(Other, READER)).resolves.toBe(true);
   });
 });

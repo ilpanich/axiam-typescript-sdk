@@ -15,7 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `groups` namespace handle.
@@ -56,7 +56,8 @@ export class GroupsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Group[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new GroupsApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**
@@ -82,7 +83,7 @@ export class GroupsApi {
       operation: 'groups.get',
       method: 'GET',
       pathTemplate: '/api/v1/groups/{group_id}',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.get')}`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.get')}`,
     });
     return wire;
   }
@@ -98,7 +99,7 @@ export class GroupsApi {
       operation: 'groups.update',
       method: 'PUT',
       pathTemplate: '/api/v1/groups/{group_id}',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.update')}`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.update')}`,
       body: body,
     });
     return wire;
@@ -115,7 +116,7 @@ export class GroupsApi {
       operation: 'groups.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/groups/{group_id}',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.delete')}`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.delete')}`,
     });
   }
 
@@ -125,7 +126,7 @@ export class GroupsApi {
       operation: 'groups.list_members',
       method: 'GET',
       pathTemplate: '/api/v1/groups/{group_id}/members',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.list_members')}/members`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.list_members')}/members`,
       query: { ...pageQuery(page) },
     });
     return wire;
@@ -139,7 +140,8 @@ export class GroupsApi {
    * rather than an unbounded loop.
    */
   listMembersAll(groupId: string, start: PageRequest = {}): Promise<models.UserResponse[]> {
-    return collectPages(start, (p) => this.listMembers(groupId, p), this.#client.session);
+    const walk = new GroupsApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listMembers(groupId, p));
   }
 
   /**
@@ -153,7 +155,7 @@ export class GroupsApi {
       operation: 'groups.add_member',
       method: 'POST',
       pathTemplate: '/api/v1/groups/{group_id}/members',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.add_member')}/members`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.add_member')}/members`,
       body: body,
     });
   }
@@ -169,7 +171,7 @@ export class GroupsApi {
       operation: 'groups.remove_member',
       method: 'DELETE',
       pathTemplate: '/api/v1/groups/{group_id}/members/{user_id}',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.remove_member')}/members/${pathSegment(userId, 'user_id', 'groups.remove_member')}`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.remove_member')}/members/${uuidSegment(userId, 'user_id', 'groups.remove_member')}`,
     });
   }
 
@@ -179,7 +181,7 @@ export class GroupsApi {
       operation: 'groups.list_roles',
       method: 'GET',
       pathTemplate: '/api/v1/groups/{group_id}/roles',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.list_roles')}/roles`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.list_roles')}/roles`,
     });
     return wire;
   }
@@ -190,7 +192,7 @@ export class GroupsApi {
       operation: 'groups.list_service_accounts',
       method: 'GET',
       pathTemplate: '/api/v1/groups/{group_id}/service-accounts',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.list_service_accounts')}/service-accounts`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.list_service_accounts')}/service-accounts`,
       query: { ...pageQuery(page) },
     });
     return wire;
@@ -205,7 +207,8 @@ export class GroupsApi {
    * rather than an unbounded loop.
    */
   listServiceAccountsAll(groupId: string, start: PageRequest = {}): Promise<models.ServiceAccountResponse[]> {
-    return collectPages(start, (p) => this.listServiceAccounts(groupId, p), this.#client.session);
+    const walk = new GroupsApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listServiceAccounts(groupId, p));
   }
 
   /**
@@ -219,7 +222,7 @@ export class GroupsApi {
       operation: 'groups.add_service_account',
       method: 'POST',
       pathTemplate: '/api/v1/groups/{group_id}/service-accounts',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.add_service_account')}/service-accounts`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.add_service_account')}/service-accounts`,
       body: body,
     });
   }
@@ -235,7 +238,7 @@ export class GroupsApi {
       operation: 'groups.remove_service_account',
       method: 'DELETE',
       pathTemplate: '/api/v1/groups/{group_id}/service-accounts/{service_account_id}',
-      path: `/api/v1/groups/${pathSegment(groupId, 'group_id', 'groups.remove_service_account')}/service-accounts/${pathSegment(serviceAccountId, 'service_account_id', 'groups.remove_service_account')}`,
+      path: `/api/v1/groups/${uuidSegment(groupId, 'group_id', 'groups.remove_service_account')}/service-accounts/${uuidSegment(serviceAccountId, 'service_account_id', 'groups.remove_service_account')}`,
     });
   }
 

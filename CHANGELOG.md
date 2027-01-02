@@ -7,6 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A management call that takes its tenant id from the session goes out only under that session's
+  credentials, and throws `AuthError` locally if the session changed in between, or in a browser
+  while a sign-in is on the wire (contract §27.4 rule 3, R-29). `opaqueEnrollmentForSelf()` does
+  the same with the principal's tenant, which every kind of sign-in now records as its session starts.
+- The requests of one page walk (`…All()`) and of one manifest `plan()` or `apply()` are held to
+  their session until the credentials are attached; a sign-in while a request was being prepared
+  could send it as the new account (contract §9 rule 10, N-122).
+- A sign-in that `logout()`, `close()` or a later sign-in overtakes sends nothing more: not the
+  second request of `loginOpaque()` nor the password of its fallback, no token request of a grant
+  adopted as the client's credential, and, in a browser, no login that was waiting for a refresh. A
+  `deviceLogin()` overtaken during discovery starts no grant. The OIDC, SSO and UMA calls of a closed
+  client now throw `NetworkError` and send nothing; before, an SSO completion signed it in again
+  (contract 1.77, §9 rule 9, §18.1 rule 4).
+- `RevocationFeed` fetches in the background in one flight: guards that found the set stale waited
+  for a fetch one after the other. Only the first fetch is awaited, for at most 5 s (was 10 s). The
+  held set is dropped after the document's `ttl`, repeated failure is reported, and the options
+  `customCa` and `logger` are new (contract 1.77, §10.4).
+- `ES384` is accepted beside `EdDSA` by the access-token, ID-token, logout-token and SET verifiers,
+  each bound to its key type, and by `verifyDpopProof` for a P-384 proof key (contract 1.77).
+- `verifyDpopProof` refuses a `jti` longer than 256 bytes and keeps its record 5 s past the window.
+  `InMemoryJtiStore` sweeps at intervals instead of on every claim.
+- **Breaking.** `https` only (contract 1.77, §6): the client, gRPC clients, JWKS verifiers, the
+  revocation feed, the SSF receiver and every discovered endpoint refuse a non-loopback `http`
+  (`grpc`) address, one without a host included. `allowInsecure` is deprecated and has no effect;
+  a loopback plaintext gRPC target no longer needs it.
+- A `customCa` given to a gRPC client, and an AMQP `caCert`, are added to the default trust store
+  instead of replacing it.
+- REST `introspect` returns `cnf`, `aud` and `permissions`: a certificate- or key-bound token no
+  longer reads as a bearer token (contract 1.77, §12.1).
+- `batchCheck` (REST and gRPC) refuses an answer whose number of results differs from the checks.
+- gRPC calls have a deadline: the new `callTimeoutMs`, by default the session's request timeout.
+- **Breaking.** An id that is not a UUID is refused without a request, on every management path, on
+  the UMA resource registry and on `federationLinks.delete` (contract 1.77, §27.4 rule 2). `kind`,
+  `clientId`, `methodId` and `token` stay text.
+- `listAll` ends with a `NetworkError` on a page whose `items` is not a list; it did not end before.
+- `SecondFactorRequired` (a sub-class of `AuthzError`), `webauthnStepUpStart`, `SecondFactorProof`,
+  and the optional `stepUpToken` / `factorProof` inputs of the operations that change the caller's
+  own factors and provider links (contract 1.77, §5.2 rule 4, §38.1 rule 20). The `totp_code` and
+  `state_token` of the generated `FactorProof` are `Sensitive`.
+- `403` answers of the self-service and passkey operations carry `error` and `reasonCode`.
+- `callbackConfigId` and `iss` on `ssoComplete`, `ssoCompleteOauth2` and the link completions (§12.1
+  rule 12e); `parseMailedLink` reads a mailed token from the fragment, or the query of an older
+  link (§25.4); `emailVerified` on gRPC `UserInfo` (§1.1).
+- A Protection API call carries the PAT as its only credential: no session cookie or CSRF token,
+  and a `401` starts no refresh (§20.2 rule 1).
+- `batchCheck` (REST and gRPC) refuses more than 100 checks, and every check (AMQP too) an `action`
+  or `scope` over 256 bytes of UTF-8, with `ValidationError` before any request (§11.2 rule 15).
+- **Breaking.** `requireAccess` and `requireAccessHook` (and the other guards that resolve a
+  resource) answer `400` `invalid_request` for a resource id that is not a UUID, without a check
+  (§11 rule 3, §11.2 rule 16). Such an id never passed the server.
+- **Breaking.** The NestJS `AxiamGuard` applies `@RequireAuth`, `@RequireRole`, `@RequireScope` and
+  `@RequireAccess` of a controller method to every method that overrides it, unless the overriding
+  method carries that decorator itself (§11.2 rule 14). Such a route was open before and now refuses.
+- The CSRF check of the Express and Fastify middleware decides from the method on the wire: a method
+  override does not make a request safe (§3 rule 2).
+- `privacy.downloadExport` and `tenants.exportAudit` under Node fail with a `NetworkError` when a
+  compressed answer was cut; they returned the part that arrived.
+- The MCP guard exempts only a well-known resource-metadata path, not whatever path
+  `resourceMetadataUrl` names.
+- **Breaking.** `reactorServe` reconnects when the AMQP connection or channel errors or closes; it
+  used to resolve. It now resolves only when `signal` aborts (contract 1.77, §22.10).
+- Reactor: one unsigned message could end the Node process (a deeply nested body threw outside any
+  guard, and an AMQP `error` event had no listener). Every delivery is now settled, the connection
+  and channel errors are handled, and a body is limited to 1,048,576 bytes and 128 levels before
+  the MAC is computed over the received bytes (§22.2, §22.3, §22.10). New: `verifyEventBytes`,
+  `REACTOR_MAX_BODY_BYTES`, `REACTOR_MAX_DEPTH`. `verifyEvent` and `canonicalEventBytes` are
+  deprecated.
+
+- `SECURITY.md` states how to report a vulnerability and which releases are supported.
+- The management manifest compares a held grant's `effect` and scopes with what the manifest states.
+  Before, a role that already held the permission was reported as converged and nothing was sent.
+  Now `plan` reports an `update` and `apply` revokes and grants again; a refused new grant is a
+  `failed` step with `holdsNeither: true` (contract 1.77, §27.6.1 item 5).
+
 ## [1.9.0] - 2026-12-31
 
 ### Added

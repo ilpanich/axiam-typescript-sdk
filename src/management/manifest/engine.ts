@@ -20,6 +20,7 @@ import {
   inheritOf,
   resourceKeyOf,
   roleKeyOf,
+  type GrantSpec,
   type ManagementManifest,
   type NetworkProfileSpec,
   type NetworkSegmentSpec,
@@ -90,6 +91,18 @@ type Step =
       permission: string;
       effect?: models.PermissionEffect;
       scopes: string[];
+    }
+  | {
+      /**
+       * A held grant whose stated `effect` or scopes differ (§27.6.1 item 5): revoke, then grant.
+       * `scopeKeys` are the manifest's scopes; without them `heldScopeIds` are carried over.
+       */
+      kind: 'regrant-permission';
+      role: string;
+      permission: string;
+      effect: models.PermissionEffect;
+      scopeKeys?: string[];
+      heldScopeIds: string[];
     }
   | { kind: 'create-group'; key: string; name: string; description: string }
   | { kind: 'update-group'; key: string; description: string }
@@ -166,7 +179,8 @@ interface Snapshot {
   groups: models.Group[];
   users: models.UserResponse[];
   serviceAccounts: models.ServiceAccountResponse[];
-  roleGrants: Map<string, string[]>;
+  /** Role id -> the grants it holds, with their effect and scopes. */
+  roleGrants: Map<string, models.ResolvedPermissionGrant[]>;
   /** Role id -> the assignments of each subject id (users). */
   roleUserBindings: RoleBindings;
   /** Role id -> the assignments of each subject id (groups). */
@@ -290,13 +304,13 @@ export class ManifestApi {
         scopes.set(resource.id, await c.scopes.list(resource.id));
       }
     }
-    const roleGrants = new Map<string, string[]>();
+    const roleGrants = new Map<string, models.ResolvedPermissionGrant[]>();
     const roleUserBindings: RoleBindings = new Map();
     const roleGroupBindings: RoleBindings = new Map();
     const roleServiceAccountBindings: RoleBindings = new Map();
     for (const role of roles) {
       if (!(manifest.roles ?? []).some((s) => s.name === role.name)) continue;
-      roleGrants.set(role.id, (await c.roles.listPermissions(role.id)).map((g) => g.permission.id));
+      roleGrants.set(role.id, await c.roles.listPermissions(role.id));
       roleUserBindings.set(role.id, bySubject(await c.roles.listUsers(role.id), (a) => a.user.id));
       roleGroupBindings.set(role.id, bySubject(await c.roles.listGroups(role.id), (a) => a.group.id));
       if (serviceAccounts.length) {
@@ -506,28 +520,45 @@ export class ManifestApi {
       }
     }
 
-    // Role grants. Present-or-absent only: a grant this manifest does not
-    // mention is left alone (§27.6 rule 3), which is why there is no revoke.
+    // Role grants. A grant this manifest does not mention is left alone (§27.6 rule 3), which is
+    // why there is no revoke; a mentioned one is compared field by field (§27.6.1 item 5).
     for (const spec of manifest.roles ?? []) {
       const roleId = resolved.roles.get(spec.key);
       const held = roleId ? snapshot.roleGrants.get(roleId) : undefined;
       for (const grant of spec.grants ?? []) {
         const permissionId = resolved.permissions.get(grant.permission);
-        const present = !!held && !!permissionId && held.includes(permissionId);
+        const current = permissionId
+          ? held?.find((g) => g.permission.id === permissionId)
+          : undefined;
+        const summary = `role ${JSON.stringify(spec.name)} grants ${JSON.stringify(grant.permission)}`;
+        if (!current) {
+          push('create', 'role-grant', spec.key, summary, {
+            kind: 'grant-permission',
+            role: spec.key,
+            permission: grant.permission,
+            effect: grant.effect,
+            scopes: grant.scopes ?? [],
+          });
+          continue;
+        }
+        const drift = grantDrift(grant, current, resolved.scopes);
         push(
-          present ? 'no-change' : 'create',
+          drift.length ? 'update' : 'no-change',
           'role-grant',
           spec.key,
-          `role ${JSON.stringify(spec.name)} grants ${JSON.stringify(grant.permission)}`,
-          present
-            ? { kind: 'noop' }
-            : {
-                kind: 'grant-permission',
+          drift.length ? `${summary} (${drift.join('; ')})` : summary,
+          drift.length
+            ? {
+                kind: 'regrant-permission',
                 role: spec.key,
                 permission: grant.permission,
-                effect: grant.effect,
-                scopes: grant.scopes ?? [],
-              },
+                // An omitted member carries the held value: a deny never turns into an allow, and a
+                // narrowed grant is never widened.
+                effect: grant.effect ?? current.effect,
+                scopeKeys: grant.scopes,
+                heldScopeIds: current.scope_ids,
+              }
+            : { kind: 'noop' },
         );
       }
     }
@@ -1004,6 +1035,8 @@ export class ManifestApi {
             : undefined,
         });
         return;
+      case 'regrant-permission':
+        return this.#regrant(step, resolved);
       case 'create-group': {
         const created = await c.groups.create({ name: step.name, description: step.description });
         resolved.groups.set(step.key, created.id);
@@ -1093,6 +1126,38 @@ export class ManifestApi {
           step.resourceId,
         );
         return { status: 'removed' };
+    }
+  }
+
+  /**
+   * §27.6.1 item 5: there is no update endpoint, so a drifted grant is revoked and granted again,
+   * and the role holds NEITHER between the two calls. A refused revoke leaves the old grant; a
+   * `404` `not_found` on it counts as done.
+   */
+  async #regrant(
+    step: Extract<Step, { kind: 'regrant-permission' }>,
+    resolved: Resolved,
+  ): Promise<StepOutcome> {
+    const roleId = lookup(resolved.roles, step.role, 'role');
+    const permissionId = lookup(resolved.permissions, step.permission, 'permission');
+    const scopeIds = step.scopeKeys?.map((s) => lookup(resolved.scopes, s, 'scope')) ?? step.heldScopeIds;
+    try {
+      await this.#client.roles.revokePermission(roleId, permissionId);
+    } catch (err) {
+      if (!(err instanceof NotFoundError && err.error === 'not_found')) throw err;
+    }
+    try {
+      await this.#client.roles.grantPermission(roleId, {
+        permission_id: permissionId,
+        effect: step.effect,
+        scope_ids: scopeIds.length ? scopeIds : undefined,
+      });
+      return { status: 'updated' };
+    } catch (err) {
+      return {
+        ...failedOutcome(step, err, '; the role now holds neither the old nor the new grant'),
+        holdsNeither: true,
+      };
     }
   }
 
@@ -1225,13 +1290,40 @@ export class ManifestApi {
  * §27.6.2 item 5: a `409` is that action's failure and exposes its
  * `reason_code`, so a caller branches on it rather than on `message`.
  */
-function failedOutcome(step: Step, err: unknown, more = ''): StepOutcome {
+function failedOutcome(
+  step: Step,
+  err: unknown,
+  more = '',
+): Extract<StepOutcome, { status: 'failed' }> {
   const reasonCode = err instanceof ConflictError ? err.reasonCode : undefined;
   return {
     status: 'failed',
     message: `${failureMessage(step, err)}${more}`,
     ...(reasonCode === undefined ? {} : { reasonCode }),
   };
+}
+
+/**
+ * The stated fields of `grant` that differ from the held grant, each with the held and the stated
+ * value. Scopes are compared as sets of ids; a scope that does not exist yet differs.
+ */
+function grantDrift(
+  grant: GrantSpec,
+  held: models.ResolvedPermissionGrant,
+  scopes: Map<string, string>,
+): string[] {
+  const drift: string[] = [];
+  if (grant.effect !== undefined && grant.effect !== held.effect) {
+    drift.push(`effect: held ${held.effect}, stated ${grant.effect}`);
+  }
+  if (grant.scopes !== undefined) {
+    const stated = new Set(grant.scopes.map((key) => scopes.get(key)));
+    const current = new Set(held.scope_ids);
+    if (stated.size !== current.size || [...stated].some((id) => id === undefined || !current.has(id))) {
+      drift.push(`scopes: held ${JSON.stringify(held.scope_ids)}, stated ${JSON.stringify(grant.scopes)}`);
+    }
+  }
+  return drift;
 }
 
 /**

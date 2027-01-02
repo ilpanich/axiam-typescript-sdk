@@ -190,9 +190,13 @@ async function nestRequest(nestjs, session) {
   // One key of the decorator's metadata, read back the way Nest's Reflector does.
   const found = new Map();
   const define = Reflect.defineMetadata;
+  const controller = class {
+    route() {}
+  };
   Reflect.defineMetadata = (key, value) => found.set(key, value);
   try {
-    nestjs.RequireAccess('read', NIL, { logger: reasonLogger })(class {}, 'route', { value() {} });
+    const route = Object.getOwnPropertyDescriptor(controller.prototype, 'route');
+    nestjs.RequireAccess('read', NIL, { logger: reasonLogger })(controller.prototype, 'route', route);
   } finally {
     Reflect.defineMetadata = define;
   }
@@ -200,8 +204,8 @@ async function nestRequest(nestjs, session) {
   const guard = new nestjs.AxiamGuard({ getAllAndOverride: (key) => found.get(key) }, guardSession(session));
   const request = { axiamUser: { userId: NIL, tenantId: TENANT }, params: {} };
   const context = {
-    getHandler: () => undefined,
-    getClass: () => undefined,
+    getHandler: () => controller.prototype.route,
+    getClass: () => controller,
     switchToHttp: () => ({ getRequest: () => request }),
   };
   try {

@@ -10,12 +10,15 @@
  * opportunities to forget one.
  */
 
+import { NetworkError } from '../core/errors.js';
+import { stepUpMembers, type StepUpOptions } from '../rest/secondFactor.js';
 import type { AxiosResponse } from 'axios';
 
 import { AuthError, AxiamError, errorDetailsFromBody, mapHttpStatusToError } from '../core/index.js';
 import type { Sensitive } from '../core/sensitive.js';
 import { noRefreshReplay } from '../rest/interceptors.js';
 import { withRetry } from '../rest/retry.js';
+import type { SessionRequestMarks } from '../rest/session.js';
 import type { AxiamClient } from '../rest/client.js';
 import { ConflictError, NotFoundError, ValidationError, parseFieldErrors } from './errors.js';
 
@@ -55,19 +58,21 @@ export interface ManagementCall {
   raw?: boolean;
   /** Never retried by §16 although it is a `GET` (§27.8: `download_export`). */
   noRetry?: boolean;
+  /** The session an id in {@link path} was taken from, if one was (§27.4 rule 3). @internal */
+  pin?: SessionRequestMarks;
   /** Needs no session (§27.4 rule 1; the registry's `authenticated: false`). */
   anonymous?: boolean;
 }
 
 /**
  * The optional step-up body of `users.delete_mfa_method` / `users.reset_mfa`
- * (§27.16 (d)): exactly `{ "current_password": … }` when a password is given,
- * no body at all otherwise.
+ * (§27.16 (d), §5.2 rule 4): the proofs given and nothing else, no body at all when there is none.
  *
  * @internal — reached through the generated namespace handles.
  */
-export function stepUpBody(currentPassword: Sensitive<string> | undefined): unknown {
-  return currentPassword === undefined ? undefined : { current_password: currentPassword.expose() };
+export function stepUpBody(currentPassword: Sensitive<string> | undefined, more?: StepUpOptions): unknown {
+  const proofs = stepUpMembers(currentPassword, more);
+  return Object.keys(proofs).length > 0 ? proofs : undefined;
 }
 
 /**
@@ -78,7 +83,8 @@ export function stepUpBody(currentPassword: Sensitive<string> | undefined): unkn
 export async function sendManagement<T>(client: AxiamClient, call: ManagementCall): Promise<T> {
   // §18.1 rule 4: use-after-close is an error, never a silent reconnect.
   client.ensureOpen();
-  client.requirePinned();
+  const pin = client.pinnedMarks() ?? call.pin;
+  if (pin) client.session.requireCurrent(pin.axiamEpoch!);
 
   // §27.4 rule 1: no session, no wire call. Letting the request go out trades
   // a clear local error for a 401 that then enters the §9 refresh guard and
@@ -114,18 +120,29 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
         // (d)): axios would otherwise label every bodiless POST/PUT/PATCH
         // `application/x-www-form-urlencoded`. `false` tells it not to.
         headers: call.body === undefined
-          ? { ...client.actingTenantHeaders(), 'Content-Type': false }
+          ? {
+              ...client.actingTenantHeaders(),
+              'Content-Type': false,
+              ...(call.raw && IS_NODE ? { 'Accept-Encoding': 'gzip, deflate' } : {}),
+            }
           : client.actingTenantHeaders(),
+        ...(anonymous ? {} : pin),
         ...(call.stepUp ? noRefreshReplay() : {}),
         ...(anonymous ? { ...client.session.oauth2RequestConfig(), ...noRefreshReplay(), axiamDetached: true } : {}),
-        ...(call.raw ? { responseType: 'arraybuffer' as const, transformResponse: [readRaw] } : {}),
+        ...(call.raw
+          ? {
+              responseType: 'arraybuffer' as const,
+              transformResponse: [readRaw],
+              ...(IS_NODE ? { decompress: false } : {}),
+            }
+          : {}),
       });
       done(response.status, 'success');
       if (call.operation === 'service_accounts.rotate_secret') {
         // `/api/v1/service-accounts/{sa_id}/rotate-secret`
         client.session.dropBearerOf(decodeURIComponent(call.path.split('/').at(-2) ?? ''));
       }
-      return call.raw ? (bytesOf(response.data) as T) : response.data;
+      return call.raw ? ((await decoded(response)) as T) : response.data;
     } catch (err) {
       done(statusOf(err), 'failure');
       throw mapManagementError(call.operation, err);
@@ -141,6 +158,28 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
     ...client.retryOptions(call.operation),
     idempotent: call.method === 'GET' && !call.noRetry,
   });
+}
+
+/** Under Node the SDK decompresses a raw answer itself; a browser does it before the SDK sees it. */
+const IS_NODE = typeof process !== 'undefined' && process.versions?.node !== undefined;
+
+/**
+ * The bytes of a raw answer. axios ends a compressed body that stops early as if it were whole;
+ * `DecompressionStream` refuses it, so a cut export is an error.
+ */
+async function decoded(response: AxiosResponse): Promise<Uint8Array> {
+  const bytes = bytesOf(response.data);
+  const encoding = String(response.headers['content-encoding'] ?? '').toLowerCase();
+  if (!IS_NODE || encoding === '' || encoding === 'identity') return bytes;
+  if (encoding !== 'gzip' && encoding !== 'deflate') {
+    throw new NetworkError(`the answer has a content encoding this SDK does not read: ${encoding}`);
+  }
+  try {
+    const stream = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream();
+    return new Uint8Array(await new Response(stream.pipeThrough(new DecompressionStream(encoding))).arrayBuffer());
+  } catch {
+    throw new NetworkError('the compressed answer is incomplete');
+  }
 }
 
 /** A raw answer stays bytes; the body of a failed call is read as everywhere else. */

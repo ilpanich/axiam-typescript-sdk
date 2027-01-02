@@ -18,7 +18,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -54,12 +54,13 @@ export class SsfApi {
 
   /** `GET /api/v1/tenants/{tenant_id}/ssf/streams` */
   async listStreams(page: PageRequest = {}): Promise<Page<models.SsfStream>> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "ssf.list_streams");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "ssf.list_streams");
     const wire = await sendManagement<Page<models.SsfStream>>(this.#client, {
       operation: 'ssf.list_streams',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.list_streams')}/ssf/streams`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'ssf.list_streams')}/ssf/streams`,
+      pin,
       query: { ...pageQuery(page) },
     });
     return { items: wire.items.map(models.scrubSsfStream), total: wire.total, offset: wire.offset, limit: wire.limit };
@@ -73,7 +74,8 @@ export class SsfApi {
    * rather than an unbounded loop.
    */
   listStreamsAll(start: PageRequest = {}): Promise<models.SsfStream[]> {
-    return collectPages(start, (p) => this.listStreams(p), this.#client.session);
+    const walk = new SsfApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listStreams(p));
   }
 
   /**
@@ -83,12 +85,13 @@ export class SsfApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async createStream(body: models.SsfStreamInput): Promise<models.SsfStream> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "ssf.create_stream");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "ssf.create_stream");
     const wire = await sendManagement<models.SsfStream>(this.#client, {
       operation: 'ssf.create_stream',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.create_stream')}/ssf/streams`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'ssf.create_stream')}/ssf/streams`,
+      pin,
       body: models.omitNullMembers(models.ssfStreamInputToWire(body), ["expected_updated_at"]),
     });
     return models.scrubSsfStream(wire);
@@ -96,12 +99,13 @@ export class SsfApi {
 
   /** `GET /api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}` */
   async getStream(streamId: string): Promise<models.SsfStream> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "ssf.get_stream");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "ssf.get_stream");
     const wire = await sendManagement<models.SsfStream>(this.#client, {
       operation: 'ssf.get_stream',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.get_stream')}/ssf/streams/${pathSegment(streamId, 'stream_id', 'ssf.get_stream')}`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'ssf.get_stream')}/ssf/streams/${uuidSegment(streamId, 'stream_id', 'ssf.get_stream')}`,
+      pin,
     });
     return models.scrubSsfStream(wire);
   }
@@ -138,12 +142,13 @@ export class SsfApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async updateStream(streamId: string, body: models.SsfStreamInput): Promise<models.SsfStream> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "ssf.update_stream");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "ssf.update_stream");
     const wire = await sendManagement<models.SsfStream>(this.#client, {
       operation: 'ssf.update_stream',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.update_stream')}/ssf/streams/${pathSegment(streamId, 'stream_id', 'ssf.update_stream')}`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'ssf.update_stream')}/ssf/streams/${uuidSegment(streamId, 'stream_id', 'ssf.update_stream')}`,
+      pin,
       body: models.omitNullMembers(models.ssfStreamInputToWire(body), ["expected_updated_at"]),
     });
     return models.scrubSsfStream(wire);
@@ -156,12 +161,13 @@ export class SsfApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async deleteStream(streamId: string): Promise<void> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "ssf.delete_stream");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "ssf.delete_stream");
     await sendManagement<void>(this.#client, {
       operation: 'ssf.delete_stream',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'ssf.delete_stream')}/ssf/streams/${pathSegment(streamId, 'stream_id', 'ssf.delete_stream')}`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'ssf.delete_stream')}/ssf/streams/${uuidSegment(streamId, 'stream_id', 'ssf.delete_stream')}`,
+      pin,
     });
   }
 

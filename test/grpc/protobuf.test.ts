@@ -126,12 +126,20 @@ describe('gRPC messages are protobuf, byte for byte what protoc writes', () => {
     await expect((await connect(url)).authz.checkAccess(CHECK)).resolves.toEqual(decision);
   });
 
-  it('BatchCheckAccess keeps the order both ways', async () => {
+  // The recorded request holds two checks and the recorded response three results.
+  const TWO = [{ ...CHECK, scope: 'admin' }, { ...CHECK, action: 'write' }];
+
+  it('BatchCheckAccess sends the checks in order and refuses an answer of another length', async () => {
     const { url, received } = await rawServer(vector('batch-response'));
     const { authz } = await connect(url);
-    const decisions = await authz.batchCheck([{ ...CHECK, scope: 'admin' }, { ...CHECK, action: 'write' }]);
+    await expect(authz.batchCheck(TWO)).rejects.toThrow('2 checks got 3 results');
     expect(received[0].toString('hex')).toBe(vectors['batch-request'].hex);
-    expect(decisions).toEqual([
+  });
+
+  it('BatchCheckAccess returns the results in order', async () => {
+    const { url } = await rawServer(vector('batch-response'));
+    const { authz } = await connect(url);
+    await expect(authz.batchCheck([...TWO, CHECK])).resolves.toEqual([
       { allowed: true, reason: undefined, reasonCode: 'allowed' },
       { allowed: false, reason: 'no grant', reasonCode: 'no_grant' },
       { allowed: false, reason: undefined, reasonCode: undefined },

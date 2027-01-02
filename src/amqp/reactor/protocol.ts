@@ -34,7 +34,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { assertSigningKey, assertSkew } from '../guards.js';
-import { signPayload, verifyPayload } from '../hmac.js';
+import { decodeUtf8Strict, signPayload, verifyPayload } from '../hmac.js';
 import { eventSpec, type ReactorEventSpec } from './registry.js';
 
 /** Topic exchange every reactor event is published to (§22.1). */
@@ -193,24 +193,71 @@ export type ReplyRejection =
   | 'forbidden_patch_field'
   | 'malformed_mutation';
 
-/**
- * The canonical bytes of a delivered event: the body exactly as it arrived,
- * with `hmac_signature` **set to `null` in place** (§22.2).
- *
- * Setting the value rather than deleting the key is the whole difference from
- * §8's own two message types, and re-serializing the *parsed* body (rather than
- * a rebuilt struct) is what makes the payload's own key order and nesting
- * reproduce byte-for-byte — `JSON.parse` preserves insertion order for string
- * keys, and assigning to an existing key keeps its position.
- *
- * Returns `undefined` when the body carries no `hmac_signature` at all: an
- * unsigned event is not a weak event, it is not an event, and inserting the key
- * ourselves would put it in the wrong position anyway.
- */
-export function canonicalEventBytes(body: Record<string, unknown>): Buffer | undefined {
-  if (!('hmac_signature' in body)) return undefined;
-  const canonical: Record<string, unknown> = { ...body, hmac_signature: null };
-  return Buffer.from(JSON.stringify(canonical), 'utf8');
+/** §22.3 (contract 1.77): the largest delivery a runtime looks at, in bytes. */
+export const REACTOR_MAX_BODY_BYTES = 1_048_576;
+
+/** §22.3 (contract 1.77): the deepest nesting a delivery may have; the event object is level 1. */
+export const REACTOR_MAX_DEPTH = 128;
+
+/** How the server ends every event: `hmac_signature` is its last member. */
+const SIGNATURE_TAIL = /^,"hmac_signature":"([0-9a-f]{64})"\}$/;
+
+/** The length of {@link SIGNATURE_TAIL}'s match. */
+const SIGNATURE_TAIL_BYTES = ',"hmac_signature":""}'.length + 64;
+
+/** Whether `content` nests deeper than {@link REACTOR_MAX_DEPTH}: a loop over the bytes. */
+function tooDeep(content: Buffer): boolean {
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < content.length; i += 1) {
+    const byte = content[i];
+    if (inString) {
+      if (byte === 0x5c) i += 1;
+      else if (byte === 0x22) inString = false;
+    } else if (byte === 0x22) {
+      inString = true;
+    } else if (byte === 0x7b || byte === 0x5b) {
+      depth += 1;
+      if (depth > REACTOR_MAX_DEPTH) return true;
+    } else if (byte === 0x7d || byte === 0x5d) {
+      depth -= 1;
+    }
+  }
+  return false;
+}
+
+/** Whether the object `text` (valid JSON) names one of its top-level members twice. */
+function hasDuplicateName(text: string): boolean {
+  const names = new Set<string>();
+  const token = /"(?:[^"\\]|\\.)*"|[{}[\]]/g;
+  const colon = /\s*:/y;
+  let depth = 0;
+  for (let match = token.exec(text); match; match = token.exec(text)) {
+    const value = match[0];
+    if (value === '{' || value === '[') depth += 1;
+    else if (value === '}' || value === ']') depth -= 1;
+    else if (depth === 1) {
+      colon.lastIndex = token.lastIndex;
+      if (!colon.test(text)) continue;
+      const name = JSON.parse(value) as string;
+      if (names.has(name)) return true;
+      names.add(name);
+    }
+  }
+  return false;
+}
+
+/** The decoded body, when it is one JSON object of valid UTF-8 with no top-level name twice. */
+function decodeEventBody(content: Buffer): Record<string, unknown> | undefined {
+  try {
+    const text = decodeUtf8Strict(content);
+    const body: unknown = JSON.parse(text);
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return undefined;
+    if (hasDuplicateName(text)) return undefined;
+    return body as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A successfully verified event, or the reason it was refused. */
@@ -219,23 +266,45 @@ export type VerifyEventResult =
   | { ok: false; rejection: EventRejection };
 
 /**
- * Verify a delivered event and decode it, in the order §22.3 fixes:
- * **`key_version`, then the MAC, then freshness**. The fourth check, the nonce
- * seen-set, is the runtime's rather than this function's, because it is state
- * rather than a property of the message.
+ * Verify a delivery as it was received and decode it, in the order §22.3 fixes (contract 1.77):
+ * size, depth, the ending and the MAC over the received bytes, one decoding, `key_version`, then
+ * freshness. The tenant and the nonce seen-set are the runtime's to check.
  *
- * A runtime that hands an unverified payload to user code has already lost: the
- * handler will act on it, and "we checked afterwards" is not a check.
+ * It does not throw on any body. A runtime that hands an unverified payload to user code has already
+ * lost: the handler will act on it, and "we checked afterwards" is not a check.
  */
-export function verifyEvent(
-  body: Record<string, unknown>,
+export function verifyEventBytes(
+  content: Buffer,
   signingKey: Buffer,
   nowMs: number = Date.now(),
   skewMs: number = REACTOR_FRESHNESS_SKEW_MS,
 ): VerifyEventResult {
-  assertSigningKey(signingKey, 'verifyEvent() signingKey');
-  assertSkew(skewMs, 'verifyEvent() skewMs');
-  // 1. key_version, before anything else about the body is considered.
+  assertSigningKey(signingKey, 'verifyEventBytes() signingKey');
+  assertSkew(skewMs, 'verifyEventBytes() skewMs');
+  if (content.length > REACTOR_MAX_BODY_BYTES || tooDeep(content)) {
+    return { ok: false, rejection: 'malformed' };
+  }
+  const end = content.length - SIGNATURE_TAIL_BYTES;
+  const signature = end > 0 ? SIGNATURE_TAIL.exec(content.toString('latin1', end))?.[1] : undefined;
+  if (signature === undefined) return { ok: false, rejection: 'bad_signature' };
+  const signed = Buffer.concat([
+    content.subarray(0, end),
+    Buffer.from(',"hmac_signature":null}', 'latin1'),
+  ]);
+  if (!verifyPayload(signingKey, signed, signature)) return { ok: false, rejection: 'bad_signature' };
+
+  const body = decodeEventBody(content);
+  if (!body) return { ok: false, rejection: 'malformed' };
+  return readEvent(body, signature, nowMs, skewMs);
+}
+
+/** The checks on a body whose MAC has passed. */
+function readEvent(
+  body: Record<string, unknown>,
+  signature: string,
+  nowMs: number,
+  skewMs: number,
+): VerifyEventResult {
   const keyVersion = body.key_version;
   if (typeof keyVersion !== 'number' || !Number.isInteger(keyVersion)) {
     return { ok: false, rejection: 'malformed' };
@@ -243,18 +312,6 @@ export function verifyEvent(
   if (keyVersion < REACTOR_KEY_VERSION) {
     return { ok: false, rejection: 'key_version_too_old' };
   }
-
-  // 2. the MAC, over the body with hmac_signature serialized as null.
-  const signature = body.hmac_signature;
-  if (typeof signature !== 'string') {
-    return { ok: false, rejection: 'bad_signature' };
-  }
-  const canonical = canonicalEventBytes(body);
-  if (!canonical || !verifyPayload(signingKey, canonical, signature)) {
-    return { ok: false, rejection: 'bad_signature' };
-  }
-
-  // Only now is the body's shape trusted enough to read.
   if (
     typeof body.tenant_id !== 'string' ||
     typeof body.event !== 'string' ||
@@ -268,13 +325,10 @@ export function verifyEvent(
   ) {
     return { ok: false, rejection: 'malformed' };
   }
-
-  // 3. freshness, in both directions.
   const issuedAtMs = Date.parse(body.issued_at);
   if (Number.isNaN(issuedAtMs) || !isFresh(issuedAtMs, nowMs, skewMs)) {
     return { ok: false, rejection: 'stale' };
   }
-
   return {
     ok: true,
     event: {
@@ -289,6 +343,53 @@ export function verifyEvent(
       hmac_signature: signature,
     },
   };
+}
+
+/**
+ * The bytes of a **parsed** event with `hmac_signature` set to `null` in place.
+ *
+ * Returns `undefined` when the body carries no `hmac_signature` at all.
+ *
+ * @deprecated A re-serialized body is not the bytes the server signed (§22.2, contract 1.77): use
+ * {@link verifyEventBytes}.
+ */
+export function canonicalEventBytes(body: Record<string, unknown>): Buffer | undefined {
+  if (!('hmac_signature' in body)) return undefined;
+  const canonical: Record<string, unknown> = { ...body, hmac_signature: null };
+  return Buffer.from(JSON.stringify(canonical), 'utf8');
+}
+
+/**
+ * Verify an already **parsed** event by serializing it again.
+ *
+ * @deprecated Two JSON libraries do not write the same bytes (`1.0`, integer-like keys), so this
+ * refuses some genuine events and does not apply the §22.3 limits. Use {@link verifyEventBytes} with
+ * the received bytes, as {@link reactorServe} does (contract 1.77).
+ */
+export function verifyEvent(
+  body: Record<string, unknown>,
+  signingKey: Buffer,
+  nowMs: number = Date.now(),
+  skewMs: number = REACTOR_FRESHNESS_SKEW_MS,
+): VerifyEventResult {
+  assertSigningKey(signingKey, 'verifyEvent() signingKey');
+  assertSkew(skewMs, 'verifyEvent() skewMs');
+  // key_version, before anything else about the body is considered.
+  const keyVersion = body.key_version;
+  if (typeof keyVersion === 'number' && Number.isInteger(keyVersion) && keyVersion < REACTOR_KEY_VERSION) {
+    return { ok: false, rejection: 'key_version_too_old' };
+  }
+  const signature = body.hmac_signature;
+  let canonical: Buffer | undefined;
+  try {
+    canonical = canonicalEventBytes(body);
+  } catch {
+    canonical = undefined; // nested too deeply to serialize
+  }
+  if (typeof signature !== 'string' || !canonical || !verifyPayload(signingKey, canonical, signature)) {
+    return { ok: false, rejection: 'bad_signature' };
+  }
+  return readEvent(body, signature, nowMs, skewMs);
 }
 
 /**

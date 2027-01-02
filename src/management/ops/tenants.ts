@@ -15,7 +15,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -55,7 +55,7 @@ export class TenantsApi {
       operation: 'tenants.list',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.list')}/tenants`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'tenants.list')}/tenants`,
       query: { ...pageQuery(page) },
     });
     return wire;
@@ -69,7 +69,8 @@ export class TenantsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Tenant[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new TenantsApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**
@@ -84,7 +85,7 @@ export class TenantsApi {
       operation: 'tenants.create',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.create')}/tenants`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'tenants.create')}/tenants`,
       body: body,
     });
     return wire;
@@ -103,7 +104,7 @@ export class TenantsApi {
       operation: 'tenants.get',
       method: 'GET',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.get')}/tenants/${pathSegment(tenantId, 'tenant_id', 'tenants.get')}`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'tenants.get')}/tenants/${uuidSegment(tenantId, 'tenant_id', 'tenants.get')}`,
     });
     return wire;
   }
@@ -120,7 +121,7 @@ export class TenantsApi {
       operation: 'tenants.update',
       method: 'PUT',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.update')}/tenants/${pathSegment(tenantId, 'tenant_id', 'tenants.update')}`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'tenants.update')}/tenants/${uuidSegment(tenantId, 'tenant_id', 'tenants.update')}`,
       body: body,
     });
     return wire;
@@ -138,7 +139,7 @@ export class TenantsApi {
       operation: 'tenants.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.delete')}/tenants/${pathSegment(tenantId, 'tenant_id', 'tenants.delete')}`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'tenants.delete')}/tenants/${uuidSegment(tenantId, 'tenant_id', 'tenants.delete')}`,
     });
   }
 
@@ -163,7 +164,7 @@ export class TenantsApi {
       operation: 'tenants.export_audit',
       method: 'POST',
       pathTemplate: '/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export',
-      path: `/api/v1/organizations/${pathSegment(orgId, 'org_id', 'tenants.export_audit')}/tenants/${pathSegment(tenantId, 'tenant_id', 'tenants.export_audit')}/audit-export`,
+      path: `/api/v1/organizations/${uuidSegment(orgId, 'org_id', 'tenants.export_audit')}/tenants/${uuidSegment(tenantId, 'tenant_id', 'tenants.export_audit')}/audit-export`,
       raw: true,
     });
     return wire;

@@ -22,7 +22,7 @@ import type { Page, PageRequest } from '../page.js';
 import { collectPages, pageQuery } from '../page.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 
 /**
  * The `network` namespace handle.
@@ -70,7 +70,8 @@ export class NetworkApi {
    * rather than an unbounded loop.
    */
   listSegmentsAll(site?: string, start: PageRequest = {}): Promise<models.NetworkSegmentResponse[]> {
-    return collectPages(start, (p) => this.listSegments(site, p), this.#client.session);
+    const walk = new NetworkApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listSegments(site, p));
   }
 
   /**
@@ -96,7 +97,7 @@ export class NetworkApi {
       operation: 'network.get_segment',
       method: 'GET',
       pathTemplate: '/api/v1/network/segments/{id}',
-      path: `/api/v1/network/segments/${pathSegment(id, 'id', 'network.get_segment')}`,
+      path: `/api/v1/network/segments/${uuidSegment(id, 'id', 'network.get_segment')}`,
     });
     return wire;
   }
@@ -118,7 +119,7 @@ export class NetworkApi {
       operation: 'network.replace_segment',
       method: 'PUT',
       pathTemplate: '/api/v1/network/segments/{id}',
-      path: `/api/v1/network/segments/${pathSegment(id, 'id', 'network.replace_segment')}`,
+      path: `/api/v1/network/segments/${uuidSegment(id, 'id', 'network.replace_segment')}`,
       body: body,
     });
     return wire;
@@ -135,7 +136,7 @@ export class NetworkApi {
       operation: 'network.delete_segment',
       method: 'DELETE',
       pathTemplate: '/api/v1/network/segments/{id}',
-      path: `/api/v1/network/segments/${pathSegment(id, 'id', 'network.delete_segment')}`,
+      path: `/api/v1/network/segments/${uuidSegment(id, 'id', 'network.delete_segment')}`,
       query: { "version": String(version) },
     });
   }
@@ -160,7 +161,8 @@ export class NetworkApi {
    * rather than an unbounded loop.
    */
   listProfilesAll(start: PageRequest = {}): Promise<models.NetworkReplyProfile[]> {
-    return collectPages(start, (p) => this.listProfiles(p), this.#client.session);
+    const walk = new NetworkApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listProfiles(p));
   }
 
   /**
@@ -186,7 +188,7 @@ export class NetworkApi {
       operation: 'network.get_profile',
       method: 'GET',
       pathTemplate: '/api/v1/network/profiles/{segment_id}',
-      path: `/api/v1/network/profiles/${pathSegment(segmentId, 'segment_id', 'network.get_profile')}`,
+      path: `/api/v1/network/profiles/${uuidSegment(segmentId, 'segment_id', 'network.get_profile')}`,
     });
     return wire;
   }
@@ -207,7 +209,7 @@ export class NetworkApi {
       operation: 'network.replace_profile',
       method: 'PUT',
       pathTemplate: '/api/v1/network/profiles/{segment_id}',
-      path: `/api/v1/network/profiles/${pathSegment(segmentId, 'segment_id', 'network.replace_profile')}`,
+      path: `/api/v1/network/profiles/${uuidSegment(segmentId, 'segment_id', 'network.replace_profile')}`,
       body: body,
     });
     return wire;
@@ -224,7 +226,7 @@ export class NetworkApi {
       operation: 'network.delete_profile',
       method: 'DELETE',
       pathTemplate: '/api/v1/network/profiles/{segment_id}',
-      path: `/api/v1/network/profiles/${pathSegment(segmentId, 'segment_id', 'network.delete_profile')}`,
+      path: `/api/v1/network/profiles/${uuidSegment(segmentId, 'segment_id', 'network.delete_profile')}`,
       query: { "version": String(version) },
     });
   }

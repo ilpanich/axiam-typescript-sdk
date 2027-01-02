@@ -26,6 +26,7 @@
 //   * §12.4 signature verification            → node/jwks.ts's verifier;
 //   * §7/§12.5 redaction                      → core/sensitive.ts.
 
+import { callbackMembers } from '../rest/federationLinks.js';
 import { createHash, randomBytes, timingSafeEqual, type KeyObject } from 'node:crypto';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 import {
@@ -39,15 +40,15 @@ import {
   sanitizeAxiosError,
   Sensitive,
 } from '../core/index.js';
-import { pathSegment } from '../core/url.js';
+import { assertSecureUrl, uuidSegment } from '../core/url.js';
 import { assertFiniteOption } from '../core/guardPolicy.js';
 import { ValidationError } from '../management/errors.js';
 import { retryAfterMs, retryableNetworkError, statusIsRetryable } from '../rest/bareTransport.js';
-import { isOAuth2Endpoint } from '../rest/interceptors.js';
+import { isOAuth2Endpoint, NO_REFRESH_REPLAY } from '../rest/interceptors.js';
 import { withRetry } from '../rest/retry.js';
-import { nodeTlsOptionsOf, type SharedSession } from '../rest/session.js';
+import { nodeTlsOptionsOf, type SharedSession, type SignIn } from '../rest/session.js';
 import { createJwksVerifier, type JwksVerifier } from './jwks.js';
-import { resolveClockSkewSec, type IdTokenClaims } from './oidcIdToken.js';
+import { ACCEPTED_TOKEN_ALGS, resolveClockSkewSec, type IdTokenClaims } from './oidcIdToken.js';
 import { installDeviceTokenInterceptor } from '../rest/interceptors.js';
 import { idTokenAuthError } from './oidcIdToken.js';
 import {
@@ -1047,6 +1048,7 @@ export class OidcClient {
    * never treated as an error.
    */
   async oidcDiscover(): Promise<OidcConfiguration> {
+    this.#session.ensureOpen();
     const originKey = normalizeOrigin(this.#session.baseUrl);
     return this.#discoveryCache.get(originKey, async () => {
       // §12.1 rule 3: discovery needs no credential, so it is given none.
@@ -1056,6 +1058,12 @@ export class OidcClient {
       } as AxiosRequestConfig);
       return response.data;
     });
+  }
+
+  /** The caller's document or the discovered one, on a client that is open (§18.1 rule 4). */
+  async #configuration(given: OidcConfiguration | undefined): Promise<OidcConfiguration> {
+    this.#session.ensureOpen();
+    return given ?? (await this.oidcDiscover());
   }
 
   // -------------------------------------------------------------------------
@@ -1089,7 +1097,7 @@ export class OidcClient {
     const codeChallenge = computeCodeChallenge(codeVerifier.expose());
 
     const scope = normalizeScope(params.scope);
-    const target = new URL(params.configuration.authorization_endpoint);
+    const target = assertSecureUrl('authorization_endpoint', params.configuration.authorization_endpoint);
     const query = new URLSearchParams(target.search);
 
     for (const [key, value] of Object.entries(params.extraParams ?? {})) {
@@ -1139,7 +1147,7 @@ export class OidcClient {
    * never returned (§12.4 rule 7).
    */
   async oidcExchange(params: OidcExchangeParams): Promise<OidcTokenSet> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const form = new URLSearchParams();
     form.set('grant_type', 'authorization_code');
     form.set('code', params.code);
@@ -1234,7 +1242,7 @@ export class OidcClient {
     }
     // An adoption is a sign-in: a logout, close or later-started sign-in overtakes it.
     return this.#session.changeCredentials(async (signIn) => {
-      const tokenSet = await this.#clientCredentials(params);
+      const tokenSet = await this.#clientCredentials(params, signIn);
       // A session made without `AxiamClient` has no bearer interceptor of its own yet.
       installDeviceTokenInterceptor(this.#session.axios, this.#session);
       this.#session.adoptBearer(signIn, tokenSet.accessToken, 'client');
@@ -1242,8 +1250,9 @@ export class OidcClient {
     });
   }
 
-  async #clientCredentials(params: LoginClientCredentialsParams): Promise<OidcTokenSet> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+  async #clientCredentials(params: LoginClientCredentialsParams, signIn?: SignIn): Promise<OidcTokenSet> {
+    const configuration = await this.#configuration(params.configuration);
+    if (signIn) this.#session.requireLive(signIn); // §9 rule 9: overtaken during discovery
     const form = new URLSearchParams();
     form.set('grant_type', 'client_credentials');
     form.set('client_id', this.#options.clientId);
@@ -1334,7 +1343,7 @@ export class OidcClient {
     // §37.1: a slug-only client is refused before any wire call — discovery included.
     this.#resolveTenantId(options.tenantId);
 
-    const configuration = options.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(options.configuration);
     const form = new URLSearchParams();
     form.set('grant_type', PROVIDER_ID_TOKEN_GRANT_TYPE);
     form.set('client_id', this.#options.clientId);
@@ -1377,7 +1386,7 @@ export class OidcClient {
    * @throws AuthError when no `clientSecret` is configured.
    */
   async introspect(params: IntrospectParams): Promise<IntrospectionResult> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const form = new URLSearchParams();
     form.set('token', exposeSecret(params.token));
     form.set('client_id', this.#options.clientId);
@@ -1397,6 +1406,17 @@ export class OidcClient {
       ...(wire.token_type != null ? { tokenType: wire.token_type } : {}),
       ...(wire.exp != null ? { exp: wire.exp } : {}),
       ...(wire.iat != null ? { iat: wire.iat } : {}),
+      ...(wire.cnf != null ? { cnf: wire.cnf } : {}),
+      ...(wire.aud != null ? { aud: wire.aud } : {}),
+      ...(wire.permissions != null
+        ? {
+            permissions: wire.permissions.map((p) => ({
+              resourceId: p.resource_id,
+              resourceScopes: p.resource_scopes,
+              exp: p.exp,
+            })),
+          }
+        : {}),
     };
   }
 
@@ -1417,7 +1437,7 @@ export class OidcClient {
    * A public client (no `clientSecret`) sends its `client_id` alone (RFC 7009 §2.1).
    */
   async revoke(params: RevokeParams): Promise<void> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const form = new URLSearchParams();
     form.set('token', exposeSecret(params.token));
     form.set('client_id', this.#options.clientId);
@@ -1535,7 +1555,7 @@ export class OidcClient {
     return this.#session.changeCredentials(async (signIn) => {
       const response = await this.#postJson<SsoLoginSuccessResponseWire>(
         SSO_CALLBACK_PATH,
-        { state: params.state, code: params.code },
+        { state: params.state, code: params.code, ...callbackMembers(params) },
         'ssoComplete request failed',
         this.#session.signInConfig(signIn, 'session_id'),
       );
@@ -1587,6 +1607,7 @@ export class OidcClient {
    * {@link ssoStartOauth2}, which do.
    */
   async ssoProviders(params: SsoProvidersParams = {}): Promise<FederationProviderList> {
+    this.#session.ensureOpen();
     const tenantId = params.tenantId ?? this.#session.tenantId;
     const tenantSlug = params.tenantSlug ?? this.#session.tenantSlug;
     const orgId = params.orgId ?? this.#session.orgId;
@@ -1691,7 +1712,7 @@ export class OidcClient {
   async ssoCompleteOauth2(params: SsoCompleteOauth2Params): Promise<SsoCompleteResult> {
     return this.#completeFederationSession(
       SSO_OAUTH2_CALLBACK_PATH,
-      { state: params.state, code: params.code },
+      { state: params.state, code: params.code, ...callbackMembers(params) },
       'ssoCompleteOauth2 request failed',
     );
   }
@@ -1754,7 +1775,7 @@ export class OidcClient {
    * (§14.2 rule 5), is made once, and does not enter the §9 refresh guard.
    */
   async deviceAuthorize(params: DeviceAuthorizeParams = {}): Promise<DeviceAuthorization> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const endpoint = this.#optionalEndpoint(configuration, 'device_authorization_endpoint');
     if (!endpoint) {
       throw new AuthError(
@@ -1835,7 +1856,7 @@ export class OidcClient {
    */
   async oidcPar(params: OidcParParams): Promise<PushedAuthorizationRequest> {
     if (params.idpHint !== undefined) checkIdpHint('oidcPar', params.idpHint);
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const endpoint = this.#optionalEndpoint(configuration, 'pushed_authorization_request_endpoint');
     if (!endpoint) {
       throw new AuthError(
@@ -1902,7 +1923,7 @@ export class OidcClient {
     // where parameter confusion lives: an attacker supplies the inline value
     // they want and lets the pushed copy satisfy whichever check reads the
     // other one. Re-adding them "for compatibility" restores the attack.
-    const target = new URL(configuration.authorization_endpoint);
+    const target = assertSecureUrl('authorization_endpoint', configuration.authorization_endpoint);
     const query = new URLSearchParams();
     query.set('client_id', this.#options.clientId);
     query.set('request_uri', data.request_uri);
@@ -1949,7 +1970,7 @@ export class OidcClient {
 
   /** {@link devicePoll}; `bound` is the loop's deadline, which a §16 retry inside the poll must not pass. */
   async #devicePoll(params: DevicePollParams, bound: PollDeadline | undefined): Promise<OidcTokenSet> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const form = new URLSearchParams();
     form.set('grant_type', DEVICE_CODE_GRANT_TYPE);
     form.set('device_code', exposeSecret(params.deviceCode));
@@ -1992,8 +2013,9 @@ export class OidcClient {
    * interval, and polls again.
    */
   async deviceLogin(params: DeviceLoginParams): Promise<OidcTokenSet> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
     const clock = this.#sessionClock(params.clock ?? SYSTEM_CIBA_CLOCK);
+    const configuration = await this.#configuration(params.configuration);
+    clock.check();
     const authorization = await this.deviceAuthorize({
       ...(params.scope !== undefined ? { scope: params.scope } : {}),
       ...(params.tenantId !== undefined ? { tenantId: params.tenantId } : {}),
@@ -2108,7 +2130,7 @@ export class OidcClient {
    * no wire call.
    */
   async tokenExchange(params: TokenExchangeParams): Promise<ExchangedToken> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const form = new URLSearchParams();
     form.set('grant_type', TOKEN_EXCHANGE_GRANT_TYPE);
     form.set('subject_token', exposeSecret(params.subjectToken));
@@ -2184,7 +2206,7 @@ export class OidcClient {
   async umaReadResource(pat: Sensitive<string> | string, id: string): Promise<ResourceSet> {
     const wire = await this.#umaProtection<ResourceSetWire>(
       'get',
-      `/uma2/rreg/resource_set/${pathSegment(id, 'id', 'umaReadResource')}`,
+      `/uma2/rreg/resource_set/${uuidSegment(id, 'id', 'umaReadResource')}`,
       pat,
     );
     return fromResourceSetWire(wire);
@@ -2206,7 +2228,7 @@ export class OidcClient {
   ): Promise<ResourceSet> {
     const wire = await this.#umaProtection<ResourceSetWire>(
       'put',
-      `/uma2/rreg/resource_set/${pathSegment(id, 'id', 'umaUpdateResource')}`,
+      `/uma2/rreg/resource_set/${uuidSegment(id, 'id', 'umaUpdateResource')}`,
       pat,
       toResourceSetWire(resource),
     );
@@ -2217,7 +2239,7 @@ export class OidcClient {
   async umaDeleteResource(pat: Sensitive<string> | string, id: string): Promise<void> {
     await this.#umaProtection<void>(
       'delete',
-      `/uma2/rreg/resource_set/${pathSegment(id, 'id', 'umaDeleteResource')}`,
+      `/uma2/rreg/resource_set/${uuidSegment(id, 'id', 'umaDeleteResource')}`,
       pat,
     );
   }
@@ -2293,7 +2315,7 @@ export class OidcClient {
    * no wire call.
    */
   async umaExchangeTicket(params: UmaExchangeTicketParams): Promise<RequestingPartyToken> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const form = new URLSearchParams();
     form.set('grant_type', UMA_TICKET_GRANT_TYPE);
     form.set('ticket', exposeSecret(params.ticket));
@@ -2335,9 +2357,15 @@ export class OidcClient {
     pat: Sensitive<string> | string,
     body?: unknown,
   ): Promise<T> {
-    const config: AxiosRequestConfig = {
+    this.#session.ensureOpen();
+    // §20.2 rule 1: the PAT is the only credential on the request. No session cookie, CSRF token
+    // or bearer of the session is added, and a `401` starts no refresh.
+    const config = {
+      ...this.#session.noCredentialsConfig(),
       headers: { Authorization: `Bearer ${exposeSecret(pat)}` },
-    };
+      axiamDetached: true,
+      [NO_REFRESH_REPLAY]: true,
+    } as AxiosRequestConfig;
     try {
       const response =
         method === 'get' || method === 'delete'
@@ -2373,7 +2401,7 @@ export class OidcClient {
    * operator had just registered.
    */
   async logoutUrl(params: LogoutUrlParams): Promise<string> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const endpoint = configuration.end_session_endpoint;
     if (!endpoint) {
       throw new AuthError(
@@ -2383,7 +2411,7 @@ export class OidcClient {
       );
     }
 
-    const url = new URL(endpoint);
+    const url = assertSecureUrl('end_session_endpoint', endpoint);
     url.searchParams.set('id_token_hint', exposeSecret(params.idToken));
     if (params.postLogoutRedirectUri !== undefined) {
       url.searchParams.set('post_logout_redirect_uri', params.postLogoutRedirectUri);
@@ -2428,7 +2456,7 @@ export class OidcClient {
     token: string,
     configuration?: OidcConfiguration,
   ): Promise<VerifiedLogoutToken> {
-    const config = configuration ?? (await this.oidcDiscover());
+    const config = await this.#configuration(configuration);
     const { decodeProtectedHeader } = await import('jose');
 
     // Same alg/kid discipline as §12.4 rules 1-2 (§12.7.3 rule 1), applied
@@ -2440,8 +2468,8 @@ export class OidcClient {
     } catch {
       throw new AuthError('logout token is not a well-formed JWS');
     }
-    if (header.alg !== 'EdDSA') {
-      throw new AuthError(`logout token alg must be EdDSA, got ${String(header.alg)}`);
+    if (!(ACCEPTED_TOKEN_ALGS as readonly unknown[]).includes(header.alg)) {
+      throw new AuthError(`logout token alg must be EdDSA or ES384, got ${String(header.alg)}`);
     }
     if (!header.kid) {
       throw new AuthError('logout token carries no kid header (unknown_kid)', 'unknown_kid');
@@ -2463,7 +2491,8 @@ export class OidcClient {
       if (code === 'ERR_JWT_EXPIRED' || code === 'ERR_JWT_CLAIM_VALIDATION_FAILED') {
         throw new AuthError('logout token has a time claim that does not hold (token_expired)', 'token_expired');
       }
-      if (code.startsWith('ERR_J')) {
+      // A `DOMException` is the platform refusing the key, a point off the curve for one.
+      if (code.startsWith('ERR_J') || err instanceof DOMException) {
         throw new AuthError('logout token signature verification failed');
       }
       throw err;
@@ -2536,7 +2565,7 @@ export class OidcClient {
    * {@link OidcClient.oidcRefresh} is the guard; a refresh token namespace is not the session cookie's.
    */
   async #refreshFlight(params: OidcRefreshParams & { tenantId: string }): Promise<OidcTokenSet> {
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const form = new URLSearchParams();
     form.set('grant_type', 'refresh_token');
     form.set('refresh_token', exposeSecret(params.refreshToken));
@@ -2607,7 +2636,7 @@ export class OidcClient {
         );
       }
     }
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const endpoint = this.#optionalEndpoint(configuration, 'backchannel_authentication_endpoint');
     if (!endpoint) {
       throw new AuthError(
@@ -2679,7 +2708,7 @@ export class OidcClient {
   async #cibaPoll(params: CibaPollParams, bound: PollDeadline | undefined): Promise<OidcTokenSet> {
     const operation = 'ciba_poll';
     const auth = this.#cibaClientAuth(operation);
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const url = this.#endpointUrl(this.#requiredEndpoint(configuration, 'token_endpoint'), params.tenantId);
     const form = new URLSearchParams();
     form.set('grant_type', CIBA_GRANT_TYPE);
@@ -2762,7 +2791,7 @@ export class OidcClient {
    */
   async cibaAwait(initiated: CibaInitiateResponse, params: CibaAwaitParams = {}): Promise<OidcTokenSet> {
     const clock = this.#sessionClock(params.clock ?? SYSTEM_CIBA_CLOCK);
-    const configuration = params.configuration ?? (await this.oidcDiscover());
+    const configuration = await this.#configuration(params.configuration);
     const deadline = initiated.receivedAt + initiated.expiresIn * 1000;
     let interval = initiated.interval > 0 ? initiated.interval : DEFAULT_CIBA_INTERVAL_SECS;
     for (;;) {
@@ -3049,7 +3078,9 @@ export class OidcClient {
     configuration: OidcConfiguration,
     name: 'token_endpoint' | 'userinfo_endpoint' | 'revocation_endpoint' | 'introspection_endpoint',
   ): string {
-    return this.#aliasFor(configuration, name, configuration[name]) ?? configuration[name];
+    const endpoint = this.#aliasFor(configuration, name, configuration[name]) ?? configuration[name];
+    assertSecureUrl(name, endpoint);
+    return endpoint;
   }
 
   /**
@@ -3064,7 +3095,9 @@ export class OidcClient {
       | 'pushed_authorization_request_endpoint'
       | 'backchannel_authentication_endpoint',
   ): string | undefined {
-    return this.#aliasFor(configuration, name, configuration[name]) ?? configuration[name];
+    const endpoint = this.#aliasFor(configuration, name, configuration[name]) ?? configuration[name];
+    if (endpoint !== undefined) assertSecureUrl(name, endpoint);
+    return endpoint;
   }
 
   /**
@@ -3272,6 +3305,7 @@ export class OidcClient {
     fallbackMessage: string,
     config?: AxiosRequestConfig,
   ): Promise<AxiosResponse<T>> {
+    this.#session.ensureOpen();
     try {
       return await this.#session.axios.post<T>(url, body, config);
     } catch (err) {

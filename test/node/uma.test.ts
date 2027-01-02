@@ -221,8 +221,8 @@ describe('the Protection API', () => {
   it.each(['', '.', '..'])('refuses the resource id %j before sending anything', async (id) => {
     const { oidc: client } = createClient({ clientSecret: CLIENT_SECRET });
 
-    await expect(client.umaReadResource(PAT, id)).rejects.toThrow(/must not be empty/);
-    await expect(client.umaDeleteResource(PAT, id)).rejects.toThrow(/must not be empty/);
+    await expect(client.umaReadResource(PAT, id)).rejects.toThrow(/must be a UUID/);
+    await expect(client.umaDeleteResource(PAT, id)).rejects.toThrow(/must be a UUID/);
   });
 
   it('registers a resource whose _id is directly usable as a ticket resourceId', async () => {

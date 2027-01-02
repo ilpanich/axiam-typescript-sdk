@@ -139,16 +139,22 @@ export function constantTimeEquals(a: string, b: string): boolean {
 export const ID_TOKEN_ALG = 'EdDSA';
 
 /**
+ * The JWS algorithms every verifier of AXIAM tokens accepts (§12.4 rule 1, contract 1.77): ID,
+ * access and logout tokens and SETs. Fixed at compile time; the key decides which one applies.
+ */
+export const ACCEPTED_TOKEN_ALGS = ['EdDSA', 'ES384'] as const;
+
+/**
  * §12.4 rule 1 — algorithm check, run against the JOSE **header** and BEFORE
  * any signature work, so the token can never select its own verification
  * algorithm. `none` is rejected by the same equality test as every other
  * non-`EdDSA` value; it gets no special case and no separate code path.
  */
 export function assertIdTokenAlg(alg: unknown): void {
-  if (alg !== ID_TOKEN_ALG) {
+  if (!(ACCEPTED_TOKEN_ALGS as readonly unknown[]).includes(alg)) {
     throw idTokenAuthError(
       'invalid_alg',
-      `expected alg "${ID_TOKEN_ALG}", got ${typeof alg === 'string' ? `"${alg}"` : 'no alg header'}`,
+      `expected alg "${ACCEPTED_TOKEN_ALGS.join('" or "')}", got ${typeof alg === 'string' ? `"${alg}"` : 'no alg header'}`,
     );
   }
 }

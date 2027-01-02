@@ -143,7 +143,9 @@ describe('gRPC to an IP-literal target (issue #183)', () => {
 describe('credentials choice by target', () => {
   function credentialsFor(baseUrl: string): grpc.ChannelCredentials {
     let captured: grpc.ChannelCredentials | undefined;
-    const client = new AuthzGrpcClient(session(baseUrl), { baseUrl }, (url, credentials, interceptors) => {
+    // The session's own base URL is its REST one; `grpcs` names a gRPC target only.
+    const rest = baseUrl.replace('grpcs:', 'https:');
+    const client = new AuthzGrpcClient(session(rest), { baseUrl }, (url, credentials, interceptors) => {
       captured = credentials;
       return buildAuthorizationServiceClient(url, credentials, interceptors);
     });

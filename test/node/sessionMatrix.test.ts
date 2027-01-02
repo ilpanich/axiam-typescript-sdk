@@ -375,6 +375,9 @@ describe('row 7: after a logout of an expired session', () => {
 
 // -- every kind of sign-in -----------------------------------------------------------------------
 
+/** A `ke2` whose envelope the stand-in OPAQUE module cannot open. */
+const FAILING_KE2 = 'ff';
+
 function installOpaque(): void {
   __setOpaqueModuleForTests({
     default: vi.fn(async () => undefined),
@@ -382,7 +385,8 @@ function installOpaque(): void {
     OpaqueKsf: { argon2id: () => ({ kind: 'argon2id' }), scrypt: () => ({ kind: 'scrypt' }) },
     OpaqueLogin: class {
       ke1 = 'aa'.repeat(96);
-      finish() {
+      finish(_password: string, ke2: string) {
+        if (ke2 === FAILING_KE2) throw new Error('the envelope does not open');
         return { ke3: 'bb'.repeat(64), sessionKey: 'cc'.repeat(64), exportKey: 'dd'.repeat(64) };
       }
     },
@@ -1368,4 +1372,162 @@ it('a logout after a second login does not wait on, or end, the first session’
 
   const sent = seen.find((r) => r.path === '/api/v1/auth/logout')!;
   expect(sent.headers.cookie).toContain(token('b'));
+});
+
+// -- §9 required test 24: the session a logout names ----------------------------------------------
+
+describe.each(SIGN_INS)('test 24: %s is the session that logout ends', (_name, run) => {
+  it.each(['before', 'after'] as const)('the earlier refresh answered %s the logout', async (when) => {
+    const c = await signedIn();
+    script('/api/v1/auth/refresh', 'hold');
+    const refresh = settle(c.refresh());
+    const answer = await arrived('/api/v1/auth/refresh');
+    await run(c); // the scripted server signs `b` in
+    const ending = settle(c.logout());
+    if (when === 'before') answer();
+    expect(await ending).toBe('resolved');
+    if (when === 'after') answer();
+    await refresh;
+
+    const logouts = seen.filter((r) => r.path === '/api/v1/auth/logout');
+    expect(logouts).toHaveLength(1);
+    expect(logouts[0].headers.cookie).toContain(token('b'));
+    expect(logouts[0].headers['x-csrf-token']).toBe('csrf-b-1');
+    expect(await jarOf(c)).toEqual({});
+  });
+});
+
+// -- §9 required test 25: an overtaken sign-in sends nothing more ----------------------------------
+
+const OVERTAKE: [string, (c: AxiamClient) => Promise<unknown>][] = [
+  ['logout', (c) => settle(c.logout())],
+  ['close', async (c) => c.close()],
+  ['a later login', (c) => c.login('c@example.test', 'pw')],
+];
+
+describe.each(OVERTAKE)('test 25: after %s', (_name, overtake) => {
+  const START = '/api/v1/auth/opaque/login/start';
+  const FINISH = '/api/v1/auth/opaque/login/finish';
+  const started = { opaque_session: 's', ke2: 'aa', ksf: 'argon2id', memory_kib: 19456, iterations: 2, parallelism: 1 };
+
+  it('loginOpaque sends no finish', async () => {
+    installOpaque();
+    const c = client();
+    script(START, 'hold');
+    const outcome = settle(c.loginOpaque('b@example.test', 'pw'));
+    const answer = await arrived(START);
+    await overtake(c);
+    answer();
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    expect(count(FINISH)).toBe(0);
+  });
+
+  it('loginOpaque does not fall back to the password', async () => {
+    installOpaque();
+    const c = client();
+    script(START, 'hold');
+    const outcome = settle(c.loginOpaque('b@example.test', 'the-password'));
+    const answer = await arrived(START);
+    await overtake(c);
+    // An envelope that does not open, under `optional`.
+    answer((res) => send(res, 200, { ...started, ke2: FAILING_KE2, mode: 'optional' }));
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    expect(seen.filter((r) => r.body.includes('the-password'))).toEqual([]);
+  });
+
+  it('an adopted client-credentials grant is not requested', async () => {
+    const c = client();
+    const DISCOVERY = '/.well-known/openid-configuration';
+    script(DISCOVERY, 'hold');
+    const provider = createOidcClient(c.session as NodeSession, { clientId: 'app', clientSecret: 's' } as never);
+    const outcome = settle(provider.loginClientCredentials({ adoptAsCredential: true, tenantId: UUID }));
+    const answer = await arrived(DISCOVERY);
+    await overtake(c);
+    answer((res) => send(res, 200, { issuer: base, token_endpoint: `${base}/oauth2/token` }));
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    expect(count('/oauth2/token')).toBe(0);
+  });
+});
+
+describe.each(OVERTAKE)('a device login overtaken during discovery by %s', (_name, overtake) => {
+  it('starts no grant', async () => {
+    const c = await signedIn();
+    const DISCOVERY = '/.well-known/openid-configuration';
+    script(DISCOVERY, 'hold');
+    const outcome = settle(oidc(c).deviceLogin({ tenantId: UUID, onUserCode: () => undefined }));
+    const answer = await arrived(DISCOVERY);
+    await overtake(c);
+    answer((res) =>
+      send(res, 200, { issuer: base, device_authorization_endpoint: `${base}/oauth2/device_authorization`, token_endpoint: `${base}/oauth2/token` }),
+    );
+
+    expect(await outcome).toBeInstanceOf(AuthError);
+    expect(count('/oauth2/device_authorization')).toBe(0);
+  });
+});
+
+describe('test 25: a browser sign-in that waits for a refresh', () => {
+  it.each(['logout', 'close'] as const)('is not sent after a %s', async (end) => {
+    const c = new AxiamClient({ baseUrl: base, tenantId: UUID, orgId: UUID });
+    await c.login('a@example.test', 'pw');
+    script('/api/v1/auth/refresh', 'hold');
+    const refresh = settle(c.refresh());
+    const answer = await arrived('/api/v1/auth/refresh');
+    const login = settle(c.login('b@example.test', 'pw'));
+    const ending = end === 'logout' ? settle(c.logout()) : Promise.resolve(c.close());
+    answer();
+    await Promise.all([refresh, ending]);
+
+    expect(await login).toBeInstanceOf(AuthError);
+    expect(count('/api/v1/auth/login')).toBe(1);
+    if (end === 'logout') expect(c.session.authenticated).toBe(false);
+  });
+});
+
+// -- §18.1 rule 4: use after close -----------------------------------------------------------------
+
+describe('a closed client', () => {
+  const configuration = {
+    issuer: 'https://issuer.example.test',
+    token_endpoint: 'https://issuer.example.test/oauth2/token',
+    introspection_endpoint: 'https://issuer.example.test/oauth2/introspect',
+    revocation_endpoint: 'https://issuer.example.test/oauth2/revoke',
+    device_authorization_endpoint: 'https://issuer.example.test/oauth2/device_authorization',
+    pushed_authorization_request_endpoint: 'https://issuer.example.test/oauth2/par',
+    end_session_endpoint: 'https://issuer.example.test/oauth2/logout',
+  } as never;
+  const sso = { federationConfigId: 'f', redirectUri: 'https://app.example.test/cb' };
+  const token1 = new Sensitive('t');
+
+  it.each<[string, (o: ReturnType<typeof oidc>) => Promise<unknown>]>([
+    ['oidcDiscover', (o) => o.oidcDiscover()],
+    ['loginClientCredentials', (o) => o.loginClientCredentials({ tenantId: UUID, configuration })],
+    ['loginClientCredentials, adopted', (o) => o.loginClientCredentials({ adoptAsCredential: true, tenantId: UUID, configuration })],
+    ['loginWithProviderIdToken', (o) => o.loginWithProviderIdToken('google', 'i', 'n', { tenantId: UUID, configuration } as never)],
+    ['introspect', (o) => o.introspect({ token: token1, tenantId: UUID, configuration })],
+    ['revoke', (o) => o.revoke({ token: token1, tenantId: UUID, configuration })],
+    ['ssoStart', (o) => o.ssoStart(sso)],
+    ['ssoStartOauth2', (o) => o.ssoStartOauth2(sso)],
+    ['ssoProviders', (o) => o.ssoProviders()],
+    ['ssoComplete', (o) => o.ssoComplete({ state: 's', code: 'c' })],
+    ['ssoCompleteOauth2', (o) => o.ssoCompleteOauth2({ state: 's', code: 'c' })],
+    ['ssoCompleteHandoff', (o) => o.ssoCompleteHandoff({ code: 'c' })],
+    ['deviceAuthorize', (o) => o.deviceAuthorize({ tenantId: UUID, configuration })],
+    ['tokenExchange', (o) => o.tokenExchange({ subjectToken: token1, subjectTokenType: 'x', tenantId: UUID, configuration } as never)],
+    ['umaListResources', (o) => o.umaListResources(token1)],
+    ['logoutUrl', (o) => o.logoutUrl({ idToken: token1, configuration })],
+    ['verifyLogoutToken', (o) => o.verifyLogoutToken('a.b.c', configuration)],
+  ])('refuses %s and sends nothing', async (_name, call) => {
+    const c = client();
+    const provider = createOidcClient(c.session as NodeSession, { clientId: 'app', clientSecret: 's' } as never);
+    c.close();
+
+    const outcome = await settle(call(provider));
+    expect(outcome).toBeInstanceOf(NetworkError);
+    expect((outcome as Error).message).toContain('client is closed');
+    expect(seen).toEqual([]);
+  });
 });

@@ -8,6 +8,7 @@
 // independent AxiamClient/NodeSession instances never cross-wire refreshes).
 // One login() drives all transports for a given session.
 
+import { assertSecureUrl } from '../core/url.js';
 import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios';
 import { AuthError, NetworkError } from '../core/errors.js';
 import type { SessionRefreshGuard } from '../core/singleFlightRefresh.js';
@@ -43,8 +44,22 @@ export interface SessionRequestMarks {
   axiamSignIn?: SignIn & { readonly needs: string };
   /** An earlier request of a sign-in: like it, it carries nothing of the previous session. */
   axiamSignInStart?: boolean;
+  /**
+   * The request carries an id taken from the session of `axiamEpoch`: it is sent only under that
+   * session's credentials (CONTRACT §27.4 rule 3).
+   */
+  axiamPinned?: boolean;
+  /** The session epoch a request belongs to. */
+  axiamEpoch?: number;
   /** A logout's own request: it carries the detached credentials and stores nothing. */
   axiamDetached?: boolean;
+}
+
+/** The identifiers a sign-in's `user` object names. */
+interface SignedInUser {
+  tenant_id?: string;
+  org_id?: string | null;
+  principal_tenant_id?: string | null;
 }
 
 /** What a logout took with it (§9 rule 9). Nothing here goes back into the session. */
@@ -371,6 +386,27 @@ export class SharedSession {
     return this.#credentialEpoch;
   }
 
+  /**
+   * The request marks of an id read from the session at this moment (§27.4 rule 3). In a browser a
+   * sign-in on the wire may already have replaced the cookies, so none is given out then.
+   * @internal
+   */
+  pin(): { readonly axiamEpoch: number; readonly axiamPinned: true } {
+    if (this.#changing > 0 && this.refusesRefreshWhileSigningIn) {
+      throw new AuthError('the session is changing; the request was not sent');
+    }
+    return { axiamEpoch: this.#credentialEpoch, axiamPinned: true };
+  }
+
+  /**
+   * The last step before a pinned request goes out: refuse it if its session is gone. A browser
+   * attaches the cookies itself; `NodeSession` adds them here, in the same step.
+   * @internal
+   */
+  attachPinned(config: AxiosRequestConfig & SessionRequestMarks): void {
+    this.requireCurrent(config.axiamEpoch!);
+  }
+
   /** Throws `AuthError` if the session changed, or closed, since `epoch`. @internal */
   requireCurrent(epoch: number): void {
     if (epoch !== this.#credentialEpoch || this.closed) {
@@ -463,10 +499,12 @@ export class SharedSession {
 
   /**
    * Run a sign-in. Its requests carry {@link signInConfig}; a logout or `close()` meanwhile
-   * refuses its answer.
+   * refuses its answer. One of several requests calls {@link requireLive} before each further
+   * one (§9 rule 9).
    * @internal
    */
   async changeCredentials<T>(run: (signIn: SignIn) => Promise<T>): Promise<T> {
+    this.ensureOpen();
     const signIn: SignIn = { ended: this.#ended, started: (this.#started += 1) };
     const guard = this.refreshGuard as SessionRefreshGuard;
     this.#changing += 1;
@@ -475,6 +513,7 @@ export class SharedSession {
     if (this.refusesRefreshWhileSigningIn) this.#credentialEpoch += 1;
     try {
       await this.settleRefresh(guard.pending());
+      this.requireLive(signIn);
       return await run(signIn);
     } finally {
       this.#changing -= 1;
@@ -490,7 +529,14 @@ export class SharedSession {
     await onTheWire?.catch(() => undefined);
   }
 
-  /** Raise if a logout or close happened since the sign-in began. @internal */
+  /** Raise once the client is closed (§18.1 rule 4). @internal */
+  ensureOpen(): void {
+    if (this.closed) {
+      throw new NetworkError('client is closed: this AxiamClient was shut down with close()');
+    }
+  }
+
+  /** Raise if a logout, a close or the adoption of a later sign-in overtook this one. @internal */
   requireLive(signIn: SignIn): void {
     if (this.closed || signIn.ended !== this.#ended) {
       throw new AuthError('the session was ended while the sign-in was in flight');
@@ -540,7 +586,6 @@ export class SharedSession {
     }
     this.adoptCookies(response);
     this.#adopted = signIn.started;
-    this.resolvedPrincipalTenantId = undefined;
     this.sessionChanged();
     this.#signIns += 1;
     this.deviceAccessToken = undefined;
@@ -558,8 +603,8 @@ export class SharedSession {
 
   /** The platform stores a browser's cookies; `NodeSession` puts them in its jar here. @internal */
   protected adoptCookies(response: AxiosResponse): void {
-    void response;
     this.csrfToken = undefined;
+    this.adoptIdentity((response.data as { user?: SignedInUser }).user);
   }
 
   /** Store the cookies of an ordinary answer, if it is of the current session. @internal */
@@ -665,9 +710,11 @@ export class SharedSession {
    * access token names. Called with nothing, it forgets the previous session's.
    * @internal
    */
-  adoptIdentity(user?: { tenant_id?: string; org_id?: string | null }): void {
+  adoptIdentity(user?: SignedInUser): void {
     this.resolvedTenantId = user?.tenant_id ?? this.tenantId;
     this.resolvedOrgId = user?.org_id ?? this.orgId;
+    // §5.2.2 rule 1: absent means equal to the tenant.
+    this.resolvedPrincipalTenantId = user?.principal_tenant_id ?? user?.tenant_id;
   }
 
   /** Drop every session credential this object holds. `NodeSession` also empties its jar. @internal */
@@ -676,7 +723,6 @@ export class SharedSession {
     this.csrfToken = undefined;
     this.deviceAccessToken = undefined;
     this.clientAccessToken = undefined;
-    this.resolvedPrincipalTenantId = undefined;
   }
 
   /**
@@ -1056,6 +1102,7 @@ function maybeBuildHttpsAgent(
 /** Build the axios instance + SharedSession for an AxiamClient (D-13/D-25). */
 export function createSession(options: AxiamClientOptions): SharedSession {
   const tenantHeaderValue = resolveTenantHeaderValue(options);
+  assertSecureUrl('baseUrl', options.baseUrl);
 
   // customCa is validated (PEM-shape) even when running in an environment
   // that will end up ignoring it (browser), so construction fails fast and

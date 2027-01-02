@@ -24,6 +24,7 @@ import {
   SharedSession,
   type Detached,
   type NodeTlsOptions,
+  type SessionRequestMarks,
 } from '../rest/session.js';
 import { AxiamClient } from '../rest/client.js';
 import { installResponseCommitInterceptor } from '../rest/interceptors.js';
@@ -31,7 +32,6 @@ import {
   ACCESS_COOKIE,
   CSRF_COOKIE,
   createJar,
-  extractCookieValue,
   REFRESH_COOKIE,
   wrapAxios,
 } from './cookieJar.js';
@@ -135,14 +135,7 @@ export class NodeSession extends SharedSession {
     this.noteRenewal();
     // §17.1 rule 9: a successful refresh clears the memo too.
     this.decisionMemo.clear();
-    await this.tokenManager.syncFromJar();
-    // A rotated access token may carry a new tenant_id/org_id — keep the
-    // resolved refresh identifiers current for the next refresh.
-    this.#resolveIdentifiersFromToken();
-    // The refresh response may rotate the axiam_csrf cookie — resync
-    // session.csrfToken from the jar so the next state-changing request
-    // still forwards a valid X-CSRF-Token (CR-01).
-    await this.#syncCsrfFromJar();
+    this.#syncFromJar();
   };
 
   async #postRefresh(
@@ -202,6 +195,15 @@ export class NodeSession extends SharedSession {
     if (cookies.length > 0) config.headers = Object.assign(config.headers ?? {}, { Cookie: cookies.join('; ') });
   }
 
+  override attachPinned(config: AxiosRequestConfig & SessionRequestMarks): void {
+    super.attachPinned(config);
+    if (this.bearerToken !== undefined || this.isForeignHost(config.url)) return;
+    // The agent would read the jar later, when another session may be in it.
+    const cookies = this.#jar.getCookieStringSync(this.#urlOf(config));
+    Object.assign(config, this.noCredentialsConfig());
+    config.headers = Object.assign(config.headers ?? {}, { Cookie: cookies });
+  }
+
   protected override adoptCookies(response: AxiosResponse): void {
     const url = this.#urlOf(response.config);
     const setCookie = response.headers['set-cookie'] ?? [];
@@ -222,7 +224,20 @@ export class NodeSession extends SharedSession {
     this.#store(this.#jar, setCookie, url);
     this.csrfToken = this.#cookie(this.#jar, this.baseUrl, CSRF_COOKIE);
     this.tokenManager.setCached(access);
+    this.adoptIdentity((response.data as { user?: Parameters<SharedSession['adoptIdentity']>[0] }).user);
     this.#resolveIdentifiersFromToken();
+  }
+
+  /**
+   * Bring the cached access token, the identifiers and the CSRF token in line with the jar, in one
+   * step, so that all of them are of the session held now.
+   */
+  #syncFromJar(): void {
+    this.tokenManager.setCached(this.#cookie(this.#jar, this.baseUrl, ACCESS_COOKIE));
+    // D-14: the UUIDs refresh() supplies come from the access token, which may carry new ones.
+    this.#resolveIdentifiersFromToken();
+    // CR-01: the next state-changing request forwards the jar's current CSRF token.
+    this.csrfToken = this.#cookie(this.#jar, this.baseUrl, CSRF_COOKIE);
   }
 
   #cookie(jar: CookieJar, url: string, name: string): string | undefined {
@@ -286,15 +301,11 @@ export class NodeSession extends SharedSession {
    * successful login()/verifyMfa(). Refreshes the cached access token (so
    * the gRPC interceptor's synchronous fast-path is current immediately
    * after login) and reads the `axiam_csrf` cookie out of the jar into
-   * `session.csrfToken`, mirroring TokenManager.syncFromJar()'s pattern.
+   * `session.csrfToken`.
    */
-  onAuthenticated = async (): Promise<void> => {
-    await this.tokenManager.syncFromJar();
-    // D-14: resolve the authoritative tenant_id/org_id UUIDs from the freshly
-    // issued access token so refresh() can supply them (RefreshRequest needs
-    // the UUID form, and the client may have been constructed with slugs).
-    this.#resolveIdentifiersFromToken();
-    await this.#syncCsrfFromJar();
+  onAuthenticated = (): Promise<void> => {
+    this.#syncFromJar();
+    return Promise.resolve();
   };
 
   /**
@@ -312,10 +323,6 @@ export class NodeSession extends SharedSession {
     if (orgId) {
       this.resolvedOrgId = orgId;
     }
-  }
-
-  async #syncCsrfFromJar(): Promise<void> {
-    this.csrfToken = await extractCookieValue(this.#jar, this.baseUrl, CSRF_COOKIE);
   }
 }
 

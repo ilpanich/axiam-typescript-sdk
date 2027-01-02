@@ -132,7 +132,7 @@ async function buildApp(
   if (session.authzClient) {
     app.get(
       '/tool',
-      { preHandler: requireAccessHook(session, 'mcp:invoke', 'tool-1', opts.scope ? { scope: opts.scope } : {}) },
+      { preHandler: requireAccessHook(session, 'mcp:invoke', '70010000-0000-4000-8000-000000000001', opts.scope ? { scope: opts.scope } : {}) },
       async () => ({ ok: true }),
     );
   }
@@ -350,7 +350,7 @@ describe('§28.9 test 4 (Fastify) — 403 insufficient_scope', () => {
     const app = Fastify();
     app.get(
       '/unguarded',
-      { preHandler: requireAccessHook(session, 'mcp:invoke', 'tool-1') },
+      { preHandler: requireAccessHook(session, 'mcp:invoke', '70010000-0000-4000-8000-000000000001') },
       async () => ({ ok: true }),
     );
     await app.ready();

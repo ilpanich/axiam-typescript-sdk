@@ -58,6 +58,36 @@ export interface AuditListSystemFilter {
 }
 
 /**
+ * Optional filters for `audit.verify`.
+ *
+ * Six loose optional arguments is a call site a reader cannot check and a
+ * refactor silently reorders, so they travel as one object.
+ */
+export interface AuditVerifyFilter {
+  /** Filter on `from`. */
+  from?: string;
+  /** Filter on `to`. */
+  to?: string;
+  /** Filter on `cursor`. */
+  cursor?: string;
+}
+
+/**
+ * Optional filters for `audit.verify_system`.
+ *
+ * Six loose optional arguments is a call site a reader cannot check and a
+ * refactor silently reorders, so they travel as one object.
+ */
+export interface AuditVerifySystemFilter {
+  /** Filter on `from`. */
+  from?: string;
+  /** Filter on `to`. */
+  to?: string;
+  /** Filter on `cursor`. */
+  cursor?: string;
+}
+
+/**
  * The `audit` namespace handle.
  *
  * Append-only audit log, read-only by construction.
@@ -95,7 +125,8 @@ export class AuditApi {
    * rather than an unbounded loop.
    */
   listAll(filter: AuditListFilter = {}, start: PageRequest = {}): Promise<models.AuditLogEntry[]> {
-    return collectPages(start, (p) => this.list(filter, p), this.#client.session);
+    const walk = new AuditApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(filter, p));
   }
 
   /**
@@ -126,7 +157,32 @@ export class AuditApi {
    * rather than an unbounded loop.
    */
   listSystemAll(filter: AuditListSystemFilter = {}, start: PageRequest = {}): Promise<models.AuditLogEntry[]> {
-    return collectPages(start, (p) => this.listSystem(filter, p), this.#client.session);
+    const walk = new AuditApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listSystem(filter, p));
+  }
+
+  /** `GET /api/v1/audit-logs/verify` */
+  async verify(filter: AuditVerifyFilter = {}): Promise<models.AuditVerification> {
+    const wire = await sendManagement<models.AuditVerification>(this.#client, {
+      operation: 'audit.verify',
+      method: 'GET',
+      pathTemplate: '/api/v1/audit-logs/verify',
+      path: '/api/v1/audit-logs/verify',
+      query: { 'from': filter.from, 'to': filter.to, 'cursor': filter.cursor },
+    });
+    return wire;
+  }
+
+  /** `GET /api/v1/audit-logs/system/verify` */
+  async verifySystem(filter: AuditVerifySystemFilter = {}): Promise<models.AuditVerification> {
+    const wire = await sendManagement<models.AuditVerification>(this.#client, {
+      operation: 'audit.verify_system',
+      method: 'GET',
+      pathTemplate: '/api/v1/audit-logs/system/verify',
+      path: '/api/v1/audit-logs/system/verify',
+      query: { 'from': filter.from, 'to': filter.to, 'cursor': filter.cursor },
+    });
+    return wire;
   }
 
 }

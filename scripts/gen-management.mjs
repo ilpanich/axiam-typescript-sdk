@@ -577,8 +577,14 @@ function emitExternallyTagged(rname, schema, arms) {
 // Which fields carry secrets, and which direction their wire twin needs
 // ---------------------------------------------------------------------------
 
+/**
+ * Secrets inside a member's object (§5.2 rule 4). The registry names the top-level fields of a
+ * body only, so these are listed here; every one of them travels in a request.
+ */
+const NESTED_SENSITIVE = { FactorProof: ['state_token', 'totp_code'] };
+
 function sensitiveMap() {
-  const out = new Map();
+  const out = new Map(Object.entries(NESTED_SENSITIVE).map(([k, v]) => [k, new Set(v)]));
   for (const ns of Object.values(REGISTRY.namespaces)) {
     for (const op of Object.values(ns.operations)) {
       if (op.request_schema && op.sensitive_request_fields.length) {
@@ -597,6 +603,7 @@ function sensitiveMap() {
 function wireDirections() {
   const out = new Map();
   const add = (k, dir) => out.set(k, new Set([...(out.get(k) ?? []), dir]));
+  for (const k of Object.keys(NESTED_SENSITIVE)) add(k, 'request');
   for (const ns of Object.values(REGISTRY.namespaces)) {
     for (const op of Object.values(ns.operations)) {
       if (op.request_schema && op.sensitive_request_fields.length) {
@@ -1087,7 +1094,10 @@ function emitInterface(rname, name, secrets, directions, projected = []) {
       optional:
         !required.has(pname) || projectedNames.has(pname) || (FORCE_OPTIONAL[name]?.has(pname) ?? false),
       secret: secrets.has(pname),
-      type: secrets.has(pname) ? 'Sensitive<string>' : tsType(pschema),
+      type: secrets.has(pname)
+        ? `Sensitive<string>${NESTED_SENSITIVE[rname] && tsType(pschema).includes('null') ? ' | null' : ''}`
+        : tsType(pschema),
+      nested: Object.keys(NESTED_SENSITIVE).find((n) => tsType(pschema).split(' | ').includes(n)),
       description: pschema.description,
       explicitNull: EXPLICIT_NULL_FIELDS[name]?.has(pname) ?? false,
     }));
@@ -1136,7 +1146,11 @@ function emitInterface(rname, name, secrets, directions, projected = []) {
   );
   lines.push(`export interface ${wire} {`);
   for (const f of fields) {
-    const type = f.secret ? 'string' : f.type;
+    const type = f.secret
+      ? f.type.replace('Sensitive<string>', 'string')
+      : f.nested
+        ? f.type.replace(f.nested, `${f.nested}Wire`)
+        : f.type;
     lines.push(`  ${f.name}${f.optional ? '?' : ''}: ${type};`);
   }
   lines.push('}');
@@ -1167,11 +1181,15 @@ function emitInterface(rname, name, secrets, directions, projected = []) {
     lines.push(`export function ${camel(rname)}ToWire(v: ${rname}): ${wire} {`);
     lines.push('  return {');
     lines.push('    ...v,');
-    for (const f of fields.filter((x) => x.secret)) {
+    for (const f of fields.filter((x) => x.secret || x.nested)) {
+      const value = `v.${f.name}`;
+      const unwrap = f.nested ? `${camel(f.nested)}ToWire(${value})` : `${value}.expose()`;
       lines.push(
-        f.optional
-          ? `    ${f.name}: v.${f.name} === undefined ? undefined : v.${f.name}.expose(),`
-          : `    ${f.name}: v.${f.name}.expose(),`,
+        f.type.includes('null')
+          ? `    ${f.name}: ${value} == null ? ${value} : ${unwrap},`
+          : f.optional
+            ? `    ${f.name}: ${value} === undefined ? undefined : ${unwrap},`
+            : `    ${f.name}: ${unwrap},`,
       );
     }
     lines.push('  };');
@@ -1290,9 +1308,13 @@ function emitNamespace(namespace, nsdef, secrets) {
   const requestValues = ['sendManagement', 'stepUpBody'].filter((n) => new RegExp(`\\b${n}\\b`).test(rendered));
   imports.push(`import { ${requestValues.join(', ')} } from '../request.js';`);
   imports.push("import type { NamespaceScope } from '../scope.js';");
+  if (/\bStepUpOptions\b/.test(rendered)) {
+    imports.push("import type { StepUpOptions } from '../../rest/secondFactor.js';");
+  }
   if (/\bchecks\./.test(rendered)) imports.push("import * as checks from '../checks.js';");
-  if (/pathSegment\(/.test(rendered)) {
-    imports.push("import { pathSegment } from '../../core/url.js';");
+  const segments = ['pathSegment', 'uuidSegment'].filter((f) => rendered.includes(`${f}(`));
+  if (segments.length) {
+    imports.push(`import { ${segments.join(', ')} } from '../../core/url.js';`);
   }
   if (/resolveOrg|resolveTenant/.test(rendered)) {
     imports.push("import { resolveOrg, resolveTenant } from '../scope.js';");
@@ -1389,9 +1411,16 @@ function emitFilters(namespace, nsdef) {
   return out.join('\n');
 }
 
+/**
+ * The path parameters that are text (§27.4 rule 2, contract 1.76): `openapi.json` declares them
+ * without `format: uuid`. Every other one is a UUID and is refused when it is not.
+ */
+const TEXT_PATH_PARAMETERS = new Set(['client_id', 'kind', 'method_id', 'token']);
+
 /** A path parameter in the route template: exactly one segment (see `pathSegment`). */
 function pathArgument(local, name, canonical) {
-  return `\${pathSegment(${local}, '${name}', '${canonical}')}`;
+  const segment = TEXT_PATH_PARAMETERS.has(name) ? 'pathSegment' : 'uuidSegment';
+  return `\${${segment}(${local}, '${name}', '${canonical}')}`;
 }
 
 function emitOperation(namespace, opname, op, secrets) {
@@ -1404,10 +1433,10 @@ function emitOperation(namespace, opname, op, secrets) {
 
   for (const p of op.path_params) {
     if (implicit.has(p.name)) {
-      const fn = p.name === 'org_id' ? 'resolveOrg' : 'resolveTenant';
       const local = camel(p.name);
+      const [target, fn] = p.name === 'org_id' ? [local, 'resolveOrg'] : [`{ id: ${local}, pin }`, 'resolveTenant'];
       prelude.push(
-        `    const ${local} = ${fn}(this.#client, this.#scope, ${JSON.stringify(canonical)});`,
+        `    const ${target} = ${fn}(this.#client, this.#scope, ${JSON.stringify(canonical)});`,
       );
       route = route.replace(`{${p.name}}`, pathArgument(local, p.name, canonical));
     } else {
@@ -1458,14 +1487,15 @@ function emitOperation(namespace, opname, op, secrets) {
       throw new Error(`${canonical}: STEP_UP_BODY expects an untyped request body, registry says ${op.request_body}`);
     }
     args.push('currentPassword?: Sensitive<string>');
-    bodyExpr = 'stepUpBody(currentPassword)';
+    args.push('more?: StepUpOptions');
+    bodyExpr = 'stepUpBody(currentPassword, more)';
   } else if (op.request_body === 'untyped') {
     args.push('body: unknown');
     bodyExpr = 'body';
   }
   let stepUpExpr = null;
   if (STEP_UP_BODY.has(canonical)) {
-    stepUpExpr = 'currentPassword !== undefined';
+    stepUpExpr = 'currentPassword !== undefined || more !== undefined';
   } else if (
     op.request_body === 'schema' &&
     op.sensitive_request_fields.includes(STEP_UP_MEMBER)
@@ -1501,6 +1531,7 @@ function emitOperation(namespace, opname, op, secrets) {
   lines.push(`      pathTemplate: ${q(op.path)},`);
   // A template literal with nothing to interpolate is noise.
   lines.push(`      path: ${route.includes('${') ? `\`${route}\`` : q(route)},`);
+  if (implicit.has('tenant_id')) lines.push('      pin,');
   if (queryEntries.length) lines.push(`      query: { ${queryEntries.join(', ')} },`);
   if (bodyExpr !== 'undefined') lines.push(`      body: ${bodyExpr},`);
   if (stepUpExpr) lines.push(`      stepUp: ${stepUpExpr},`);
@@ -1563,7 +1594,8 @@ function emitOperation(namespace, opname, op, secrets) {
       `  ${method}All(${[...lead, 'start: PageRequest = {}'].join(', ')}): Promise<${inner}[]> {`,
     );
     lines.push(
-      `    return collectPages(start, (p) => this.${method}(${[...forward, 'p'].join(', ')}), this.#client.session);`,
+      `    const walk = new ${pascal(namespace)}Api(this.#client.pinned(), this.#scope);`,
+      `    return collectPages(start, (p) => walk.${method}(${[...forward, 'p'].join(', ')}));`,
     );
     lines.push('  }');
     lines.push('');

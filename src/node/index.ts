@@ -232,6 +232,7 @@ export type {
 export {
   AuthError,
   AuthzError,
+  SecondFactorRequired,
   AxiamError,
   NetworkError,
   OAuthProtocolError,

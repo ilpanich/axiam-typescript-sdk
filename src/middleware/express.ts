@@ -77,6 +77,15 @@ function csrfDeniedBody(): ErrorBody {
 }
 
 /**
+ * §3 rule 2: the method on the wire decides. A method override (`method-override`'s `_method`,
+ * `X-HTTP-Method-Override`) rewrites `req.method` and keeps the sent one in `originalMethod`;
+ * both have to be safe for the CSRF check to be skipped.
+ */
+function isSafeRequest(req: Request & { originalMethod?: string }): boolean {
+  return isSafeMethod(req.method) && isSafeMethod(req.originalMethod ?? req.method);
+}
+
+/**
  * Hand what an async handler throws to `next`. A thrown value that is not an object is wrapped:
  * `next()` with nothing, `'route'` or `'router'` would let the request through.
  */
@@ -135,7 +144,7 @@ export function axiamMiddleware(session: VerifiableSession): RequestHandler {
       return;
     }
 
-    if (credential.source === 'cookie' && !isSafeMethod(req.method)) {
+    if (credential.source === 'cookie' && !isSafeRequest(req)) {
       const csrfHeader = req.headers[CSRF_HEADER_NAME];
       const csrfValue = Array.isArray(csrfHeader) ? csrfHeader[0] : csrfHeader;
       if (!isCsrfValid(req.headers.cookie, csrfValue)) {

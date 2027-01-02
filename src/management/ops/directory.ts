@@ -15,7 +15,7 @@ import type { AxiamClient } from '../../rest/client.js';
 import * as models from '../models.js';
 import { sendManagement } from '../request.js';
 import type { NamespaceScope } from '../scope.js';
-import { pathSegment } from '../../core/url.js';
+import { uuidSegment } from '../../core/url.js';
 import { resolveOrg, resolveTenant } from '../scope.js';
 
 /**
@@ -50,12 +50,13 @@ export class DirectoryApi {
 
   /** `GET /api/v1/tenants/{tenant_id}/directory` */
   async get(): Promise<models.DirectoryConfig> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "directory.get");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "directory.get");
     const wire = await sendManagement<models.DirectoryConfig>(this.#client, {
       operation: 'directory.get',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.get')}/directory`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'directory.get')}/directory`,
+      pin,
     });
     return models.scrubDirectoryConfig(wire);
   }
@@ -86,12 +87,13 @@ export class DirectoryApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async set(body: models.SetDirectoryConfig): Promise<models.DirectoryConfig> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "directory.set");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "directory.set");
     const wire = await sendManagement<models.DirectoryConfig>(this.#client, {
       operation: 'directory.set',
       method: 'PUT',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.set')}/directory`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'directory.set')}/directory`,
+      pin,
       body: models.setDirectoryConfigToWire(body),
     });
     return models.scrubDirectoryConfig(wire);
@@ -115,12 +117,13 @@ export class DirectoryApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async update(body: models.UpdateDirectoryConfig): Promise<models.DirectoryConfig> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "directory.update");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "directory.update");
     const wire = await sendManagement<models.DirectoryConfig>(this.#client, {
       operation: 'directory.update',
       method: 'PATCH',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.update')}/directory`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'directory.update')}/directory`,
+      pin,
       body: models.updateDirectoryConfigToWire(body),
     });
     return models.scrubDirectoryConfig(wire);
@@ -140,12 +143,13 @@ export class DirectoryApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async delete(): Promise<void> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "directory.delete");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "directory.delete");
     await sendManagement<void>(this.#client, {
       operation: 'directory.delete',
       method: 'DELETE',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.delete')}/directory`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'directory.delete')}/directory`,
+      pin,
     });
   }
 
@@ -163,12 +167,13 @@ export class DirectoryApi {
    * issued exactly once, including the ones that look idempotent.
    */
   async linkAccount(body: models.LinkDirectoryAccount): Promise<models.DirectoryLinkResult> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "directory.link_account");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "directory.link_account");
     const wire = await sendManagement<models.DirectoryLinkResult>(this.#client, {
       operation: 'directory.link_account',
       method: 'POST',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory/links',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.link_account')}/directory/links`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'directory.link_account')}/directory/links`,
+      pin,
       body: body,
     });
     return models.scrubDirectoryLinkResult(wire);
@@ -176,12 +181,13 @@ export class DirectoryApi {
 
   /** `GET /api/v1/tenants/{tenant_id}/directory/sync-status` */
   async getSyncStatus(): Promise<models.DirectorySyncStatus> {
-    const tenantId = resolveTenant(this.#client, this.#scope, "directory.get_sync_status");
+    const { id: tenantId, pin } = resolveTenant(this.#client, this.#scope, "directory.get_sync_status");
     const wire = await sendManagement<models.DirectorySyncStatus>(this.#client, {
       operation: 'directory.get_sync_status',
       method: 'GET',
       pathTemplate: '/api/v1/tenants/{tenant_id}/directory/sync-status',
-      path: `/api/v1/tenants/${pathSegment(tenantId, 'tenant_id', 'directory.get_sync_status')}/directory/sync-status`,
+      path: `/api/v1/tenants/${uuidSegment(tenantId, 'tenant_id', 'directory.get_sync_status')}/directory/sync-status`,
+      pin,
     });
     return models.scrubDirectorySyncStatus(wire);
   }

@@ -20,6 +20,7 @@
 // appear below. `state` and `nonce` are NOT secrets (§12.3 rule 2) and are
 // plain strings.
 
+import type { CnfClaim } from './jwks.js';
 import type { Sensitive } from '../core/index.js';
 import type { IdTokenClaims } from './oidcIdToken.js';
 
@@ -513,6 +514,15 @@ export interface RevokeParams {
 export interface IntrospectionResult {
   /** Whether the token is currently active. */
   active: boolean;
+  /**
+   * The key or certificate the token is bound to. Present, even with no member, means it is not a
+   * bearer token: check it with `verifyTokenBinding` before you act on an `active` answer.
+   */
+  cnf?: CnfClaim;
+  /** Who the token is for (RFC 7662 §2.2). */
+  aud?: string;
+  /** UMA permissions, present only for an RPT. */
+  permissions?: RptPermission[];
   /** Subject the token was issued to. */
   sub?: string;
   /** Client the token was issued to. */
@@ -571,6 +581,10 @@ export interface SsoCompleteParams {
   state: string;
   /** The authorization code the IdP redirected back with. */
   code: string;
+  /** The id of the provider whose callback address the browser came back to (§12.1 rule 12e). */
+  callbackConfigId?: string;
+  /** The `iss` parameter of that return, as it came (RFC 9207). */
+  iss?: string;
 }
 
 /**
@@ -757,6 +771,10 @@ export interface SsoCompleteOauth2Params {
   state: string;
   /** The authorization code the provider redirected back with. */
   code: string;
+  /** The id of the provider whose callback address the browser came back to (§12.1 rule 12e). */
+  callbackConfigId?: string;
+  /** The `iss` parameter of that return, as it came (RFC 9207). */
+  iss?: string;
 }
 
 /**
@@ -795,6 +813,9 @@ export interface IntrospectionResponseWire {
   token_type?: string | null;
   exp?: number | null;
   iat?: number | null;
+  cnf?: CnfClaim | null;
+  aud?: string | null;
+  permissions?: Array<{ resource_id: string; resource_scopes: string[]; exp: number }> | null;
 }
 
 /** 200 body of `POST /api/v1/auth/federation/oidc/start` (wire schema `OidcStartResponse`). */
@@ -1153,7 +1174,9 @@ export interface RequestedPermission {
  * them beyond the token's own expiry — which is why that expiry is short.
  */
 export interface RptPermission {
+  /** The resource the permission is for. */
   resourceId: string;
+  /** The scopes granted on it. */
   resourceScopes: string[];
   /** Absolute expiry, seconds since the epoch. */
   exp: number;

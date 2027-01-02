@@ -20,12 +20,30 @@ Official TypeScript/JavaScript client SDK for [AXIAM](https://github.com/ilpanic
 
 ## Contract conformance
 
-This SDK conforms to **contract 1.76** ([what it adds](#contract-176--axiam-190)): CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
+This SDK conforms to **contract 1.77** ([what it adds](#contract-177--the-security-round-of-axiam-1100)): CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
 §20, §21, §22, §23, §24, §25, §26, §27 (with §27.6.2), §28, §28.12, §29, §30, §31, §32, §33, §36, §37 and §38
 (rows 1, 2 and 3), with §32.7 and §33.2 signed (including §6.1 mTLS client certificates, the
 §10.1 minimum local-verification set, the §12 OIDC/SSO relying-party helpers, and the §13
 `verifyWebhook` signature verifier). Manifest pruning: not offered in any namespace (§27.10). §12 is implemented in full at its 1.38 shape: all
 **thirteen** operations, including the four public "Sign in with X" entry points.
+
+### Contract 1.77 — the security round of AXIAM 1.10.0
+
+§34.21's normative clauses that name this SDK are implemented. §27 is 218 operations. What changed:
+
+- `https` only, loopback excepted, and a custom CA adds to the default roots
+  ([below](#https-only-and-what-a-custom-ca-does-6-contract-177)).
+- `batchCheck` **refuses** more than 100 checks (it does not split them); an `action` or `scope`
+  over 256 bytes of UTF-8 is refused. Both are a `ValidationError` before any request.
+- Ids of the management surface, and the resource id of a guard, are UUIDs.
+- `SecondFactorRequired`, `webauthnStepUpStart` and `SecondFactorProof` for a change of the
+  caller's own factors or provider links. An account whose password a directory (LDAP, Active
+  Directory) holds sends that password as `currentPassword` for every factor, the first included.
+- `ES384` beside `EdDSA`; the revocation feed is polled in the background; reactor events are
+  limited and verified over the bytes received.
+- `parseMailedLink` reads the token of a mailed link from its fragment. A page of your own must
+  read the fragment first, then the query, and remove both from the address bar.
+- Do not recognise a person by an `email` whose `emailVerified` is `false` or absent.
 
 ### Contract 1.76 — AXIAM 1.9.0
 
@@ -521,7 +539,7 @@ browser bundle pulls in no Node-only code. §12.2 forbids splitting them across 
 the four operations contract 1.38 adds are on `OidcClient` too, with the nine that preceded
 them, even though three of them need no Node-only code at all.
 
-§27 is implemented **in full**, both halves: the 216-operation imperative surface *and*
+§27 is implemented **in full**, both halves: the 218-operation imperative surface *and*
 the §27.6 declarative manifest with its §27.7 `defineManifest` and decorator forms. The
 contract asks an SDK that ships only one half to say which; this one ships both.
 
@@ -539,7 +557,7 @@ different claim without anyone editing it.
 
 `axiamMiddleware` / `axiamPlugin` (and the `requireAuth` / `requireAccess` / `requireRole`
 helpers built on them) funnel through `authenticateRequest`, which applies **every** §10.1
-rule on every inbound token: EdDSA `alg` pinned before the JWKS is consulted, a REQUIRED
+rule on every inbound token: `alg` (EdDSA or ES384) pinned before the JWKS is consulted, a REQUIRED
 `exp` (`jose` only checks `exp` *if present*, so `requiredClaims: ['exp']` is passed
 explicitly), `nbf` honoured when present, `tenant_id` asserted against the session's
 configured tenant, `iss` checked when configured, `aud` against the guard's audience (below), a permission token refused (below), all under a named 60-second
@@ -709,6 +727,19 @@ const client = new AxiamClient({
 });
 ```
 
+### `https` only, and what a custom CA does (§6, contract 1.77)
+
+Every address the SDK sends a request to must be `https`: `baseUrl`, the gRPC target (`https` or
+`grpcs`), `jwksUri`, the revocation feed, the SSF addresses and every endpoint a discovery document
+names. `http` (`grpc`) is accepted only for a loopback host: `localhost`, `127.0.0.0/8` or `[::1]`.
+There is no opt-out; `allowInsecure` no longer has an effect. A configured address is refused when
+the client, verifier or feed is built, a discovered one before the first request to it.
+
+`customCa` (AMQP: `caCert`) **adds** its certificates to the trust store Node would use anyway
+(`NODE_EXTRA_CA_CERTS` and `--use-openssl-ca` included), on REST, JWKS, gRPC, AMQP and the feed. It
+changes nothing else: the host name is still checked. In a browser the platform owns TLS and
+`customCa` has no effect. A `fetchImpl` you give `RevocationFeed` answers for its own TLS.
+
 ### mTLS / client certificates (Node only)
 
 For IoT devices and service accounts authenticated by **mutual TLS** (CONTRACT.md §6.1),
@@ -722,10 +753,13 @@ passed to the gRPC client win:
 
 - `clientCert` and `clientKey` are replaced as a pair. Passing only one of them throws; it is
   never completed from the session.
-- A session's `customCa` is added to the default trust roots, as on REST. A `customCa` passed
-  to the gRPC client replaces the default roots of that channel.
+- A `customCa`, the session's or one passed to the gRPC client, is added to the default trust
+  roots, as on REST.
 
 The session's identity is presented to the gRPC client's `baseUrl`, whatever its host and port.
+
+Each gRPC call has a deadline: `callTimeoutMs` of the client, by default the session's
+`requestTimeoutMs` (30 s). `0` sets none.
 
 ```typescript
 import { readFileSync } from 'node:fs';
@@ -886,9 +920,14 @@ const session = {
 };
 ```
 
+Behind a private CA, give the feed the same certificate as the client:
+`new RevocationFeed(url, { customCa })`. The URL must be `https` (`http` on loopback only).
+
 **It is not a control, and every property follows from that.** It is off unless you set
-one. It is never consulted over the network on the request path once warm —
-`authenticateRequest` reads a cached set. And it **never fails closed**: an unreachable
+one. Only the first fetch is waited for, and for at most 5 s; afterwards a set that is due is
+refreshed in the background, one fetch at a time, and `authenticateRequest` reads what is held.
+A held set is dropped after the document's `ttl` without a good fetch. Three failures in a row are
+reported once, as is the recovery (`logger`, by default `console.warn`). And it **never fails closed**: an unreachable
 feed, a non-`200`, a body that does not parse, or an `alg` this build does not know all
 behave exactly as no feed at all — not as an empty list, which would assert that nothing
 has been revoked and is a guard silently honouring no revocations while appearing to
@@ -1251,6 +1290,12 @@ with graceful shutdown and a telemetry hook.
 | `user.pre_update` | yes | `username`, `email`, `metadata.` | `fail_closed` |
 | `grant.pre_assign` | no | — (veto only) | `fail_closed` |
 
+A `grant.pre_assign` payload names the change in `grantee_kind` (`user`, `service_account`,
+`group`, and since AXIAM 1.10.0 `role`, `group_members`, `role_scope`, `deny_removal`,
+`permission_action`, `resource_parent`, `scope_name`). **Answer `deny` for a value you do not
+know**, as [`examples/reactor`](examples/reactor/index.ts) does; otherwise a handler can approve a
+change it did not understand.
+
 An entry ending in `.` is a **namespace prefix** and needs at least one character after the
 dot: `ext.` admits `ext.department` and `ext.a.b.c`, and refuses `ext.` itself, `ext`, `extra`,
 `external_id` and `evil.ext.department`. So a reactor can never reach `sub`, `aud`, `exp`,
@@ -1276,8 +1321,13 @@ interceptor in this SDK offering itself as the reactor equivalent.
 - **Both directions are signed.** The server signs the event with the tenant's HKDF-derived
   AMQP subkey; the reactor signs its reply with the same key. An unsigned or stale reply is
   not a weak reply — the server discards it as though the reactor had never answered. Every
-  event is verified (`key_version >= 2`, MAC, ±300 s freshness, nonce seen-set) *before* your
-  handler is called.
+  event is verified *before* your handler is called, in this order (contract 1.77): at most
+  1,048,576 bytes and 128 levels of nesting; the MAC over the **received bytes**; one decoding;
+  `key_version >= 2`, tenant, ±300 s freshness, nonce seen-set. Use `verifyEventBytes` if you verify
+  yourself; `verifyEvent(parsedBody, …)` serializes again and is deprecated.
+- **Every delivery is settled and the process survives it.** A refusal or an error at any step is a
+  `nack` without requeue. The handler has `timeout_ms`; a later result is discarded. An AMQP
+  connection or channel that errors or closes is opened again, waiting 1 s and then up to 30 s.
 - **Two canonicalization quirks, both of which are silent failures if missed.** First, a
   reactor body signs `hmac_signature` as **`null`**, where §8's own two message types omit it.
   Second — and this one is TypeScript's alone — `Date.prototype.toISOString()` always emits
@@ -1303,7 +1353,8 @@ interceptor in this SDK offering itself as the reactor equivalent.
   reply whose window has closed is abandoned rather than published late.
 - **Shutdown drains (§18).** Pass an `AbortSignal`; aborting it cancels the consumer, lets
   every dispatch already running finish — handler, signature, publish — and only then closes
-  the channel and connection.
+  the channel and connection. **Without a signal `reactorServe` does not return** once it has
+  connected: a lost broker is reconnected, not reported by resolving.
 
 #### Registering a reactor (§22.9)
 
@@ -1755,7 +1806,7 @@ values the default rule refuses.
 ### ID-token validation (always on)
 
 Every ID token is validated before `oidcExchange` returns, per CONTRACT.md §12.4:
-`alg` must be exactly `EdDSA` (`none` and everything else rejected, checked from the header
+`alg` must be `EdDSA` or `ES384`, and the type of the key `kid` selects (`none` and everything else rejected, checked from the header
 *before* any signature work); the Ed25519 signature must verify against the key selected by
 `kid` from the document's `jwks_uri` (one JWKS re-fetch on an unknown `kid`, then fail);
 `iss` must equal the discovery document's `issuer` by exact string comparison; `aud` must
@@ -3026,7 +3077,10 @@ const receiver = new SsfReceiver(client, {
   // A SET older than that window, or dated more than 300 s ahead, is refused: sync the clock.
 });
 
-// Push (RFC 8935): verify, then answer 202 — or 400 {"err": …} on a refusal.
+// Push (RFC 8935): check the stream's Authorization header first, so that an anonymous
+// sender costs no verification and no key fetch. Then verify, and answer 202 — or
+// 400 {"err": …} on a refusal.
+if (!authorizedPush(req.headers.authorization)) return void res.status(401).end(); // yours, constant-time
 try {
   handle(await receiver.verifySet(rawBody));
   res.status(202).end();
@@ -3054,7 +3108,7 @@ for (;;) {
 }
 ```
 
-`verifySet` checks, in order: three base64url parts, `typ` `secevent+jwt`, `alg` `EdDSA`, the
+`verifySet` checks, in order: three base64url parts, `typ` `secevent+jwt`, `alg` `EdDSA` or `ES384`, the
 `kid` in the configured JWKS (one forced refetch on a miss, at most once a minute), the
 signature, `iss`, `aud`, the SET claim rules (no `exp`/`sub`; `jti`, `iat`, `sub_id`; one
 event) and replay. A refusal is a `SetRefusedError` (an `AuthError`) with a typed `reason`;
@@ -3492,6 +3546,12 @@ if (created.outcome.status === 'created' && created.outcome.serviceAccountSecret
     every tenant of the organization.
   - **Moving a role or giving it a second scope needs AXIAM 1.8.0 or later.** An older server answers `409` to the `create`; `apply` stops there, unassigns nothing,
     and the subject keeps what it had.
+- **A grant's `effect` and scopes are reconciled** (contract 1.77, §27.6.1 item 5). A grant the role
+  holds with another stated `effect` or other stated scopes is an `update`: `apply` revokes it and
+  grants it again. An omitted `effect` or `scopes` keeps the held value; `scopes: []` means the whole
+  resource. A refused revoke leaves the old grant. If the new grant is refused, the step is `failed`
+  with `holdsNeither: true`: the role holds neither grant until the next `apply`, and **losing a
+  `deny` grant widens access**.
 - **`serviceAccounts`** reconciles by `name`, which the server does not enforce as unique —
   `plan()` fails client-side, before any write, if more than one existing account matches.
   Only `description` is reconciled by `Update`.

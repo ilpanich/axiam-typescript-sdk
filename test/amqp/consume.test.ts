@@ -3,6 +3,7 @@
 // through verifyAndDispatch (a valid signed body is acked; a null delivery
 // is ignored). amqplib is mocked — no live RabbitMQ broker.
 
+import { selfSigned } from './testPki.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConsumeMessage } from 'amqplib';
@@ -29,10 +30,10 @@ const OPTS = { tenantId: '11111111-1111-1111-1111-111111111111', eventType: 'Aut
 // Shape-only PEM fixtures for the §8b tests below. Nothing here is parsed by a
 // TLS stack — amqplib is mocked — so these only need to satisfy the SDK's own
 // PEM-marker validation, which is exactly what is under test.
-const CA_PEM = '-----BEGIN CERTIFICATE-----\nZmFrZS1jYQ==\n-----END CERTIFICATE-----\n';
-const CLIENT_CERT_PEM =
-  '-----BEGIN CERTIFICATE-----\nZmFrZS1jbGllbnQ=\n-----END CERTIFICATE-----\n';
-const CLIENT_KEY_PEM = '-----BEGIN PRIVATE KEY-----\nZmFrZS1rZXk=\n-----END PRIVATE KEY-----\n';
+const PKI = selfSigned();
+const CA_PEM = PKI.cert;
+const CLIENT_CERT_PEM = PKI.cert;
+const CLIENT_KEY_PEM = PKI.key;
 
 interface FakeChannel {
   assertQueue: ReturnType<typeof vi.fn>;
@@ -277,7 +278,8 @@ describe('consume() transport security (§8b)', () => {
     const handler = vi.fn();
     await consume('amqps://broker.test', 'q', new Sensitive(SIGNING_KEY), handler, { ...OPTS, tls: { caCert: CA_PEM },
     });
-    expect(connectMock).toHaveBeenCalledWith('amqps://broker.test', { ca: CA_PEM, ...PQ });
+    // §6: added to the default trust store, so inside a secure context with the TLS floor.
+    expect(connectMock).toHaveBeenCalledWith('amqps://broker.test', { secureContext: expect.anything() });
   });
 
   it('never sends rejectUnauthorized — there is no verification-skip path (rule 4)', async () => {
@@ -286,7 +288,7 @@ describe('consume() transport security (§8b)', () => {
     });
     const [, socketOptions] = connectMock.mock.calls[0];
     expect(socketOptions).not.toHaveProperty('rejectUnauthorized');
-    expect(Object.keys(socketOptions).sort()).toEqual(['ca', 'cert', 'key', ...Object.keys(PQ)].sort());
+    expect(Object.keys(socketOptions)).toEqual(['secureContext']);
   });
 
   it('rejects half a client identity before dialling (rule 3)', async () => {

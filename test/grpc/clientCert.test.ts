@@ -94,7 +94,7 @@ describe('AuthzGrpcClient mTLS credentials (§6.1)', () => {
           clientCert: CERT_PEM,
           clientKey: KEY_PEM,
         }),
-    ).toThrow(/refuses to open an insecure/);
+    ).toThrow(/must be an https URL/);
   });
 });
 
