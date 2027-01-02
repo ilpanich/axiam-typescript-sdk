@@ -63,7 +63,7 @@ beforeAll(async () => {
         return session(/axiam_refresh=r-(\w)/.exec(cookie)![1]!, 2, { expires_in: 900 });
       }
       if (path === '/api/v1/auth/logout') return res.writeHead(204).end();
-      const claims = /axiam_access=[^.]*\.([^.]*)/.exec(cookie)?.[1];
+      const claims = cookie.split('axiam_access=')[1]?.split('.')[1];
       const as = claims ? (JSON.parse(Buffer.from(claims, 'base64url').toString()) as { who: string }).who : '';
       sent.push({ path, body, as });
       res.writeHead(200, { 'content-type': 'application/json' });
