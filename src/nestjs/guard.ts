@@ -72,10 +72,35 @@ function resolveNestResourceId(request: RequestWithAxiamUser, spec: NestResource
 }
 
 /**
+ * Where a decorator is looked for, nearest first (CONTRACT.md §11.2 rule 14): the handler, the
+ * methods it overrides, then the class, whose own ancestors `Reflector` reads itself.
+ */
+function guardTargets(
+  handler: ReturnType<ExecutionContext['getHandler']>,
+  controller: ReturnType<ExecutionContext['getClass']>,
+): Parameters<Reflector['getAllAndOverride']>[1] {
+  const overridden: Array<typeof handler> = [];
+  let name: PropertyKey | undefined;
+  for (let type: unknown = controller.prototype; type != null; type = Object.getPrototypeOf(type)) {
+    const declared = Object.getOwnPropertyDescriptors(type) as Record<PropertyKey, PropertyDescriptor>;
+    if (name === undefined) {
+      name = Reflect.ownKeys(declared).find((key) => declared[key]!.value === handler);
+      continue;
+    }
+    const method: unknown = Object.hasOwn(declared, name) ? declared[name]!.value : undefined;
+    if (typeof method === 'function') overridden.push(method as typeof handler);
+  }
+  return [handler, ...overridden, controller];
+}
+
+/**
  * `AxiamGuard` (CONTRACT.md §11, Tier 2) — a Nest `CanActivate` guard
  * enforcing the `@RequireAuth`/`@RequireAccess`/`@RequireRole` decorators. A
  * handler/controller with none of the three decorators is left unrestricted
  * by this guard (`true`).
+ *
+ * A decorator holds for every method that overrides the decorated one, unless the
+ * overriding method carries that decorator itself (§11.2 rule 14).
  *
  * Deliberately a **plain class with no Nest decorators of its own** (no
  * `@Injectable()`/`@Inject()`) — this SDK's tsconfig does not enable
@@ -110,7 +135,7 @@ export class AxiamGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const targets = [context.getHandler(), context.getClass()];
+    const targets = guardTargets(context.getHandler(), context.getClass());
     const requireAuth = this.reflector.getAllAndOverride<boolean>(AXIAM_REQUIRE_AUTH_METADATA, targets);
     const requireRoles = this.reflector.getAllAndOverride<string[]>(AXIAM_REQUIRE_ROLE_METADATA, targets);
     const requireScopes = this.reflector.getAllAndOverride<string[]>(AXIAM_REQUIRE_SCOPE_METADATA, targets);

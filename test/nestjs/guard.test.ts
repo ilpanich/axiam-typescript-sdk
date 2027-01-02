@@ -18,7 +18,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { AxiamClient } from '../../src/rest/client.js';
 import { createVerifier } from '../../src/node/jwks.js';
 import { AxiamGuard } from '../../src/nestjs/guard.js';
-import { RequireAccess, RequireAuth, RequireRole } from '../../src/nestjs/decorators.js';
+import { RequireAccess, RequireAuth, RequireRole, RequireScope } from '../../src/nestjs/decorators.js';
 import type { AuthzVerifiableSession } from '../../src/middleware/authzCore.js';
 
 const BASE_URL = 'https://axiam-nestjs-guard.test';
@@ -273,5 +273,60 @@ describe('AxiamGuard', () => {
         expect.objectContaining({ action: 'delete', resourceId: '11111111-1111-4111-8111-111111111111', reason: 'nope' }),
       );
     });
+  });
+});
+
+describe('AxiamGuard on a method that overrides a guarded one (§11.2 rule 14)', () => {
+  const READER = { userId: 'user-1', tenantId: 'tenant-1', roles: ['reader'], scopes: [] };
+  const ADMIN = { ...READER, roles: ['admin'] };
+  const decorate = (type: { prototype: object }, decorator: MethodDecorator): void => {
+    decorator(type.prototype, 'get', Object.getOwnPropertyDescriptor(type.prototype, 'get')!);
+  };
+  const call = (type: { prototype: { get(): void } }, axiamUser?: unknown): Promise<boolean> =>
+    new AxiamGuard(new Reflector(), sessionWith({ checkAccess: () => Promise.resolve({ allowed: false }) } as never)).canActivate({
+      getHandler: () => type.prototype.get,
+      getClass: () => type,
+      switchToHttp: () => ({ getRequest: () => ({ axiamUser }) }),
+    } as unknown as ExecutionContext);
+
+  it.each([
+    ['RequireAuth', RequireAuth(), undefined, 401],
+    ['RequireRole', RequireRole('admin'), READER, 403],
+    ['RequireScope', RequireScope('admin'), READER, 403],
+    ['RequireAccess', RequireAccess('read', '11111111-1111-4111-8111-111111111111'), READER, 403],
+  ])('%s is inherited at any depth', async (_name, decorator, user, status) => {
+    class Base {
+      get(): void {}
+    }
+    class Middle extends Base {}
+    class Child extends Middle {
+      override get(): void {}
+    }
+    class GrandChild extends Child {
+      override get(): void {}
+    }
+    decorate(Base, decorator as MethodDecorator);
+    for (const type of [Base, Middle, Child, GrandChild]) {
+      await expect(call(type, user)).rejects.toMatchObject({ status });
+    }
+  });
+
+  it('the nearest declaration of a decorator decides, and another method lends nothing', async () => {
+    class Base {
+      get(): void {}
+      list(): void {}
+    }
+    class Child extends Base {
+      override get(): void {}
+    }
+    class Other extends Base {
+      override get(): void {}
+    }
+    decorate(Base, RequireRole('reader'));
+    decorate(Child, RequireRole('admin'));
+    RequireRole('nobody')(Base.prototype, 'list', Object.getOwnPropertyDescriptor(Base.prototype, 'list')!);
+    await expect(call(Child, READER)).rejects.toMatchObject({ status: 403 });
+    await expect(call(Child, ADMIN)).resolves.toBe(true);
+    await expect(call(Other, READER)).resolves.toBe(true);
   });
 });

@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking.** `requireAccess` and `requireAccessHook` (and the other guards that resolve a
   resource) answer `400` `invalid_request` for a resource id that is not a UUID, without a check
   (§11 rule 3, §11.2 rule 16). Such an id never passed the server.
+- **Breaking.** The NestJS `AxiamGuard` applies `@RequireAuth`, `@RequireRole`, `@RequireScope` and
+  `@RequireAccess` of a controller method to every method that overrides it, unless the overriding
+  method carries that decorator itself (§11.2 rule 14). Such a route was open before and now refuses.
 - The CSRF check of the Express and Fastify middleware decides from the method on the wire: a method
   override does not make a request safe (§3 rule 2).
 - `privacy.downloadExport` and `tenants.exportAudit` under Node fail with a `NetworkError` when a
