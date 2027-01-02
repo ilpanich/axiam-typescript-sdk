@@ -67,7 +67,8 @@ export class CaCertificatesApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.CaCertificate[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new CaCertificatesApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**
@@ -207,7 +208,8 @@ export class CaCertificatesApi {
    * rather than an unbounded loop.
    */
   listSigningCasAll(tenantId: string, start: PageRequest = {}): Promise<models.CaCertificate[]> {
-    return collectPages(start, (p) => this.listSigningCas(tenantId, p), this.#client.session);
+    const walk = new CaCertificatesApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listSigningCas(tenantId, p));
   }
 
   /**

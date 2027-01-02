@@ -74,7 +74,8 @@ export class SsfApi {
    * rather than an unbounded loop.
    */
   listStreamsAll(start: PageRequest = {}): Promise<models.SsfStream[]> {
-    return collectPages(start, (p) => this.listStreams(p), this.#client.session);
+    const walk = new SsfApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listStreams(p));
   }
 
   /**

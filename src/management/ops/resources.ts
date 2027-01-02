@@ -54,7 +54,8 @@ export class ResourcesApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Resource[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new ResourcesApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**

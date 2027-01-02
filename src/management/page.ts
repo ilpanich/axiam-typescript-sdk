@@ -102,15 +102,14 @@ export function hasMore<T>(page: Page<T>): boolean {
  * even when `total` disagrees, so a misreporting server costs one wasted
  * request rather than an unbounded loop.
  *
+ * `fetch` belongs to a pinned handle: the pages of one walk come from one session (§9 rule 10).
+ *
  * @internal — each generated `list` exposes this as its own `…All` method.
  */
 export async function collectPages<T>(
   start: PageRequest,
   fetch: (page: PageRequest) => Promise<Page<T>>,
-  session?: { readonly credentialEpoch: number; requireCurrent(epoch: number): void },
 ): Promise<T[]> {
-  // §9 rule 10: the pages of one walk come from one session.
-  const epoch = session?.credentialEpoch;
   let request: PageRequest = {
     offset: start.offset ?? 0,
     limit: start.limit,
@@ -118,7 +117,6 @@ export async function collectPages<T>(
   };
   const out: T[] = [];
   for (;;) {
-    if (epoch !== undefined) session?.requireCurrent(epoch);
     const page = await fetch(request);
     // A string has a length and spreads too, which made a malformed answer walk without end.
     if (!Array.isArray(page.items)) throw new NetworkError('listAll: a page carries no item list');

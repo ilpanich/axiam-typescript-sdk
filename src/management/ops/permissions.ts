@@ -54,7 +54,8 @@ export class PermissionsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Permission[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new PermissionsApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**

@@ -56,7 +56,8 @@ export class GroupsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Group[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new GroupsApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**
@@ -139,7 +140,8 @@ export class GroupsApi {
    * rather than an unbounded loop.
    */
   listMembersAll(groupId: string, start: PageRequest = {}): Promise<models.UserResponse[]> {
-    return collectPages(start, (p) => this.listMembers(groupId, p), this.#client.session);
+    const walk = new GroupsApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listMembers(groupId, p));
   }
 
   /**
@@ -205,7 +207,8 @@ export class GroupsApi {
    * rather than an unbounded loop.
    */
   listServiceAccountsAll(groupId: string, start: PageRequest = {}): Promise<models.ServiceAccountResponse[]> {
-    return collectPages(start, (p) => this.listServiceAccounts(groupId, p), this.#client.session);
+    const walk = new GroupsApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listServiceAccounts(groupId, p));
   }
 
   /**

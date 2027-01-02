@@ -58,7 +58,8 @@ export class UsersApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.UserResponse[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new UsersApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**
@@ -264,7 +265,8 @@ export class UsersApi {
    * rather than an unbounded loop.
    */
   listLockReportsAll(status?: string, start: PageRequest = {}): Promise<models.AccountLockReport[]> {
-    return collectPages(start, (p) => this.listLockReports(status, p), this.#client.session);
+    const walk = new UsersApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listLockReports(status, p));
   }
 
   /** `GET /api/v1/account-lock-reports/{report_id}` */

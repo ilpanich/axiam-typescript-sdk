@@ -54,7 +54,8 @@ export class FederationApi {
    * rather than an unbounded loop.
    */
   listConfigsAll(start: PageRequest = {}): Promise<models.FederationConfigResponse[]> {
-    return collectPages(start, (p) => this.listConfigs(p), this.#client.session);
+    const walk = new FederationApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listConfigs(p));
   }
 
   /**

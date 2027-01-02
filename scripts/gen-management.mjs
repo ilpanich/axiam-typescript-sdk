@@ -1594,7 +1594,8 @@ function emitOperation(namespace, opname, op, secrets) {
       `  ${method}All(${[...lead, 'start: PageRequest = {}'].join(', ')}): Promise<${inner}[]> {`,
     );
     lines.push(
-      `    return collectPages(start, (p) => this.${method}(${[...forward, 'p'].join(', ')}), this.#client.session);`,
+      `    const walk = new ${pascal(namespace)}Api(this.#client.pinned(), this.#scope);`,
+      `    return collectPages(start, (p) => walk.${method}(${[...forward, 'p'].join(', ')}));`,
     );
     lines.push('  }');
     lines.push('');

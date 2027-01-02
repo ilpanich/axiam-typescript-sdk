@@ -12,7 +12,7 @@ import { AuthzError, NetworkError } from '../core/index.js';
 import type { DecisionMemo } from '../core/decisionMemo.js';
 import type { TelemetryReporter } from '../core/telemetryReporter.js';
 import type { RetryOptions } from './retry.js';
-import { createSession, SharedSession } from './session.js';
+import { createSession, SharedSession, type SessionRequestMarks } from './session.js';
 import { installInterceptors } from './interceptors.js';
 import {
   agentOffersPq,
@@ -310,9 +310,15 @@ export class AxiamClient {
     return handle;
   }
 
-  /** Raise if this is a {@link pinned} handle and the session has changed. @internal */
-  requirePinned(): void {
-    if (this.#pinnedEpoch !== undefined) this.session.requireCurrent(this.#pinnedEpoch);
+  /**
+   * The request marks of a {@link pinned} handle, `undefined` for any other; raises if its session
+   * is already gone. The marks have that checked again as the credentials are attached.
+   * @internal
+   */
+  pinnedMarks(): SessionRequestMarks | undefined {
+    if (this.#pinnedEpoch === undefined) return undefined;
+    this.session.requireCurrent(this.#pinnedEpoch);
+    return { axiamEpoch: this.#pinnedEpoch, axiamPinned: true };
   }
 
   #cloneWithActingTenant(actingTenantId: string | undefined): AxiamClient {

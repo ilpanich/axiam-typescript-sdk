@@ -83,7 +83,7 @@ afterAll(() => {
 });
 
 const concerns = (config: InternalAxiosRequestConfig) =>
-  /\/tenants\/|register\/start/.test(config.url ?? '');
+  /\/tenants\/|register\/start|\/users|\/resources/.test(config.url ?? '');
 
 /** Runs `change` after the id was read and before the request records its session. */
 function beforeTheRequest(client: AxiamClient, change: () => Promise<unknown>): void {
@@ -158,6 +158,31 @@ describe('§27.4 rule 3 under Node', () => {
     beforeTheRequest(configured, () => configured.login('b', 'pw'));
     await configured.ssf.listStreams();
     expect(sent.map((r) => r.path)).toEqual(Array(2).fill(`/api/v1/tenants/${NAMED}/ssf/streams`));
+  });
+
+  it('holds every page of a walk to its session, whatever names the ids', async () => {
+    for (const walk of [
+      (c: AxiamClient) => c.users.listAll(),
+      (c: AxiamClient) => c.ssf.forTenant(NAMED).listStreamsAll(),
+    ]) {
+      const refused = await signedIn();
+      beforeTheRequest(refused, () => refused.login('b', 'pw'));
+      await expect(walk(refused)).rejects.toThrow(AuthError);
+      expect(sent).toEqual([]);
+
+      const lent = await signedIn();
+      beforeTheTransport(lent, () => lent.login('b', 'pw'));
+      await walk(lent).catch(() => undefined);
+      expect(sent.splice(0).map((r) => r.as)).toEqual(['a']);
+    }
+  });
+
+  it('holds every request of a manifest run to its session', async () => {
+    const client = await signedIn();
+    beforeTheRequest(client, () => client.login('b', 'pw'));
+    await expect(client.manifest.plan({ resources: [{ key: 'r', name: 'r', resourceType: 't' }] } as never))
+      .rejects.toThrow(AuthError);
+    expect(sent).toEqual([]);
   });
 
   it('a refresh in between is no change of session', async () => {

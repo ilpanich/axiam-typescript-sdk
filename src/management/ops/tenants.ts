@@ -69,7 +69,8 @@ export class TenantsApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Tenant[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new TenantsApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**

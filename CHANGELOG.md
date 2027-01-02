@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   credentials, and throws `AuthError` locally if the session changed in between, or in a browser
   while a sign-in is on the wire (contract §27.4 rule 3, R-29). `opaqueEnrollmentForSelf()` does
   the same with the principal's tenant, which every kind of sign-in now records as its session starts.
+- The requests of one page walk (`…All()`) and of one manifest `plan()` or `apply()` are held to
+  their session until the credentials are attached; a sign-in while a request was being prepared
+  could send it as the new account (contract §9 rule 10, N-122).
 - A sign-in that `logout()`, `close()` or a later sign-in overtakes sends nothing more: not the
   second request of `loginOpaque()` nor the password of its fallback, no token request of a grant
   adopted as the client's credential, and, in a browser, no login that was waiting for a refresh. A

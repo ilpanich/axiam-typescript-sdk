@@ -125,7 +125,8 @@ export class AuditApi {
    * rather than an unbounded loop.
    */
   listAll(filter: AuditListFilter = {}, start: PageRequest = {}): Promise<models.AuditLogEntry[]> {
-    return collectPages(start, (p) => this.list(filter, p), this.#client.session);
+    const walk = new AuditApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(filter, p));
   }
 
   /**
@@ -156,7 +157,8 @@ export class AuditApi {
    * rather than an unbounded loop.
    */
   listSystemAll(filter: AuditListSystemFilter = {}, start: PageRequest = {}): Promise<models.AuditLogEntry[]> {
-    return collectPages(start, (p) => this.listSystem(filter, p), this.#client.session);
+    const walk = new AuditApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listSystem(filter, p));
   }
 
   /** `GET /api/v1/audit-logs/verify` */

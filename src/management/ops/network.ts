@@ -70,7 +70,8 @@ export class NetworkApi {
    * rather than an unbounded loop.
    */
   listSegmentsAll(site?: string, start: PageRequest = {}): Promise<models.NetworkSegmentResponse[]> {
-    return collectPages(start, (p) => this.listSegments(site, p), this.#client.session);
+    const walk = new NetworkApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listSegments(site, p));
   }
 
   /**
@@ -160,7 +161,8 @@ export class NetworkApi {
    * rather than an unbounded loop.
    */
   listProfilesAll(start: PageRequest = {}): Promise<models.NetworkReplyProfile[]> {
-    return collectPages(start, (p) => this.listProfiles(p), this.#client.session);
+    const walk = new NetworkApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listProfiles(p));
   }
 
   /**

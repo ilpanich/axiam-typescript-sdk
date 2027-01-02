@@ -56,7 +56,8 @@ export class WebhooksApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.WebhookResponse[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new WebhooksApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**

@@ -93,7 +93,8 @@ export class SamlApi {
    * rather than an unbounded loop.
    */
   listServiceProvidersAll(start: PageRequest = {}): Promise<models.SamlServiceProvider[]> {
-    return collectPages(start, (p) => this.listServiceProviders(p), this.#client.session);
+    const walk = new SamlApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.listServiceProviders(p));
   }
 
   /**

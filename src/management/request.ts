@@ -83,8 +83,8 @@ export function stepUpBody(currentPassword: Sensitive<string> | undefined, more?
 export async function sendManagement<T>(client: AxiamClient, call: ManagementCall): Promise<T> {
   // §18.1 rule 4: use-after-close is an error, never a silent reconnect.
   client.ensureOpen();
-  client.requirePinned();
-  if (call.pin) client.session.requireCurrent(call.pin.axiamEpoch!);
+  const pin = client.pinnedMarks() ?? call.pin;
+  if (pin) client.session.requireCurrent(pin.axiamEpoch!);
 
   // §27.4 rule 1: no session, no wire call. Letting the request go out trades
   // a clear local error for a 401 that then enters the §9 refresh guard and
@@ -126,7 +126,7 @@ export async function sendManagement<T>(client: AxiamClient, call: ManagementCal
               ...(call.raw && IS_NODE ? { 'Accept-Encoding': 'gzip, deflate' } : {}),
             }
           : client.actingTenantHeaders(),
-        ...call.pin,
+        ...(anonymous ? {} : pin),
         ...(call.stepUp ? noRefreshReplay() : {}),
         ...(anonymous ? { ...client.session.oauth2RequestConfig(), ...noRefreshReplay(), axiamDetached: true } : {}),
         ...(call.raw

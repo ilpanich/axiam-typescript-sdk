@@ -55,7 +55,8 @@ export class RolesApi {
    * rather than an unbounded loop.
    */
   listAll(start: PageRequest = {}): Promise<models.Role[]> {
-    return collectPages(start, (p) => this.list(p), this.#client.session);
+    const walk = new RolesApi(this.#client.pinned(), this.#scope);
+    return collectPages(start, (p) => walk.list(p));
   }
 
   /**
