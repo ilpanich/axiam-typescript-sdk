@@ -664,7 +664,7 @@ export interface Verifier {
    *
    * | § | rule | how it is enforced |
    * |---|---|---|
-   * | 1 | signature | {@link ACCEPTED_TOKEN_ALGS} (`EdDSA`, `ES384`) is checked by `jose` against the JWS header *before* the remote key set function is invoked, so `alg: none` and an HS-signed token bearing an EdDSA `kid` are rejected without a key lookup. The key selected by `kid` must be of the type the header's `alg` belongs to, with that `alg` or none. |
+   * | 1 | signature | The algorithm allow-list (`EdDSA`, `ES384`) is checked by `jose` against the JWS header *before* the remote key set function is invoked, so `alg: none` and an HS-signed token bearing an EdDSA `kid` are rejected without a key lookup. The key selected by `kid` must be of the type the header's `alg` belongs to, with that `alg` or none. |
    * | 2 | `exp` | `requiredClaims: ['exp']` — `jose` only checks `exp` *if present* by default, so an absent `exp` (a permanent credential) would otherwise sail through. A non-numeric `exp` is rejected by `jose`'s own type check. |
    * | 3 | `nbf` | honoured by `jose` when present, bounded by {@link CLOCK_SKEW_LEEWAY_SEC}. |
    * | 4 | `tenant_id` | asserted against {@link AccessTokenExpectations.expectedTenantId}; absent claim, absent expectation, or mismatch all reject. |

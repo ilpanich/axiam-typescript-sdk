@@ -148,6 +148,7 @@ export type {
   AuthorizationRequest,
   IntrospectParams,
   IntrospectionResult,
+  RptPermission,
   LoginClientCredentialsParams,
   // §37 native sign-in (contract 1.65): the options `OidcClient.loginWithProviderIdToken` names.
   LoginWithProviderIdTokenOptions,

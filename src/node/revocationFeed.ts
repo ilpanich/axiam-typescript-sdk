@@ -113,7 +113,10 @@ export interface RevocationFeedOptions {
    * Where repeated fetch failures, and the recovery after them, are reported. Defaults to
    * `console.warn`.
    */
-  logger?: { warn(event: string, message: string, context?: Record<string, unknown>): void };
+  logger?: {
+    /** One event, with a message for the operator. */
+    warn(event: string, message: string, context?: Record<string, unknown>): void;
+  };
   /** Injected for tests. Defaults to a fetch that carries the §6.3 TLS 1.3 floor on an https feed. */
   fetchImpl?: typeof fetch;
   /** Injected for tests. Defaults to `Date.now`. */

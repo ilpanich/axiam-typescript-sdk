@@ -1174,7 +1174,9 @@ export interface RequestedPermission {
  * them beyond the token's own expiry — which is why that expiry is short.
  */
 export interface RptPermission {
+  /** The resource the permission is for. */
   resourceId: string;
+  /** The scopes granted on it. */
   resourceScopes: string[];
   /** Absolute expiry, seconds since the epoch. */
   exp: number;
