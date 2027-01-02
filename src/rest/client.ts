@@ -379,9 +379,7 @@ export class AxiamClient {
    * @internal
    */
   ensureOpen(): void {
-    if (this.session.closed) {
-      throw new NetworkError('client is closed: this AxiamClient was shut down with close()');
-    }
+    this.session.ensureOpen();
   }
 
   /**

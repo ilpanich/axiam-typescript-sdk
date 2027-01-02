@@ -202,6 +202,8 @@ export async function loginOpaque(
   // deliberately allowed to propagate rather than being flattened into an
   // authentication failure.
   let ke3: string;
+  // §9 rule 9: an overtaken sign-in sends neither KE3 nor the password.
+  client.session.requireLive(signIn);
   try {
     ke3 = exchange.finish(started.ke2, started);
   } catch (err) {

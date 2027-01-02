@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A sign-in that `logout()`, `close()` or a later sign-in overtakes sends nothing more: not the
+  second request of `loginOpaque()` nor the password of its fallback, no token request of a grant
+  adopted as the client's credential, and, in a browser, no login that was waiting for a refresh. A
+  `deviceLogin()` overtaken during discovery starts no grant. The OIDC, SSO and UMA calls of a closed
+  client now throw `NetworkError` and send nothing; before, an SSO completion signed it in again
+  (contract 1.77, §9 rule 9, §18.1 rule 4).
 - `RevocationFeed` fetches in the background in one flight: guards that found the set stale waited
   for a fetch one after the other. Only the first fetch is awaited, for at most 5 s (was 10 s). The
   held set is dropped after the document's `ttl`, repeated failure is reported, and the options

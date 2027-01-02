@@ -464,10 +464,12 @@ export class SharedSession {
 
   /**
    * Run a sign-in. Its requests carry {@link signInConfig}; a logout or `close()` meanwhile
-   * refuses its answer.
+   * refuses its answer. One of several requests calls {@link requireLive} before each further
+   * one (§9 rule 9).
    * @internal
    */
   async changeCredentials<T>(run: (signIn: SignIn) => Promise<T>): Promise<T> {
+    this.ensureOpen();
     const signIn: SignIn = { ended: this.#ended, started: (this.#started += 1) };
     const guard = this.refreshGuard as SessionRefreshGuard;
     this.#changing += 1;
@@ -476,6 +478,7 @@ export class SharedSession {
     if (this.refusesRefreshWhileSigningIn) this.#credentialEpoch += 1;
     try {
       await this.settleRefresh(guard.pending());
+      this.requireLive(signIn);
       return await run(signIn);
     } finally {
       this.#changing -= 1;
@@ -491,7 +494,14 @@ export class SharedSession {
     await onTheWire?.catch(() => undefined);
   }
 
-  /** Raise if a logout or close happened since the sign-in began. @internal */
+  /** Raise once the client is closed (§18.1 rule 4). @internal */
+  ensureOpen(): void {
+    if (this.closed) {
+      throw new NetworkError('client is closed: this AxiamClient was shut down with close()');
+    }
+  }
+
+  /** Raise if a logout, a close or the adoption of a later sign-in overtook this one. @internal */
   requireLive(signIn: SignIn): void {
     if (this.closed || signIn.ended !== this.#ended) {
       throw new AuthError('the session was ended while the sign-in was in flight');
