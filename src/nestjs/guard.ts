@@ -19,6 +19,7 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
+import { isUuid } from '../core/url.js';
 import {
   assertAuthzClient,
   evaluateAccess,
@@ -63,6 +64,9 @@ function resolveNestResourceId(request: RequestWithAxiamUser, spec: NestResource
   if (!resourceId) {
     const label = typeof spec === 'object' ? `route param "${spec.param}"` : 'resource';
     throw new ResourceResolutionError(`unable to resolve ${label} from request`);
+  }
+  if (!isUuid(resourceId)) {
+    throw new ResourceResolutionError('the resource id is not a UUID');
   }
   return resourceId;
 }
